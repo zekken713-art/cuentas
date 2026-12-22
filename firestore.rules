@@ -1,0 +1,21 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isMember(h) {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() in get(/databases/$(database)/documents/households/$(h)).data.members;
+    }
+    match /households/{h} {
+      allow read, update: if request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() in resource.data.members;
+      allow create: if request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() in request.resource.data.members;
+      match /{col}/{doc} {
+        allow read, write: if isMember(h);
+      }
+    }
+  }
+}
