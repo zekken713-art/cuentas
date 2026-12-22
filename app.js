@@ -37,6 +37,16 @@ const DEFAULT_SETTINGS = {
   method: 'prop', pctA: 50, fixedA: 0, varMethod: 'same', fund: 0, varBudget: 0,
   categories: ['Comida', 'Súper', 'Transporte', 'Salidas', 'Salud', 'Casa', 'Otros']
 };
+const EV_TABS = ['personas', 'gastos', 'saldos', 'ajustes'];
+const EV_LABELS = { personas: 'Personas', gastos: 'Gastos', saldos: 'Saldos', ajustes: 'Ajustes' };
+const EV_SETTINGS = {
+  title: 'Evento', emoji: '🎉', labels: { ...EV_LABELS }, currency: '$',
+  days: ['Día 1', 'Día 2', 'Día 3'],
+  categories: ['Comida', 'Bebida', 'Transporte', 'Alojamiento', 'Actividades', 'Otros']
+};
+const defaultSettings = t => structuredClone(t === 'event' ? EV_SETTINGS : DEFAULT_SETTINGS);
+const tabKeys = () => store.type === 'event' ? EV_TABS : TAB_KEYS;
+const defLabels = () => store.type === 'event' ? EV_LABELS : DEF_LABELS;
 const PATTERNS = {
   none: { name: 'Liso', emojis: [] },
   doodles: { name: 'Plata y casa', emojis: ['💰', '🛒', '🏠', '🍕', '🎬', '✈️', '🧾', '🎁'] },
@@ -58,9 +68,10 @@ const FONTS = {
 const DEFAULT_THEME = { mode: 'light', accent: '#2f6fed', bg: '#f4f1ea', pattern: 'doodles', patEmojis: '🍕 ❤️ 🏠', patOpacity: 0.18, patSize: 70, font: 'system' };
 
 /* ================= estado ================= */
-const store = { settings: structuredClone(DEFAULT_SETTINGS), incomes: [], fixed: [], vars: [], members: [], hhName: '' };
+const store = { type: 'couple', settings: structuredClone(DEFAULT_SETTINGS), incomes: [], fixed: [], vars: [], people: [], items: [], members: [], hhName: '', profiles: [], activeId: '' };
+const COLS = ['incomes', 'fixed', 'vars', 'people', 'items'];
 let theme = Object.assign({}, DEFAULT_THEME, lsGet('cuentas-theme', {}));
-let ui = Object.assign({ month: curMonth(), tab: 'resumen' }, lsGet('cuentas-ui', {}));
+let ui = Object.assign({ month: curMonth(), tab: 'resumen', evTab: 'personas' }, lsGet('cuentas-ui', {}));
 let backend = null;          // {upsert, remove, saveSettings, ...}
 let session = { mode: 'boot', email: '', msg: '' };   // boot | login | nohome | app
 const setUI = () => lsSet('cuentas-ui', ui);
@@ -187,23 +198,31 @@ function render() {
     $('login').onclick = () => backend.login();
     return;
   }
-  if (session.mode === 'nohome') {
+  if (session.mode === 'nohome' || (session.creating && session.mode === 'app')) {
+    const has = store.profiles.length > 0;
     root.innerHTML = `<div class="center"><h1>${esc(S().emoji)} ${esc(S().title)}</h1>
       <p>Sesión: <b>${esc(session.email)}</b></p>
-      <p class="mut">Todavía no hay un hogar para este mail. Si te invitaron, pedí que agreguen exactamente este mail. Si sos la primera persona, creá uno:</p>
-      <div class="row" style="justify-content:center"><label>Nombre<input type="text" id="hname" value="Nuestro hogar"></label><button class="btn" id="hcreate">Crear</button></div>
-      <p><button class="btn sec" id="logout">Salir</button></p></div>`;
-    $('hcreate').onclick = () => backend.createHome($('hname').value || 'Nuestro hogar');
+      <p class="mut">${has ? 'Creá un perfil nuevo:' : 'Todavía no hay perfiles para este mail. Si te invitaron, pedí que agreguen exactamente este mail. Si sos la primera persona, creá uno:'}</p>
+      <div class="row" style="justify-content:center"><label>Tipo<select id="htype"><option value="couple">Pareja (reparto mensual de gastos)</option><option value="event">Evento o viaje (grupo, por días)</option></select></label>
+      <label>Nombre<input type="text" id="hname" value="${has ? 'Nuevo perfil' : 'Nuestro hogar'}"></label><button class="btn" id="hcreate">Crear</button></div>
+      <p>${has ? '<button class="btn sec" id="hcancel">Cancelar</button> ' : ''}<button class="btn sec" id="logout">Salir</button></p></div>`;
+    $('htype').onchange = e => { if ($('hname').value === 'Nuevo perfil' || $('hname').value === 'Nuestro hogar' || $('hname').value === 'Mi evento') $('hname').value = e.target.value === 'event' ? 'Mi evento' : (has ? 'Nuevo perfil' : 'Nuestro hogar'); };
+    $('hcreate').onclick = () => backend.createHome($('hname').value || 'Perfil', $('htype').value);
+    if ($('hcancel')) $('hcancel').onclick = () => { session.creating = false; render(); };
     $('logout').onclick = () => backend.logout();
     return;
   }
+  const ev = store.type === 'event';
+  const tk = tabKeys(), tabNow = ev ? (EV_TABS.includes(ui.evTab) ? ui.evTab : 'personas') : ui.tab;
+  const profSel = !backend.demo && store.profiles.length ? `<select id="prof" title="Perfil">${store.profiles.map(p => `<option value="${p.id}" ${p.id === store.activeId ? 'selected' : ''}>${p.type === 'event' ? '🎉' : '💞'} ${esc(p.name)}</option>`).join('')}<option value="__new">➕ Nuevo perfil…</option></select>` : '';
   root.innerHTML = `${backend.demo ? '<div class="banner">Modo demo: los datos se guardan solo en este navegador. Falta conectar Firebase.</div>' : ''}
-  <header><h1>${esc(S().emoji)} ${esc(S().title)}</h1><label class="mut">Mes <input type="month" id="month" value="${ui.month}"></label></header>
-  <nav id="nav">${TAB_KEYS.map(k => `<button class="${ui.tab === k ? 'on' : ''}" data-tab="${k}">${esc(S().labels[k] || DEF_LABELS[k])}</button>`).join('')}</nav>
+  <header><h1>${esc(S().emoji)} ${esc(S().title)}</h1>${profSel}${ev ? '' : `<label class="mut">Mes <input type="month" id="month" value="${ui.month}"></label>`}</header>
+  <nav id="nav">${tk.map(k => `<button class="${tabNow === k ? 'on' : ''}" data-tab="${k}">${esc(S().labels[k] || defLabels()[k])}</button>`).join('')}</nav>
   <main id="app"></main>`;
-  $('month').onchange = e => { if (e.target.value) { ui.month = e.target.value; setUI(); render(); } };
-  document.querySelectorAll('#nav button').forEach(b => b.onclick = () => { ui.tab = b.dataset.tab; setUI(); render(); });
-  const fn = { resumen: vResumen, ingresos: vIngresos, fijos: vFijos, variables: vVariables, comparar: vComparar, reportes: vReportes, ajustes: vAjustes }[ui.tab] || vResumen;
+  if ($('month')) $('month').onchange = e => { if (e.target.value) { ui.month = e.target.value; setUI(); render(); } };
+  if ($('prof')) $('prof').onchange = e => { if (e.target.value === '__new') { session.creating = true; render(); } else backend.switchTo(e.target.value); };
+  document.querySelectorAll('#nav button').forEach(b => b.onclick = () => { if (ev) ui.evTab = b.dataset.tab; else ui.tab = b.dataset.tab; setUI(); render(); });
+  const fn = (ev ? { personas: vPersonas, gastos: vGastosEv, saldos: vSaldos, ajustes: vAjustes } : { resumen: vResumen, ingresos: vIngresos, fijos: vFijos, variables: vVariables, comparar: vComparar, reportes: vReportes, ajustes: vAjustes })[tabNow] || (ev ? vPersonas : vResumen);
   $('app').innerHTML = fn();
   bind();
 }
@@ -361,8 +380,14 @@ function vAjustes() {
   const P = S(), T = theme;
   const patBtn = k => { const p = PATTERNS[k]; const saved = theme.pattern; theme.pattern = k; const url = patternSVG(); theme.pattern = saved; return `<div class="pat ${T.pattern === k ? 'on' : ''}" data-pat="${k}" style="background-image:${url};background-size:${num(T.patSize) || 70}px"><span>${p.name}</span></div>`; };
   const members = store.members || [];
+  const ev = store.type === 'event';
+  const namesCard = ev ? `<div class="card"><h2>Nombres y textos (compartido)</h2>
+  <div class="row"><label>Nombre del evento<input type="text" data-s="title" value="${esc(P.title)}"></label><label>Emoji<input type="text" data-s="emoji" value="${esc(P.emoji)}" size="3"></label><label>Símbolo de moneda<input type="text" data-s="currency" value="${esc(P.currency)}" size="4"></label></div>
+  <label class="mut">Días del evento (separados por coma)<textarea data-days style="min-height:50px">${esc((P.days || []).join(', '))}</textarea></label>
+  <label class="mut">Categorías de gasto (separadas por coma)<textarea data-cats style="min-height:50px">${esc((P.categories || []).join(', '))}</textarea></label></div>` : '';
   return `
-  <div class="card"><h2>Nombres y textos (compartido)</h2>
+  ${namesCard}
+  ${ev ? '' : `<div class="card"><h2>Nombres y textos (compartido)</h2>
   <div class="row"><label>Nombre de la app<input type="text" data-s="title" value="${esc(P.title)}"></label><label>Emoji<input type="text" data-s="emoji" value="${esc(P.emoji)}" size="3"></label><label>Símbolo de moneda<input type="text" data-s="currency" value="${esc(P.currency)}" size="4"></label></div>
   <div class="row"><label>Persona 1<input type="text" data-s="nameA" value="${esc(P.nameA)}"></label><label>Color<input type="color" data-s="colorA" value="${P.colorA}"></label>
   <label>Persona 2<input type="text" data-s="nameB" value="${esc(P.nameB)}"></label><label>Color<input type="color" data-s="colorB" value="${P.colorB}"></label></div>
@@ -376,7 +401,7 @@ function vAjustes() {
   <div class="hint">${METHOD_HELP[P.method]}</div>
   <div class="row"><label>Presupuesto mensual de variables comunes<input type="number" data-s="varBudget" value="${P.varBudget}"></label>
   <label>Cómo se reparte ese presupuesto<select data-s="varMethod"><option value="same" ${P.varMethod === 'same' ? 'selected' : ''}>Igual que los fijos</option><option value="half" ${P.varMethod === 'half' ? 'selected' : ''}>Mitad y mitad</option><option value="prop" ${P.varMethod === 'prop' ? 'selected' : ''}>Proporcional al ingreso</option></select></label>
-  <label>Aporte mensual al fondo común<input type="number" data-s="fund" value="${P.fund}"></label></div></div>
+  <label>Aporte mensual al fondo común<input type="number" data-s="fund" value="${P.fund}"></label></div></div>`}
 
   <div class="card"><h2>Apariencia (solo en este dispositivo)</h2>
   <div class="row"><label>Modo<select data-t="mode"><option value="light" ${T.mode === 'light' ? 'selected' : ''}>Claro</option><option value="dark" ${T.mode === 'dark' ? 'selected' : ''}>Oscuro</option></select></label>
@@ -391,7 +416,7 @@ function vAjustes() {
 
   <div class="card"><h2>Compartir con otra persona</h2>
   ${backend.demo ? '<div class="hint">Disponible cuando esté conectado Firebase.</div>' : `
-  <div class="mut">Hogar: ${esc(store.hhName)}. Pueden entrar con su cuenta de Google estas personas:</div>
+  <div class="mut">Perfil: ${esc(store.hhName)}. Pueden entrar con su cuenta de Google estas personas:</div>
   <div>${members.map(e => `<span class="chip">${esc(e)} ${e !== session.email ? `<button class="x" data-rm="${esc(e)}">✕</button>` : '(vos)'}</span>`).join('')}</div>
   <div class="row" style="margin-top:8px"><label>Mail de Google de la otra persona<input type="email" id="inv-mail" placeholder="nombre@gmail.com"></label><button class="btn" id="inv-add">Dar acceso</button></div>
   <div class="mut">Después abre el link de la app y entra con ese mail de Google. Verá los mismos datos en tiempo real.</div>`}
@@ -401,6 +426,115 @@ function vAjustes() {
   <div class="row"><button class="btn sec" id="d-exp">Copiar respaldo (texto)</button><button class="btn sec" id="d-imp">Importar respaldo pegado abajo</button></div>
   <textarea id="d-box" placeholder="Acá aparece el respaldo / pegá uno para importar"></textarea><div class="mut" id="d-msg"></div>
   ${backend.demo ? '' : `<div class="row" style="margin-top:10px"><button class="btn sec" id="logout">Cerrar sesión (${esc(session.email)})</button></div>`}</div>`;
+}
+
+/* ================= perfil evento ================= */
+const dayName = i => (S().days || [])[+i] ?? ('Día ' + (+i + 1));
+const presentDays = p => Array.isArray(p.days) ? p.days : (S().days || []).map((_, i) => i);
+function consumersOf(it) {
+  const ids = store.people.map(p => p.id);
+  if (Array.isArray(it.cons) && it.cons.length) return it.cons.filter(id => ids.includes(id));
+  return store.people.filter(p => it.day === 'all' || it.day == null || it.day === '' || presentDays(p).includes(+it.day)).map(p => p.id);
+}
+export function evCompute() {
+  const paid = {}, owed = {}, detail = {}, byDay = {};
+  store.people.forEach(p => { paid[p.id] = 0; owed[p.id] = 0; detail[p.id] = []; });
+  let total = 0, unassigned = 0;
+  store.items.forEach(it => {
+    const a = num(it.amt); total += a;
+    const k = (it.day === 'all' || it.day == null || it.day === '') ? 'all' : String(it.day);
+    byDay[k] = (byDay[k] || 0) + a;
+    if (paid[it.paidBy] !== undefined) paid[it.paidBy] += a;
+    const cons = consumersOf(it);
+    if (!cons.length) { unassigned += a; return; }
+    cons.forEach(id => { owed[id] += a / cons.length; detail[id].push({ it, sh: a / cons.length }); });
+  });
+  const bal = {}; store.people.forEach(p => bal[p.id] = paid[p.id] - owed[p.id]);
+  const cr = store.people.filter(p => bal[p.id] > 0.5).map(p => ({ id: p.id, v: bal[p.id] })).sort((x, y) => y.v - x.v);
+  const db = store.people.filter(p => bal[p.id] < -0.5).map(p => ({ id: p.id, v: -bal[p.id] })).sort((x, y) => y.v - x.v);
+  const tr = []; let i = 0, j = 0;
+  while (i < db.length && j < cr.length) {
+    const x = Math.min(db[i].v, cr[j].v);
+    tr.push({ from: db[i].id, to: cr[j].id, amt: x });
+    db[i].v -= x; cr[j].v -= x;
+    if (db[i].v < 0.5) i++; if (cr[j].v < 0.5) j++;
+  }
+  return { paid, owed, bal, detail, total, unassigned, byDay, transfers: tr };
+}
+const pName = id => (store.people.find(p => p.id === id) || { name: '(borrado)' }).name;
+const dayOpts = (val, withAll = true) => (withAll ? `<option value="all" ${val === 'all' || val == null || val === '' ? 'selected' : ''}>Todos los días</option>` : '') + (S().days || []).map((d, i) => `<option value="${i}" ${String(val) === String(i) ? 'selected' : ''}>${esc(d)}</option>`).join('');
+const peopleOpts = val => store.people.map(p => `<option value="${p.id}" ${p.id === val ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
+
+function vPersonas() {
+  const days = S().days || [];
+  return `<div class="card"><h2>Personas del evento</h2>
+  <div class="hint">Tildá los días en que está cada persona: los gastos de un día se reparten solo entre quienes estaban. No hace falta que tengan cuenta de Google.</div>
+  <div class="scroll"><table><tr><th>Nombre</th>${days.map(d => `<th>${esc(d)}</th>`).join('')}<th></th></tr>
+  ${store.people.map(p => `<tr data-list="people" data-id="${p.id}"><td><input type="text" data-f="name" value="${esc(p.name)}"></td>
+    ${days.map((d, i) => `<td><input type="checkbox" data-pday="${i}" ${presentDays(p).includes(i) ? 'checked' : ''}></td>`).join('')}
+    <td><button class="x" data-del>✕</button></td></tr>`).join('') || `<tr><td colspan="${days.length + 2}" class="mut">Todavía no hay personas.</td></tr>`}</table></div>
+  <div class="row" style="margin-top:10px"><label>Nueva persona<input type="text" id="np-name" placeholder="Nombre"></label><button class="btn" id="np-add">Agregar</button></div>
+  <div class="mut">Los días se editan en Ajustes.</div></div>`;
+}
+function vGastosEv() {
+  if (!store.people.length) return `<div class="card"><div class="hint">Primero agregá personas en la pestaña “${esc(S().labels.personas || 'Personas')}”.</div></div>`;
+  const cats = S().categories || [];
+  const items = [...store.items].sort((a, b) => (a.day === 'all' ? -1 : a.day) - (b.day === 'all' ? -1 : b.day) || (a.desc || '').localeCompare(b.desc || ''));
+  return `<div class="card"><h2>Cargar gasto</h2>
+  <div class="row"><label>Qué<input type="text" id="ng-desc" placeholder="Carne, hielo, nafta…"></label><label>Monto<input type="number" id="ng-amt" inputmode="decimal"></label>
+  <label>Pagó<select id="ng-paid">${peopleOpts(ui.lastPaid)}</select></label><label>Día<select id="ng-day">${dayOpts(ui.lastDay)}</select></label>
+  <label>Categoría<select id="ng-cat">${cats.map(c => `<option>${esc(c)}</option>`).join('')}</select></label><button class="btn" id="ng-add">Agregar</button></div>
+  <div class="mut">Por defecto se reparte entre quienes estaban ese día. Para excluir o elegir quiénes consumieron, usá “Quiénes” en la lista.</div></div>
+  <div class="card"><h2>Gastos (${items.length})</h2><div class="scroll"><table><tr><th>Qué</th><th class="n">Monto</th><th>Pagó</th><th>Día</th><th>Cat.</th><th>Quiénes consumieron</th><th></th></tr>
+  ${items.map(it => {
+    const cons = consumersOf(it), custom = Array.isArray(it.cons) && it.cons.length;
+    const label = custom ? cons.length + ' elegidas' : 'Presentes (' + cons.length + ')';
+    return `<tr data-list="items" data-id="${it.id}"><td><input type="text" data-f="desc" value="${esc(it.desc)}"></td>
+    <td class="n"><input type="number" data-f="amt" value="${num(it.amt)}"></td>
+    <td><select data-f="paidBy">${peopleOpts(it.paidBy)}</select></td>
+    <td><select data-f="day">${dayOpts(it.day)}</select></td>
+    <td><select data-f="cat">${[...new Set([...cats, it.cat].filter(Boolean))].map(c => `<option ${c === it.cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></td>
+    <td><details ${ui.openItem === it.id ? 'open' : ''} data-det="${it.id}"><summary>${label}</summary>
+      ${store.people.map(p => `<label style="display:block"><input type="checkbox" data-cons="${p.id}" ${cons.includes(p.id) ? 'checked' : ''}> ${esc(p.name)}</label>`).join('')}
+      <button class="btn sec" data-consreset>Volver a “presentes”</button></details></td>
+    <td><button class="x" data-del>✕</button></td></tr>`;
+  }).join('') || '<tr><td colspan="7" class="mut">Sin gastos todavía.</td></tr>'}</table></div></div>`;
+}
+function vSaldos() {
+  if (!store.people.length) return `<div class="card"><div class="hint">Agregá personas y gastos para ver los saldos.</div></div>`;
+  const c = evCompute(), days = S().days || [];
+  return `<div class="grid"><div class="card"><div class="mut">Total gastado</div><div class="big">${fmt(c.total)}</div><div class="mut">${store.items.length} gastos · ${store.people.length} personas</div></div>
+  <div class="card"><div class="mut">Promedio por persona</div><div class="big">${fmt(c.total / store.people.length)}</div><div class="mut">solo referencia; el reparto real depende de quién consumió</div></div></div>
+  ${c.unassigned ? `<div class="hint">Hay ${fmt(c.unassigned)} en gastos sin nadie que consuma (revisá los días o los consumidores).</div>` : ''}
+  <div class="card"><h2>Quién le paga a quién</h2>${c.transfers.length ? `<table>${c.transfers.map(t => `<tr><td><b>${esc(pName(t.from))}</b> le paga a <b>${esc(pName(t.to))}</b></td><td class="n big">${fmt(t.amt)}</td></tr>`).join('')}</table>` : '<div class="mut">Todo saldado.</div>'}</div>
+  <div class="card"><h2>Por persona</h2><div class="scroll"><table><tr><th>Persona</th><th class="n">Puso</th><th class="n">Consumió</th><th class="n">Saldo</th></tr>
+  ${store.people.map(p => `<tr><td>${esc(p.name)}</td><td class="n">${fmt(c.paid[p.id])}</td><td class="n">${fmt(c.owed[p.id])}</td><td class="n ${c.bal[p.id] >= 0 ? 'ok' : 'bad'}">${c.bal[p.id] >= 0 ? 'recibe ' : 'debe '}${fmt(Math.abs(c.bal[p.id]))}</td></tr>`).join('')}</table></div></div>
+  <div class="card"><h2>Gasto por día</h2><table>${[...days.map((d, i) => [d, c.byDay[i]]), ['Todos los días', c.byDay.all]].filter(x => x[1]).map(x => `<tr><td>${esc(x[0])}</td><td class="n">${fmt(x[1])}</td></tr>`).join('') || '<tr><td class="mut">Sin datos.</td></tr>'}</table></div>
+  <div class="card"><h2>Detalle de cada uno</h2>${store.people.map(p => `<details><summary><b>${esc(p.name)}</b> · consumió ${fmt(c.owed[p.id])}</summary><table>${c.detail[p.id].map(d => `<tr><td>${esc(d.it.desc)}</td><td class="mut">${esc(d.it.day === 'all' || d.it.day == null ? 'Todos' : dayName(d.it.day))}</td><td class="n">${fmt(d.sh)}</td></tr>`).join('') || '<tr><td class="mut">Nada.</td></tr>'}</table></details>`).join('')}</div>`;
+}
+function bindEv(app) {
+  const on = (id, fn) => { const e = $(id); if (e) e.onclick = fn; };
+  app.querySelectorAll('[data-pday]').forEach(cb => cb.addEventListener('change', () => {
+    const tr = cb.closest('tr'), p = store.people.find(x => x.id === tr.dataset.id); if (!p) return;
+    const set = new Set(presentDays(p)); const i = +cb.dataset.pday; cb.checked ? set.add(i) : set.delete(i);
+    p.days = [...set].sort((a, b) => a - b); backend.upsert('people', p);
+  }));
+  on('np-add', () => { const n = ($('np-name').value || '').trim(); if (n) backend.upsert('people', { id: uid(), name: n, days: (S().days || []).map((_, i) => i) }); });
+  const np = $('np-name'); if (np) np.addEventListener('keydown', e => { if (e.key === 'Enter') $('np-add').click(); });
+  on('ng-add', () => {
+    const amt = num($('ng-amt').value); if (!amt) return;
+    ui.lastPaid = $('ng-paid').value; ui.lastDay = $('ng-day').value; setUI();
+    backend.upsert('items', { id: uid(), desc: $('ng-desc').value || 'Gasto', amt, paidBy: ui.lastPaid, day: ui.lastDay, cat: $('ng-cat').value });
+  });
+  app.querySelectorAll('[data-cons]').forEach(cb => cb.addEventListener('change', () => {
+    const tr = cb.closest('tr'), it = store.items.find(x => x.id === tr.dataset.id); if (!it) return;
+    const set = new Set(consumersOf(it)); cb.checked ? set.add(cb.dataset.cons) : set.delete(cb.dataset.cons);
+    it.cons = [...set]; if (!it.cons.length) delete it.cons; ui.openItem = it.id; backend.upsert('items', it);
+  }));
+  app.querySelectorAll('[data-consreset]').forEach(b => b.onclick = () => {
+    const tr = b.closest('tr'), it = store.items.find(x => x.id === tr.dataset.id); if (!it) return;
+    delete it.cons; backend.upsert('items', it);
+  });
 }
 
 /* ================= eventos ================= */
@@ -443,6 +577,9 @@ function bind() {
     S()[k] = v; backend.saveSettings(); render();
   }));
   app.querySelectorAll('[data-lbl]').forEach(el => el.addEventListener('change', () => { S().labels[el.dataset.lbl] = el.value || DEF_LABELS[el.dataset.lbl]; backend.saveSettings(); render(); }));
+  const dys = app.querySelector('[data-days]');
+  if (dys) dys.addEventListener('change', () => { const d = dys.value.split(',').map(s => s.trim()).filter(Boolean); S().days = d.length ? d : ['Día 1']; backend.saveSettings(); render(); });
+  bindEv(app);
   const cats = app.querySelector('[data-cats]');
   if (cats) cats.addEventListener('change', () => { S().categories = cats.value.split(',').map(s => s.trim()).filter(Boolean); backend.saveSettings(); render(); });
   // apariencia local
@@ -460,7 +597,7 @@ function bind() {
   on('logout', () => backend.logout());
   // respaldo
   on('d-exp', async () => {
-    const t = JSON.stringify({ settings: store.settings, incomes: store.incomes, fixed: store.fixed, vars: store.vars });
+    const t = JSON.stringify({ type: store.type, settings: store.settings, incomes: store.incomes, fixed: store.fixed, vars: store.vars, people: store.people, items: store.items });
     $('d-box').value = t; $('d-box').select();
     try { await navigator.clipboard.writeText(t); $('d-msg').textContent = 'Copiado.'; } catch (e) { $('d-msg').textContent = 'Copialo del cuadro.'; }
   });
@@ -469,7 +606,7 @@ function bind() {
       const o = JSON.parse($('d-box').value);
       if (!o.settings) throw 0;
       Object.assign(S(), o.settings); backend.saveSettings();
-      ['incomes', 'fixed', 'vars'].forEach(c => (o[c] || []).forEach(it => backend.upsert(c, { ...it, id: it.id || uid() })));
+      COLS.forEach(c => (o[c] || []).forEach(it => backend.upsert(c, { ...it, id: it.id || uid() })));
       $('d-msg').textContent = 'Importado.';
     } catch (e) { $('d-msg').textContent = 'Respaldo inválido.'; }
   });
@@ -477,16 +614,18 @@ function bind() {
 
 /* ================= backend local (demo) ================= */
 function localBackend() {
-  const KEY = 'cuentas-demo-v2';
+  const isEv = /[?&]demo=event/.test(location.search);
+  const KEY = isEv ? 'cuentas-demo-ev' : 'cuentas-demo-v2';
   const saved = lsGet(KEY, null);
-  if (saved) { store.settings = Object.assign(structuredClone(DEFAULT_SETTINGS), saved.settings); store.settings.labels = Object.assign({ ...DEF_LABELS }, saved.settings?.labels); store.incomes = saved.incomes || []; store.fixed = saved.fixed || []; store.vars = saved.vars || []; }
-  const persist = () => lsSet(KEY, { settings: store.settings, incomes: store.incomes, fixed: store.fixed, vars: store.vars });
+  store.type = isEv ? 'event' : 'couple'; store.settings = defaultSettings(store.type);
+  if (saved) { store.settings = Object.assign(defaultSettings(store.type), saved.settings); store.settings.labels = Object.assign({ ...defLabels() }, saved.settings?.labels); COLS.forEach(c => store[c] = saved[c] || []); }
+  const persist = () => lsSet(KEY, { settings: store.settings, ...Object.fromEntries(COLS.map(c => [c, store[c]])) });
   return {
     demo: true,
     upsert(col, it) { const i = store[col].findIndex(x => x.id === it.id); if (i >= 0) store[col][i] = it; else store[col].push(it); persist(); render(); },
     remove(col, id) { store[col] = store[col].filter(x => x.id !== id); persist(); render(); },
     saveSettings() { persist(); },
-    login() { }, logout() { }, createHome() { }, addMember() { }, removeMember() { }
+    login() { }, logout() { }, createHome() { }, addMember() { }, removeMember() { }, switchTo() { }
   };
 }
 
@@ -502,7 +641,7 @@ async function firebaseBackend(cfg) {
   const auth = authM.getAuth(app);
   let db;
   try { db = fsM.initializeFirestore(app, { localCache: fsM.persistentLocalCache() }); } catch (e) { db = fsM.getFirestore(app); }
-  let hid = null, unsubs = [];
+  let hid = null, unsubs = [], unsubQ = () => { };
   const hhRef = () => fsM.doc(db, 'households', hid);
   const clean = it => { const o = { ...it }; delete o.id; Object.keys(o).forEach(k => o[k] === undefined && delete o[k]); return o; };
   const err = e => { console.error(e); const m = $('d-msg'); if (m) m.textContent = 'Error: ' + (e.code || e.message); };
@@ -526,43 +665,50 @@ async function firebaseBackend(cfg) {
         else { session.msg = 'No se pudo entrar: ' + (e.code || e.message); render(); }
       }
     },
-    async logout() { unsubs.forEach(u => u()); unsubs = []; hid = null; await authM.signOut(auth); },
-    async createHome(name) {
+    async logout() { unsubQ(); unsubs.forEach(u => u()); unsubs = []; hid = null; store.profiles = []; await authM.signOut(auth); },
+    async createHome(name, type) {
+      type = type === 'event' ? 'event' : 'couple';
       const ref = fsM.doc(fsM.collection(db, 'households'));
-      const settings = structuredClone(DEFAULT_SETTINGS);
-      await fsM.setDoc(ref, { name, members: [session.email], settings, createdAt: Date.now() });
-      await attach(ref.id);
-    }
+      const settings = defaultSettings(type); if (type === 'event') settings.title = name;
+      lsSet('cuentas-active', ref.id);
+      try { await fsM.setDoc(ref, { name, type, members: [session.email], settings, createdAt: Date.now() }); }
+      catch (e) { session.msg = 'No se pudo crear: ' + (e.code || e.message); render(); }
+    },
+    switchTo(id) { lsSet('cuentas-active', id); attach(id); }
   };
-  function mergeSettings(s) {
-    store.settings = Object.assign(structuredClone(DEFAULT_SETTINGS), s || {});
-    store.settings.labels = Object.assign({ ...DEF_LABELS }, (s || {}).labels);
+  function mergeSettings(s, type) {
+    store.settings = Object.assign(defaultSettings(type), s || {});
+    store.settings.labels = Object.assign({ ...(type === 'event' ? EV_LABELS : DEF_LABELS) }, (s || {}).labels);
   }
   async function attach(id) {
-    unsubs.forEach(u => u()); unsubs = []; hid = id;
+    if (id === hid) return;
+    unsubs.forEach(u => u()); unsubs = []; hid = id; store.activeId = id; session.creating = false;
+    COLS.forEach(c => store[c] = []);
     unsubs.push(fsM.onSnapshot(hhRef(), snap => {
       if (!snap.exists()) return;
       const d = snap.data();
       if (!(d.members || []).includes(session.email)) { be.logout(); return; }
-      mergeSettings(d.settings); store.members = d.members || []; store.hhName = d.name || '';
-      session = { mode: 'app', email: session.email, msg: '' };
+      store.type = d.type === 'event' ? 'event' : 'couple';
+      mergeSettings(d.settings, store.type); store.members = d.members || []; store.hhName = d.name || '';
+      session.mode = 'app'; session.msg = '';
       scheduleRender();
     }, e => { console.error(e); }));
-    ['incomes', 'fixed', 'vars'].forEach(col => unsubs.push(fsM.onSnapshot(fsM.collection(db, 'households', id, col), snap => {
+    COLS.forEach(col => unsubs.push(fsM.onSnapshot(fsM.collection(db, 'households', id, col), snap => {
       store[col] = snap.docs.map(d => ({ ...d.data(), id: d.id }));
       scheduleRender();
     }, e => console.error(e))));
   }
   backend = be;
   authM.onAuthStateChanged(auth, async user => {
-    if (!user) { session = { mode: 'login', email: '', msg: session.msg || '' }; render(); return; }
+    if (!user) { unsubQ(); unsubs.forEach(u => u()); unsubs = []; hid = null; store.profiles = []; session = { mode: 'login', email: '', msg: session.msg || '' }; render(); return; }
     session.email = (user.email || '').toLowerCase();
-    try {
-      const q = fsM.query(fsM.collection(db, 'households'), fsM.where('members', 'array-contains', session.email));
-      const res = await fsM.getDocs(q);
-      if (res.empty) { session.mode = 'nohome'; render(); return; }
-      await attach(res.docs[0].id);
-    } catch (e) { session.mode = 'login'; session.msg = 'Error al cargar: ' + (e.code || e.message); render(); }
+    const q = fsM.query(fsM.collection(db, 'households'), fsM.where('members', 'array-contains', session.email));
+    unsubQ(); unsubQ = fsM.onSnapshot(q, snap => {
+      store.profiles = snap.docs.map(d => ({ id: d.id, name: d.data().name || 'Perfil', type: d.data().type === 'event' ? 'event' : 'couple' })).sort((a, b) => a.name.localeCompare(b.name));
+      if (!store.profiles.length) { unsubs.forEach(u => u()); unsubs = []; hid = null; store.activeId = ''; session.mode = 'nohome'; render(); return; }
+      const pick = store.profiles.find(p => p.id === hid) || store.profiles.find(p => p.id === lsGet('cuentas-active', '')) || store.profiles[0];
+      if (pick.id !== hid) attach(pick.id); else scheduleRender();
+    }, e => { session.mode = 'login'; session.msg = 'Error al cargar: ' + (e.code || e.message); render(); });
   });
   return be;
 }
