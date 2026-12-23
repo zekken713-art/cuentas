@@ -20,32 +20,23 @@ const METHODS = {
   fixed: 'Monto fijo de uno (el otro cubre el resto)',
   eq: 'Igualar el % que le sobra a cada uno'
 };
-const METHOD_HELP = {
-  prop: 'Cada uno aporta según el peso de su ingreso (después de descontar los gastos personales/deudas que marques para descontar).',
-  half: 'Todo 50 y 50, sin importar el ingreso.',
-  pct: 'Elegís el porcentaje de cada uno (ej. 55% / 45%).',
-  fixed: 'Una persona aporta un monto fijo por mes y la otra cubre el resto de lo común.',
-  eq: 'Calcula el aporte para que a los dos les sobre el mismo % de su ingreso, después de gastos personales descontables y de la parte común.'
-};
-const TAB_KEYS = ['resumen', 'ingresos', 'fijos', 'variables', 'comparar', 'reportes', 'ajustes'];
-const DEF_LABELS = { resumen: 'Resumen', ingresos: 'Ingresos', fijos: 'Gastos fijos', variables: 'Gastos variables', comparar: 'Comparar métodos', reportes: 'Reportes', ajustes: 'Ajustes' };
+const TAB_KEYS = ['resumen', 'ingresos', 'gastos', 'reportes', 'mas'];
+const DEF_LABELS = { resumen: 'Inicio', ingresos: 'Ingresos', gastos: 'Gastos', reportes: 'Reportes', mas: 'Más' };
 const DEFAULT_SETTINGS = {
   title: 'Cuentas de a dos', emoji: '💸',
   labels: { ...DEF_LABELS },
-  nameA: 'Persona 1', nameB: 'Persona 2', colorA: '#2f6fed', colorB: '#d9468f',
+  nameA: 'Persona 1', nameB: 'Persona 2', colorA: '#3b82f6', colorB: '#ff5c9d',
   currency: '$',
   method: 'prop', pctA: 50, fixedA: 0, varMethod: 'same', fund: 0, varBudget: 0,
   categories: ['Comida', 'Súper', 'Transporte', 'Salidas', 'Salud', 'Casa', 'Otros']
 };
-const EV_TABS = ['personas', 'gastos', 'saldos', 'ajustes'];
-const EV_LABELS = { personas: 'Personas', gastos: 'Gastos', saldos: 'Saldos', ajustes: 'Ajustes' };
+const EV_LABELS = { personas: 'Personas', gastos: 'Gastos', saldos: 'Saldos', mas: 'Más' };
 const EV_SETTINGS = {
   title: 'Evento', emoji: '🎉', labels: { ...EV_LABELS }, currency: '$',
   days: ['Día 1', 'Día 2', 'Día 3'],
   categories: ['Comida', 'Bebida', 'Transporte', 'Alojamiento', 'Actividades', 'Otros']
 };
 const defaultSettings = t => structuredClone(t === 'event' ? EV_SETTINGS : DEFAULT_SETTINGS);
-const tabKeys = () => store.type === 'event' ? EV_TABS : TAB_KEYS;
 const defLabels = () => store.type === 'event' ? EV_LABELS : DEF_LABELS;
 const PATTERNS = {
   none: { name: 'Liso', emojis: [] },
@@ -65,7 +56,7 @@ const FONTS = {
   mono: ['Monoespaciada', 'ui-monospace,Menlo,Consolas,monospace'],
   hand: ['Manuscrita', '"Segoe Print","Bradley Hand","Comic Sans MS",cursive']
 };
-const DEFAULT_THEME = { mode: 'light', accent: '#2f6fed', bg: '#f4f1ea', pattern: 'doodles', patEmojis: '🍕 ❤️ 🏠', patOpacity: 0.18, patSize: 70, font: 'system' };
+const DEFAULT_THEME = { mode: 'light', accent: '#6c5ce7', bg: '#f3f1fb', pattern: 'doodles', patEmojis: '🍕 ❤️ 🏠', patOpacity: 0.18, patSize: 70, font: 'system' };
 
 /* ================= estado ================= */
 const store = { type: 'couple', settings: structuredClone(DEFAULT_SETTINGS), incomes: [], fixed: [], vars: [], people: [], items: [], members: [], hhName: '', profiles: [], activeId: '' };
@@ -111,7 +102,7 @@ export function compute(m, method) {
   }
   const fMain = fracA(method);
   let shA = 0;
-  common.forEach(f => { const mt = (f.ov && f.ov !== 'def') ? f.ov : method; shA += f.amt * (mt === method ? fMain : fracA(mt)); });
+  common.forEach(f => { const mt = (f.ov && f.ov !== 'def') ? f.ov : method; shA += f.amt * (mt === 'custom' ? clamp((f.pctA ?? 50) / 100) : (mt === method ? fMain : fracA(mt))); });
   shA += fundAmt * fMain;
   const shB = C - shA;
   const fVar = P.varMethod === 'same' ? fMain : fracA(P.varMethod);
@@ -177,7 +168,65 @@ function shade(hex, amt) { // amt negativo oscurece hacia casi negro
   return '#' + c.map(v => Math.round(v * (1 + amt)).toString(16).padStart(2, '0')).join('');
 }
 
-/* ================= render ================= */
+/* ================= UI: ayudas ================= */
+const pColor = p => p === 'A' ? 'var(--a)' : p === 'B' ? 'var(--b)' : 'var(--mut)';
+const dot = p => `<i class="dot" style="background:${pColor(p)}"></i>`;
+const chips = (name, opts, val, multi) => `<div class="chips" data-name="${name}" ${multi ? 'data-multi="1"' : ''}>${opts.map(([v, l]) => `<button type="button" class="chip ${(multi ? (val || []).map(String).includes(String(v)) : String(val) === String(v)) ? 'on' : ''}" data-v="${esc(v)}">${l}</button>`).join('')}</div>`;
+const fld = (label, inner, hint) => `<div class="fld"><label>${label}</label>${inner}${hint ? `<div class="hnt">${hint}</div>` : ''}</div>`;
+const inp = (name, val, extra) => `<input type="text" name="${name}" value="${esc(val ?? '')}" ${extra || ''}>`;
+const numInp = (name, val, ph) => `<input type="text" inputmode="decimal" name="${name}" value="${val === '' || val == null ? '' : esc(val)}" placeholder="${esc(ph || '')}">`;
+const sw = (name, on, label) => `<label class="sw"><input type="checkbox" name="${name}" ${on ? 'checked' : ''}><span class="knob"></span><span>${label}</span></label>`;
+const sugs = (name, list) => `<div class="sugs">${list.map(s => `<button type="button" class="sug" data-fill="${name}" data-val="${esc(s)}">${esc(s)}</button>`).join('')}</div>`;
+const gv = (el, n) => (el.querySelector(`[name="${n}"]`) || {}).value ?? '';
+const gb = (el, n) => !!(el.querySelector(`[name="${n}"]`) || {}).checked;
+const gc = (el, n) => { const g = el.querySelector(`.chips[data-name="${n}"]`); if (!g) return ''; const on = [...g.querySelectorAll('.chip.on')].map(c => c.dataset.v); return g.dataset.multi ? on : (on[0] ?? ''); };
+const nA = () => esc(S().nameA), nB = () => esc(S().nameB);
+const personName = p => esc(p === 'A' ? S().nameA : p === 'B' ? S().nameB : 'Cuenta común');
+function toast(msg) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2200); }
+
+let modalEl = null;
+function closeModal() { if (modalEl) { modalEl.remove(); modalEl = null; } document.body.classList.remove('noscroll'); }
+function openModal({ title, body, actions = [], onOpen }) {
+  closeModal();
+  const el = document.createElement('div'); el.className = 'ov';
+  el.innerHTML = `<div class="sheet" role="dialog"><div class="sh-h"><h2>${title}</h2><button class="x" data-close aria-label="Cerrar">✕</button></div><div class="sh-b">${body}</div>${actions.length ? `<div class="sh-f">${actions.map((a, i) => `<button type="button" class="btn ${a.cls || ''}" data-ai="${i}">${a.label}</button>`).join('')}</div>` : ''}</div>`;
+  el.addEventListener('click', e => {
+    if (e.target === el || e.target.closest('[data-close]')) return closeModal();
+    const ch = e.target.closest('.chip');
+    if (ch) {
+      const g = ch.parentElement;
+      if (g.dataset.multi) ch.classList.toggle('on'); else { g.querySelectorAll('.chip').forEach(c => c.classList.remove('on')); ch.classList.add('on'); }
+      g.dispatchEvent(new CustomEvent('chip', { bubbles: true })); return;
+    }
+    const sg = e.target.closest('[data-fill]');
+    if (sg) { const i = el.querySelector(`[name="${sg.dataset.fill}"]`); if (i) { i.value = sg.dataset.val; i.dispatchEvent(new Event('input', { bubbles: true })); } return; }
+    const ab = e.target.closest('[data-ai]');
+    if (ab) { const a = actions[+ab.dataset.ai]; const r = a.fn(el); if (r !== false) closeModal(); }
+  });
+  document.body.appendChild(el); document.body.classList.add('noscroll'); modalEl = el;
+  if (onOpen) onOpen(el);
+  return el;
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+function askDel(what, fn) {
+  openModal({ title: '¿Borrar?', body: `<p>Se borra “${esc(what)}” para los dos. No se puede deshacer.</p>`, actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, { label: 'Sí, borrar', cls: 'danger', fn }] });
+  return false;
+}
+const HELP = {
+  reparto: ['Cómo se reparte', 'Los gastos <b>comunes</b> (alquiler, internet…) se pagan entre los dos. El <b>método</b> decide cuánto pone cada uno. Los gastos <b>personales</b> los paga solo cada persona. Podés probar métodos y ver los números al instante.'],
+  quedan: ['Lo que queda', 'Es el ingreso de cada uno, menos sus gastos personales, menos lo que aporta a lo común. Si querés que sobre lo mismo en %, probá “Igualar lo que sobra”.'],
+  uso: ['Cómo usar la app', '<ol><li><b>Ingresos:</b> cargá lo que cobra cada uno en el mes.</li><li><b>Gastos → Fijos:</b> alquiler, servicios, cuotas. Elegí si es de los dos o de uno.</li><li><b>Gastos → Variables:</b> súper, salidas, lo del día a día.</li><li><b>Inicio:</b> te dice cuánto pone cada uno.</li></ol>Todo se toca para editar. El botón <b>＋</b> agrega.'],
+  usoEv: ['Cómo usar el evento', '<ol><li><b>Personas:</b> agregá a los que van (no necesitan cuenta) y marcá qué días estuvieron.</li><li><b>Gastos:</b> cargá cada compra: quién pagó, qué día y quiénes consumieron.</li><li><b>Saldos:</b> te dice quién le paga a quién.</li></ol>Por defecto un gasto se divide entre los presentes ese día. Podés elegir otros o dar “partes” distintas (ej. 0,5 para un chico).']
+};
+function help(k) { const h = HELP[k]; openModal({ title: h[0], body: `<div class="txt">${h[1]}</div>`, actions: [{ label: 'Entendido', fn: () => { } }] }); }
+
+/* ================= UI: pantallas ================= */
+const COUPLE_TABS = [['resumen', '🏠'], ['ingresos', '💵'], ['gastos', '🧾'], ['reportes', '📊'], ['mas', '⚙️']];
+const EVENT_TABS = [['personas', '👥'], ['gastos', '🧾'], ['saldos', '⚖️'], ['mas', '⚙️']];
+const OLD_TAB = { fijos: 'gastos', variables: 'gastos', comparar: 'resumen', ajustes: 'mas' };
+const tabLabel = k => S().labels[k] || defLabels()[k] || k;
+const mesLargo = m => monthLabel(m);
+
 let renderPending = false;
 function scheduleRender() {
   const a = document.activeElement;
@@ -186,431 +235,403 @@ function scheduleRender() {
 }
 document.addEventListener('focusout', () => { if (renderPending) setTimeout(() => { const a = document.activeElement; if (!(a && /INPUT|SELECT|TEXTAREA/.test(a.tagName))) { renderPending = false; render(); } }, 150); });
 
+function createFormHTML(has) {
+  return fld('¿Qué querés armar?', chips('ptype', [['couple', '💞 Pareja<small>reparto mensual</small>'], ['event', '🎉 Evento o viaje<small>grupo, por días</small>']], 'couple')) +
+    fld('Nombre', inp('pname', '', `placeholder="${has ? 'Ej: Viaje a Bariloche' : 'Nuestro hogar'}"`));
+}
+const doCreate = el => { const type = gc(el, 'ptype') || 'couple'; backend.createHome(gv(el, 'pname').trim() || (type === 'event' ? 'Mi evento' : 'Nuestro hogar'), type); };
+function newProfileModal() { openModal({ title: 'Nuevo perfil', body: createFormHTML(true), actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, { label: 'Crear', fn: doCreate }] }); }
+function profilesModal() {
+  openModal({
+    title: 'Mis perfiles', body: `<div class="menu">${store.profiles.map(p => `<button class="mrow" data-sw="${p.id}"><span class="mi">${p.type === 'event' ? '🎉' : '💞'}</span><span class="mt">${esc(p.name)}</span>${p.id === store.activeId ? '<span class="ck">✓</span>' : ''}</button>`).join('')}<button class="mrow" data-newp><span class="mi">➕</span><span class="mt">Nuevo perfil</span></button></div>`,
+    onOpen: el => el.addEventListener('click', e => { const b = e.target.closest('[data-sw]'); if (b) { closeModal(); if (b.dataset.sw !== store.activeId) backend.switchTo(b.dataset.sw); } if (e.target.closest('[data-newp]')) newProfileModal(); })
+  });
+}
+
 function render() {
   applyTheme();
   const root = $('root');
-  if (session.mode === 'boot') { root.innerHTML = `<div class="center"><h1>${esc(S().emoji)} ${esc(S().title)}</h1><p class="mut">Cargando…</p></div>`; return; }
+  if (session.mode === 'boot') { root.innerHTML = `<div class="center"><div class="logo">${esc(S().emoji)}</div><h1>${esc(S().title)}</h1><p class="mut">Cargando…</p></div>`; return; }
   if (session.mode === 'login') {
-    root.innerHTML = `<div class="center"><h1>${esc(S().emoji)} ${esc(S().title)}</h1>
-      <p class="mut">Ingresá con tu cuenta de Google para ver y cargar los gastos compartidos.</p>
-      <button class="btn" id="login">Entrar con Google</button>
-      <p class="mut" id="lmsg">${esc(session.msg)}</p></div>`;
-    $('login').onclick = () => backend.login();
-    return;
+    root.innerHTML = `<div class="center"><div class="logo">${esc(S().emoji)}</div><h1>${esc(S().title)}</h1>
+      <p class="mut">Entrá con tu cuenta de Google para ver y cargar los gastos.</p>
+      <button class="btn big" id="login">Entrar con Google</button><p class="mut" id="lmsg">${esc(session.msg)}</p></div>`;
+    $('login').onclick = () => backend.login(); return;
   }
-  if (session.mode === 'nohome' || (session.creating && session.mode === 'app')) {
-    const has = store.profiles.length > 0;
-    root.innerHTML = `<div class="center"><h1>${esc(S().emoji)} ${esc(S().title)}</h1>
-      <p>Sesión: <b>${esc(session.email)}</b></p>
-      <p class="mut">${has ? 'Creá un perfil nuevo:' : 'Todavía no hay perfiles para este mail. Si te invitaron, pedí que agreguen exactamente este mail. Si sos la primera persona, creá uno:'}</p>
-      <div class="row" style="justify-content:center"><label>Tipo<select id="htype"><option value="couple">Pareja (reparto mensual de gastos)</option><option value="event">Evento o viaje (grupo, por días)</option></select></label>
-      <label>Nombre<input type="text" id="hname" value="${has ? 'Nuevo perfil' : 'Nuestro hogar'}"></label><button class="btn" id="hcreate">Crear</button></div>
-      <p>${has ? '<button class="btn sec" id="hcancel">Cancelar</button> ' : ''}<button class="btn sec" id="logout">Salir</button></p></div>`;
-    $('htype').onchange = e => { if ($('hname').value === 'Nuevo perfil' || $('hname').value === 'Nuestro hogar' || $('hname').value === 'Mi evento') $('hname').value = e.target.value === 'event' ? 'Mi evento' : (has ? 'Nuevo perfil' : 'Nuestro hogar'); };
-    $('hcreate').onclick = () => backend.createHome($('hname').value || 'Perfil', $('htype').value);
-    if ($('hcancel')) $('hcancel').onclick = () => { session.creating = false; render(); };
-    $('logout').onclick = () => backend.logout();
-    return;
+  if (session.mode === 'nohome') {
+    root.innerHTML = `<div class="center"><div class="logo">${esc(S().emoji)}</div><h1>¡Bienvenido!</h1>
+      <p class="mut">Sesión: <b>${esc(session.email)}</b><br>Si te invitaron, pedí que agreguen exactamente este mail y volvé a abrir la app. Si sos el primero, creá tu perfil:</p>
+      <div class="card left" id="cf">${createFormHTML(false)}</div>
+      <p><button class="btn big" id="hcreate">Crear</button></p><p><button class="btn sec" id="logout">Salir</button></p><p class="mut">${esc(session.msg || '')}</p></div>`;
+    $('cf').addEventListener('click', e => { const ch = e.target.closest('.chip'); if (ch) { ch.parentElement.querySelectorAll('.chip').forEach(c => c.classList.remove('on')); ch.classList.add('on'); } });
+    $('hcreate').onclick = () => doCreate($('cf')); $('logout').onclick = () => backend.logout(); return;
   }
-  const ev = store.type === 'event';
-  const tk = tabKeys(), tabNow = ev ? (EV_TABS.includes(ui.evTab) ? ui.evTab : 'personas') : ui.tab;
-  const profSel = !backend.demo && store.profiles.length ? `<select id="prof" title="Perfil">${store.profiles.map(p => `<option value="${p.id}" ${p.id === store.activeId ? 'selected' : ''}>${p.type === 'event' ? '🎉' : '💞'} ${esc(p.name)}</option>`).join('')}<option value="__new">➕ Nuevo perfil…</option></select>` : '';
-  root.innerHTML = `${backend.demo ? '<div class="banner">Modo demo: los datos se guardan solo en este navegador. Falta conectar Firebase.</div>' : ''}
-  <header><h1>${esc(S().emoji)} ${esc(S().title)}</h1>${profSel}${ev ? '' : `<label class="mut">Mes <input type="month" id="month" value="${ui.month}"></label>`}</header>
-  <nav id="nav">${tk.map(k => `<button class="${tabNow === k ? 'on' : ''}" data-tab="${k}">${esc(S().labels[k] || defLabels()[k])}</button>`).join('')}</nav>
-  <main id="app"></main>`;
-  if ($('month')) $('month').onchange = e => { if (e.target.value) { ui.month = e.target.value; setUI(); render(); } };
-  if ($('prof')) $('prof').onchange = e => { if (e.target.value === '__new') { session.creating = true; render(); } else backend.switchTo(e.target.value); };
-  document.querySelectorAll('#nav button').forEach(b => b.onclick = () => { if (ev) ui.evTab = b.dataset.tab; else ui.tab = b.dataset.tab; setUI(); render(); });
-  const fn = (ev ? { personas: vPersonas, gastos: vGastosEv, saldos: vSaldos, ajustes: vAjustes } : { resumen: vResumen, ingresos: vIngresos, fijos: vFijos, variables: vVariables, comparar: vComparar, reportes: vReportes, ajustes: vAjustes })[tabNow] || (ev ? vPersonas : vResumen);
-  $('app').innerHTML = fn();
-  bind();
+  const ev = store.type === 'event', tabs = ev ? EVENT_TABS : COUPLE_TABS;
+  let cur0 = ev ? ui.evTab : (OLD_TAB[ui.tab] || ui.tab);
+  if (ev && cur0 === 'ajustes') cur0 = 'mas';
+  const tabNow = tabs.some(t => t[0] === cur0) ? cur0 : tabs[0][0];
+  const view = ev ? { personas: vPersonas, gastos: vGastosEv, saldos: vSaldos, mas: vMas } : { resumen: vResumen, ingresos: vIngresos, gastos: vGastos, reportes: vReportes, mas: vMas };
+  const fabOn = ev ? ['personas', 'gastos'].includes(tabNow) && (tabNow === 'personas' || store.people.length) : ['ingresos', 'gastos'].includes(tabNow);
+  root.innerHTML = `${backend.demo ? '<div class="banner">Modo demo: datos solo en este navegador.</div>' : ''}
+  <header class="top"><button class="ttl" data-act="profiles"><span class="emo">${esc(S().emoji)}</span><span class="tt">${esc(S().title)}</span>${backend.demo ? '' : '<span class="car">▾</span>'}</button>
+  ${ev ? '' : `<div class="mnav"><button data-act="mprev" aria-label="Mes anterior">‹</button><button class="ml" data-act="mnow">${esc(mesLargo(ui.month))}</button><button data-act="mnext" aria-label="Mes siguiente">›</button></div>`}</header>
+  <main id="app" class="pg">${view[tabNow]()}</main>
+  ${fabOn ? '<button class="fab" data-act="fab" aria-label="Agregar">＋</button>' : ''}
+  <nav class="tabbar">${tabs.map(([k, i]) => `<button class="tab ${tabNow === k ? 'on' : ''}" data-act="tab" data-k="${k}"><span class="ti">${i}</span><span class="tl">${esc(tabLabel(k))}</span></button>`).join('')}</nav>`;
+  ui._tab = tabNow;
 }
 
-const personSel = (f, val) => `<select data-f="${f}"><option value="A" ${val === 'A' ? 'selected' : ''}>${esc(S().nameA)}</option><option value="B" ${val === 'B' ? 'selected' : ''}>${esc(S().nameB)}</option></select>`;
-const L = k => esc(S().labels[k] || DEF_LABELS[k]);
+const kv = (l, r, cls) => `<div class="kv ${cls || ''}"><span>${l}</span><b>${r}</b></div>`;
+const empty = (icon, title, text, btn) => `<div class="empty"><div class="ei">${icon}</div><h3>${title}</h3><p>${text}</p>${btn || ''}</div>`;
+const li = (act, id, left, title, sub, right, cls) => `<button class="li ${cls || ''}" data-act="${act}" data-id="${esc(id)}">${left ? `<span class="lf">${left}</span>` : ''}<span class="lt"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span><span class="lr">${right || ''}</span></button>`;
 
+/* ---------- Pareja: Inicio ---------- */
 function vResumen() {
-  const m = ui.month, c = compute(m), P = S();
-  const total = c.apA + c.apB || 1;
-  const budgetLeft = c.budget - c.spentCommonTot;
+  const m = ui.month, c = compute(m), P = S(), total = c.apA + c.apB || 1;
+  if (!store.incomes.length && !store.fixed.length) return `<div class="card hero"><h2>👋 Empecemos</h2><p>En 3 pasos sabés cuánto pone cada uno:</p>
+    <div class="steps"><button data-act="addinc"><b>1</b> Cargá lo que cobra cada uno</button><button data-act="addfix"><b>2</b> Cargá los gastos fijos (alquiler, servicios…)</button><button data-act="menu-names"><b>3</b> Poné sus nombres</button></div>
+    <p class="mut">Después acá aparece el reparto del mes.</p></div>`;
   const diff = Math.abs((c.leftBVPct.A || 0) - (c.leftBVPct.B || 0));
-  return `
-  ${c.tot.B === 0 || c.tot.A === 0 ? `<div class="hint">Falta cargar ingresos de ${c.tot.A === 0 ? esc(P.nameA) : esc(P.nameB)} en ${monthLabel(m)} (pestaña ${L('ingresos')}).</div>` : ''}
-  <div class="card"><h2>Reparto de lo común — ${monthLabel(m)} · ${METHODS[P.method]}</h2>
-    <div class="grid">
-      ${['A', 'B'].map(p => { const ap = p === 'A' ? c.apA : c.apB; return `<div>
-        <div class="mut">${esc(nm(p))} aporta a la cuenta común</div>
-        <div class="big ${p}">${fmt(ap)}</div>
-        <div class="mut">${pc(ap / total)} del total · ${pc(c.tot[p] > 0 ? ap / c.tot[p] : NaN)} de su ingreso</div></div>`; }).join('')}
-      <div><div class="mut">Total a juntar por mes</div><div class="big">${fmt(c.apA + c.apB)}</div>
-      <div class="mut">fijos ${fmt(c.Cfixed)} · fondo ${fmt(c.fundAmt)} · variables ${fmt(c.budget)}</div></div>
-    </div>
-    <div class="bar" style="margin-top:10px"><i style="width:${c.apA / total * 100}%;background:var(--a)"></i><i style="width:${c.apB / total * 100}%;background:var(--b)"></i></div>
-  </div>
-  <div class="card"><h2>Cuánto le queda a cada uno</h2>
-    <div class="scroll"><table><tr><th></th><th class="n">${esc(P.nameA)}</th><th class="n">${esc(P.nameB)}</th></tr>
-    <tr><td>Ingresos (todos)</td><td class="n">${fmt(c.tot.A)}</td><td class="n">${fmt(c.tot.B)}</td></tr>
-    <tr><td>− Gastos personales y deudas fijas</td><td class="n">${fmt(c.pers.A)}</td><td class="n">${fmt(c.pers.B)}</td></tr>
-    <tr><td>− Aporte a la cuenta común</td><td class="n">${fmt(c.apA)}</td><td class="n">${fmt(c.apB)}</td></tr>
-    <tr><td><b>= Sobrante antes de personales variables</b></td><td class="n"><b>${fmt(c.leftBV.A)}</b> (${pc(c.leftBVPct.A)})</td><td class="n"><b>${fmt(c.leftBV.B)}</b> (${pc(c.leftBVPct.B)})</td></tr>
-    <tr><td>− Gastos personales variables</td><td class="n">${fmt(c.persVar.A)}</td><td class="n">${fmt(c.persVar.B)}</td></tr>
-    <tr class="hl"><td><b>= Sobrante final</b></td><td class="n"><b>${fmt(c.left.A)}</b> (${pc(c.leftPct.A)})</td><td class="n"><b>${fmt(c.left.B)}</b> (${pc(c.leftPct.B)})</td></tr>
-    </table></div>
-    ${diff > 0.03 && c.tot.A > 0 && c.tot.B > 0 ? `<div class="hint">Diferencia de ${(diff * 100).toFixed(1)} puntos en el % que le sobra a cada uno. Probá otros métodos en “${L('comparar')}”.</div>` : ''}
-  </div>
-  <div class="card"><h2>Variables comunes del mes</h2>
-    <div>Presupuesto ${fmt(c.budget)} · gastado ${fmt(c.spentCommonTot)} · <span class="${budgetLeft < 0 ? 'bad' : 'ok'}">${budgetLeft < 0 ? 'excedido en ' + fmt(-budgetLeft) : 'quedan ' + fmt(budgetLeft)}</span></div>
-    <div class="mut">Desde la cuenta común: ${fmt(c.spentCommon.C)} · pagado por ${esc(P.nameA)}: ${fmt(c.spentCommon.A)} · por ${esc(P.nameB)}: ${fmt(c.spentCommon.B)}</div>
-    ${(c.spentCommon.A || c.spentCommon.B) ? `<div class="hint">A reembolsar desde la cuenta común: ${c.spentCommon.A ? `${esc(P.nameA)} ${fmt(c.spentCommon.A)}` : ''} ${c.spentCommon.B ? `${esc(P.nameB)} ${fmt(c.spentCommon.B)}` : ''}</div>` : ''}
-  </div>
-  <div class="card"><h2>Cuenta común estimada</h2>
-    Entran ${fmt(c.apA + c.apB)} · salen fijos ${fmt(c.Cfixed)} + variables ${fmt(c.spentCommonTot)} · <b>saldo ${fmt(c.apA + c.apB - c.Cfixed - c.spentCommonTot)}</b>
-    <div class="mut">Incluye el aporte al fondo (${fmt(c.fundAmt)}) y lo no gastado del presupuesto de variables.</div>
-  </div>`;
+  const bl = c.budget - c.spentCommonTot;
+  return `${c.tot.A === 0 || c.tot.B === 0 ? `<div class="note">Falta el ingreso de <b>${personName(c.tot.A === 0 ? 'A' : 'B')}</b> en ${esc(mesLargo(m))}. <button class="lnk" data-act="addinc">Cargarlo</button></div>` : ''}
+  <div class="card hero"><div class="ch"><h2>Este mes cada uno pone</h2><button class="info" data-act="help" data-k="reparto">ⓘ</button></div>
+  <div class="duo">${['A', 'B'].map(p => { const ap = p === 'A' ? c.apA : c.apB; return `<div class="tile">${dot(p)}<span class="who">${personName(p)}</span><div class="big">${fmt(ap)}</div><div class="mut">${pc(ap / total)} del total · ${pc(c.tot[p] > 0 ? ap / c.tot[p] : NaN)} de su ingreso</div></div>`; }).join('')}</div>
+  <div class="bar"><i style="width:${c.apA / total * 100}%;background:#fff"></i><i style="width:${c.apB / total * 100}%;background:rgba(255,255,255,.4)"></i></div>
+  <div class="row2"><span>Total común: <b>${fmt(c.apA + c.apB)}</b></span><button class="lnk" data-act="menu-reparto">${esc(METHODS[P.method])} · cambiar</button></div></div>
+  <div class="card"><div class="ch"><h2>Lo que le queda a cada uno</h2><button class="info" data-act="help" data-k="quedan">ⓘ</button></div>
+  <div class="duo">${['A', 'B'].map(p => `<div class="tile">${dot(p)}<span class="who">${personName(p)}</span><div class="big ${c.left[p] < 0 ? 'bad' : ''}">${fmt(c.left[p])}</div><div class="mut">${pc(c.leftPct[p])} de su ingreso</div></div>`).join('')}</div>
+  ${diff > 0.03 && c.tot.A > 0 && c.tot.B > 0 ? `<div class="note">A uno le sobra ${(diff * 100).toFixed(0)} puntos más que al otro. <button class="lnk" data-act="menu-reparto">Probar otro reparto</button></div>` : ''}
+  <button class="lnk" data-act="detail">Ver cuentas paso a paso</button></div>
+  <div class="card"><h2>Gastos variables comunes</h2>
+  ${c.budget > 0 ? `<div class="bar thin"><i style="width:${Math.min(100, c.spentCommonTot / c.budget * 100)}%;background:${bl < 0 ? 'var(--bad)' : 'var(--ok)'}"></i></div><div>Gastado ${fmt(c.spentCommonTot)} de ${fmt(c.budget)} · <b class="${bl < 0 ? 'bad' : 'ok'}">${bl < 0 ? 'te pasaste ' + fmt(-bl) : 'quedan ' + fmt(bl)}</b></div>` : `<div>Gastado: <b>${fmt(c.spentCommonTot)}</b></div><div class="mut">Podés fijar un presupuesto mensual en Más → Cómo repartimos.</div>`}
+  ${c.spentCommon.A || c.spentCommon.B ? `<div class="note">A devolver desde la cuenta común: ${c.spentCommon.A ? `${personName('A')} ${fmt(c.spentCommon.A)}` : ''} ${c.spentCommon.B ? `${personName('B')} ${fmt(c.spentCommon.B)}` : ''}</div>` : ''}</div>`;
+}
+function detailModal() {
+  const c = compute(ui.month);
+  const blk = p => `<div class="card"><h2>${dot(p)} ${personName(p)}</h2>${kv('Ingresos', fmt(c.tot[p]))}${kv('− Gastos personales y deudas', fmt(c.pers[p]))}${kv('− Aporte a lo común', fmt(p === 'A' ? c.apA : c.apB))}${kv('= Sobra', fmt(c.leftBV[p]) + ' · ' + pc(c.leftBVPct[p]), 'sep')}${kv('− Personales variables', fmt(c.persVar[p]))}${kv('= Queda', fmt(c.left[p]) + ' · ' + pc(c.leftPct[p]), 'tot')}</div>`;
+  openModal({ title: 'Cuentas del mes', body: blk('A') + blk('B') + `<p class="mut">Común: fijos ${fmt(c.Cfixed)} · ahorro/fondo ${fmt(c.fundAmt)} · variables ${fmt(c.budget)}</p>`, actions: [{ label: 'Cerrar', fn: () => { } }] });
 }
 
+/* ---------- Pareja: Ingresos ---------- */
 function vIngresos() {
-  const m = ui.month;
-  const list = store.incomes.filter(i => i.m === m);
+  const m = ui.month, list = store.incomes.filter(i => i.m === m), c = compute(m);
   const prevHas = store.incomes.some(i => i.m === prevMonth(m));
-  const c = compute(m);
-  return `<div class="card"><h2>${L('ingresos')} de ${monthLabel(m)}</h2>
-  <div class="row">
-    <label>Persona${personSel('np', 'A')}</label>
-    <label>Concepto<input type="text" id="ni-desc" placeholder="Sueldo, bono, aguinaldo…"></label>
-    <label>Monto<input type="number" id="ni-amt" inputmode="decimal"></label>
-    <label>¿Cuenta para el reparto?<select id="ni-counts"><option value="1">Sí (habitual)</option><option value="0">No (extraordinario)</option></select></label>
-    <button class="btn" id="ni-add">Agregar</button>
-    ${prevHas && !list.length ? `<button class="btn sec" id="ni-copy">Copiar de ${monthLabel(prevMonth(m))}</button>` : ''}
-  </div>
-  <div class="scroll"><table><tr><th>Persona</th><th>Concepto</th><th class="n">Monto</th><th>Cuenta p/ reparto</th><th></th></tr>
-  ${list.map(i => `<tr data-id="${esc(i.id)}" data-list="incomes"><td>${personSel('p', i.p)}</td><td><input type="text" data-f="desc" value="${esc(i.desc)}"></td><td class="n"><input type="number" data-f="amt" value="${i.amt}"></td>
-  <td><select data-f="counts"><option value="1" ${i.counts ? 'selected' : ''}>Sí</option><option value="0" ${!i.counts ? 'selected' : ''}>No</option></select></td><td><button class="x" data-del>✕</button></td></tr>`).join('') || '<tr><td colspan="5" class="mut">Sin ingresos este mes.</td></tr>'}
-  </table></div>
-  <div class="hint">Un bono o aguinaldo en “No” suma a lo que te queda pero no cambia el reparto. Ponelo en “Sí” si querés que cuente.</div>
-  <div>Cuenta para el reparto: ${esc(S().nameA)} ${fmt(c.g.A)} · ${esc(S().nameB)} ${fmt(c.g.B)}</div></div>`;
+  return `${list.length ? `<div class="card sum"><div class="duo">${['A', 'B'].map(p => `<div>${dot(p)}<span class="who">${personName(p)}</span><div class="big">${fmt(c.tot[p])}</div></div>`).join('')}</div></div>` : ''}
+  ${list.map(i => li('inc-edit', i.id, dot(i.p), esc(i.desc), `${personName(i.p)}${i.counts ? '' : ' · no cuenta para repartir'}`, fmt(i.amt))).join('') ||
+    empty('💵', 'Sin ingresos en ' + esc(mesLargo(m)), 'Cargá lo que cobra cada uno para calcular el reparto.', `<button class="btn" data-act="addinc">Agregar ingreso</button>`)}
+  ${prevHas && !list.length ? `<button class="btn sec wide" data-act="inc-copy">Copiar los de ${esc(mesLargo(prevMonth(m)))}</button>` : ''}`;
+}
+function incomeModal(id) {
+  const old = store.incomes.find(x => x.id === id), it = old || { id: uid(), m: ui.month, p: 'A', desc: '', amt: '', counts: true };
+  openModal({
+    title: old ? 'Editar ingreso' : 'Nuevo ingreso',
+    body: fld('¿De quién?', chips('p', [['A', nA()], ['B', nB()]], it.p)) + fld('Concepto', inp('desc', it.desc, 'placeholder="Sueldo, aguinaldo, bono…"') + sugs('desc', ['Sueldo', 'Aguinaldo', 'Bono', 'Extra'])) + fld('Monto', numInp('amt', it.amt, '0')) +
+      fld('Mes', `<input type="month" name="m" value="${esc(it.m)}">`) + sw('counts', it.counts !== false, 'Cuenta para repartir los gastos') + `<div class="hnt">Apagalo en ingresos únicos (aguinaldo, bono) si no querés que cambien el reparto.</div>`,
+    actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(it.desc, () => backend.remove('incomes', it.id)) }, { label: 'Guardar', fn: el => { const amt = num(gv(el, 'amt')); if (!amt) { toast('Poné un monto'); return false; } backend.upsert('incomes', { ...it, p: gc(el, 'p') || 'A', desc: gv(el, 'desc').trim() || 'Ingreso', amt, m: gv(el, 'm') || it.m, counts: gb(el, 'counts') }); } }].filter(Boolean)
+  });
 }
 
-function vFijos() {
-  const m = ui.month;
-  const kinds = { comun: 'Común', personal: 'Personal', deuda: 'Deuda/tarjeta (personal)' };
-  const ovs = { def: 'Método general', prop: 'Proporcional', half: 'Mitad', pct: 'Porcentaje fijo' };
-  return `<div class="card"><h2>${L('fijos')} (los activos en ${monthLabel(m)} resaltados)</h2>
-  <div class="row">
-    <label>Concepto<input type="text" id="nf-desc" placeholder="Alquiler, internet, gimnasio…"></label>
-    <label>Monto mensual<input type="number" id="nf-amt" inputmode="decimal"></label>
-    <label>Tipo<select id="nf-kind">${Object.entries(kinds).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
-    <label>De quién (si es personal)${personSel('nfp', 'A')}</label>
-    <label>Desde<input type="month" id="nf-from"></label>
-    <label>Hasta<input type="month" id="nf-to"></label>
-    <button class="btn" id="nf-add">Agregar</button>
-  </div>
-  <div class="scroll"><table><tr><th>Concepto</th><th class="n">Monto</th><th>Tipo</th><th>De</th><th>Desde</th><th>Hasta</th><th>Reparto / ¿se descuenta?</th><th></th></tr>
-  ${store.fixed.map(f => { const on = (!f.from || f.from <= m) && (!f.to || f.to >= m); return `<tr data-id="${esc(f.id)}" data-list="fixed" class="${on ? 'hl' : ''}">
-  <td><input type="text" data-f="desc" value="${esc(f.desc)}"></td><td class="n"><input type="number" data-f="amt" value="${f.amt}"></td>
-  <td><select data-f="kind">${Object.entries(kinds).map(([k, v]) => `<option value="${k}" ${f.kind === k ? 'selected' : ''}>${v}</option>`).join('')}</select></td>
-  <td>${f.kind === 'comun' ? '<span class="mut">–</span>' : personSel('p', f.p)}</td>
-  <td><input type="month" data-f="from" value="${f.from || ''}"></td><td><input type="month" data-f="to" value="${f.to || ''}"></td>
-  <td>${f.kind === 'comun' ? `<select data-f="ov">${Object.entries(ovs).map(([k, v]) => `<option value="${k}" ${(f.ov || 'def') === k ? 'selected' : ''}>${v}</option>`).join('')}</select>` : `<select data-f="ded"><option value="1" ${f.ded !== false ? 'selected' : ''}>Se descuenta</option><option value="0" ${f.ded === false ? 'selected' : ''}>No se descuenta</option></select>`}</td>
-  <td><button class="x" data-del>✕</button></td></tr>`; }).join('') || '<tr><td colspan="8" class="mut">Sin gastos fijos.</td></tr>'}
-  </table></div>
-  <div class="hint"><b>Común</b>: se reparte según el método. <b>Personal / Deuda</b>: lo paga solo esa persona; elegís si se descuenta del ingreso antes de repartir. “Hasta” sirve para cuotas que terminan. Si sube el alquiler: poné “Hasta” al viejo y agregá uno nuevo con “Desde”.</div></div>`;
+/* ---------- Pareja: Gastos ---------- */
+const kindTxt = f => f.kind === 'comun' ? 'De los dos' : (f.kind === 'deuda' ? 'Deuda de ' : 'De ') + personName(f.p);
+function vGastos() {
+  const m = ui.month, P = S(), seg = `<div class="seg"><button class="${ui.gtab !== 'vars' ? 'on' : ''}" data-act="gtab" data-k="fijos">Fijos</button><button class="${ui.gtab === 'vars' ? 'on' : ''}" data-act="gtab" data-k="vars">Variables</button></div>`;
+  if (ui.gtab === 'vars') {
+    const list = store.vars.filter(v => (v.date || '').slice(0, 7) === m).sort((a, b) => a.date < b.date ? 1 : -1);
+    const tot = list.reduce((s, v) => s + v.amt, 0);
+    return seg + (list.length ? `<div class="card sum"><div class="mut">Total de ${esc(mesLargo(m))}</div><div class="big">${fmt(tot)}</div></div>` : '') +
+      (list.map(v => li('vr-edit', v.id, '🧾', esc(v.desc), `${esc((v.date || '').slice(8, 10) + '/' + (v.date || '').slice(5, 7))} · ${esc(v.cat || 'Sin categoría')} · ${v.kind === 'comun' ? 'común' : 'personal'} · ${v.kind === 'comun' ? 'pagó ' + personName(v.paidBy) : personName(v.p)}`, fmt(v.amt))).join('') ||
+        empty('🛒', 'Sin gastos variables', 'Súper, farmacia, salidas… lo del día a día.', `<button class="btn" data-act="addvar">Agregar gasto</button>`));
+  }
+  const act = new Set(activeFixed(m).map(f => f.id)), list = [...store.fixed].sort((a, b) => (act.has(b.id) - act.has(a.id)) || (a.kind === 'comun' ? -1 : 1) - (b.kind === 'comun' ? -1 : 1));
+  const common = activeFixed(m).filter(f => f.kind === 'comun').reduce((s, f) => s + f.amt, 0);
+  return seg + (list.length ? `<div class="card sum"><div class="mut">Fijos comunes de ${esc(mesLargo(m))}</div><div class="big">${fmt(common)}</div></div>` : '') +
+    (list.map(f => li('fx-edit', f.id, f.kind === 'comun' ? '🏠' : dot(f.p), esc(f.desc), `${kindTxt(f)}${f.from ? ' · desde ' + esc(monthLabel(f.from)) : ''}${f.to ? ' · hasta ' + esc(monthLabel(f.to)) : ''}${act.has(f.id) ? '' : ' · no corre este mes'}`, fmt(f.amt), act.has(f.id) ? '' : 'off')).join('') ||
+      empty('🏠', 'Sin gastos fijos', 'Alquiler, internet, gimnasio, cuotas… lo que se repite cada mes.', `<button class="btn" data-act="addfix">Agregar gasto fijo</button>`));
+}
+function fixedModal(id) {
+  const old = store.fixed.find(x => x.id === id), it = old || { id: uid(), desc: '', amt: '', kind: 'comun', p: 'A', from: '', to: '', ov: 'def', ded: true };
+  const who0 = it.kind === 'comun' ? 'C' : it.p;
+  openModal({
+    title: old ? 'Editar gasto fijo' : 'Nuevo gasto fijo',
+    body: fld('Concepto', inp('desc', it.desc, 'placeholder="Alquiler, internet, gimnasio…"')) + fld('Monto por mes', numInp('amt', it.amt, '0')) +
+      fld('¿Quién lo paga?', chips('who', [['C', '👫 Los dos'], ['A', nA()], ['B', nB()]], who0)) +
+      `<div data-sec="com" class="${who0 === 'C' ? '' : 'hid'}">${fld('¿Cómo se reparte?', chips('ov', [['def', 'Como el resto'], ['prop', 'Según ingresos'], ['half', '50 y 50'], ['custom', 'Otro %']], it.ov || 'def'))}<div data-sec="pct" class="${it.ov === 'custom' ? '' : 'hid'}">${fld('% que paga ' + nA(), numInp('pctA', it.pctA ?? 50, '50'), 'El resto lo paga ' + nB() + '.')}</div></div>
+      <div data-sec="per" class="${who0 === 'C' ? 'hid' : ''}">${sw('ded', it.ded !== false, 'Descontarlo de su ingreso antes de repartir')}<div class="hnt">Si es una deuda o gasto propio, se resta de lo que cobra antes de calcular cuánto aporta a lo común.</div></div>
+      <div class="two">${fld('Desde (opcional)', `<input type="month" name="from" value="${esc(it.from || '')}">`)}${fld('Hasta (opcional)', `<input type="month" name="to" value="${esc(it.to || '')}">`)}</div><div class="hnt">Si el alquiler sube: poné “Hasta” al viejo y creá uno nuevo con “Desde”. Las cuotas terminan en “Hasta”.</div>`,
+    onOpen: el => el.addEventListener('chip', () => { const w = gc(el, 'who'), o = gc(el, 'ov'); el.querySelector('[data-sec=com]').classList.toggle('hid', w !== 'C'); el.querySelector('[data-sec=per]').classList.toggle('hid', w === 'C'); el.querySelector('[data-sec=pct]').classList.toggle('hid', o !== 'custom'); }),
+    actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(it.desc, () => backend.remove('fixed', it.id)) }, {
+      label: 'Guardar', fn: el => {
+        const amt = num(gv(el, 'amt')); if (!amt) { toast('Poné un monto'); return false; }
+        const w = gc(el, 'who') || 'C', common = w === 'C';
+        backend.upsert('fixed', { ...it, desc: gv(el, 'desc').trim() || 'Gasto', amt, kind: common ? 'comun' : (it.kind === 'deuda' ? 'deuda' : 'personal'), p: common ? (it.p || 'A') : w, ov: common ? (gc(el, 'ov') || 'def') : 'def', pctA: Math.min(100, Math.max(0, num(gv(el, 'pctA')))), ded: common ? true : gb(el, 'ded'), from: gv(el, 'from'), to: gv(el, 'to') });
+      }
+    }].filter(Boolean)
+  });
+}
+function varModal(id) {
+  const old = store.vars.find(x => x.id === id), today = new Date().toISOString().slice(0, 10);
+  const it = old || { id: uid(), date: today.slice(0, 7) === ui.month ? today : ui.month + '-01', desc: '', cat: '', amt: '', kind: 'comun', paidBy: 'A', p: 'A' };
+  const cats = [...new Set([...(S().categories || []), ...store.vars.map(v => v.cat).filter(Boolean)])];
+  const who0 = it.kind === 'comun' ? it.paidBy : it.p;
+  openModal({
+    title: old ? 'Editar gasto' : 'Nuevo gasto',
+    body: fld('Concepto', inp('desc', it.desc, 'placeholder="Súper, farmacia, salida…"')) + fld('Monto', numInp('amt', it.amt, '0')) +
+      fld('Categoría (escribí la que quieras)', inp('cat', it.cat, 'placeholder="Comida"') + sugs('cat', cats)) +
+      fld('Fecha', `<input type="date" name="date" value="${esc(it.date)}">`) +
+      fld('¿Es de los dos o personal?', chips('kind', [['comun', '👫 De los dos'], ['personal', '👤 Personal']], it.kind)) +
+      fld('¿Quién lo pagó?', chips('who', [['A', nA()], ['B', nB()], ['C', '🏦 Cuenta común']], who0)) + `<div class="hnt" data-h="c">Si lo pagó uno con su plata, queda “a devolver” desde la cuenta común.</div>`,
+    onOpen: el => { const sync = () => { const per = gc(el, 'kind') === 'personal'; const c = el.querySelector('.chips[data-name=who] .chip[data-v=C]'); c.classList.toggle('hid', per); if (per && c.classList.contains('on')) { c.classList.remove('on'); el.querySelector('.chips[data-name=who] .chip[data-v=A]').classList.add('on'); } el.querySelector('[data-h=c]').classList.toggle('hid', per); }; sync(); el.addEventListener('chip', sync); },
+    actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(it.desc, () => backend.remove('vars', it.id)) }, {
+      label: 'Guardar', fn: el => {
+        const amt = num(gv(el, 'amt')); if (!amt) { toast('Poné un monto'); return false; }
+        const kind = gc(el, 'kind') || 'comun', w = gc(el, 'who') || 'A', date = gv(el, 'date') || it.date;
+        ui.month = date.slice(0, 7); setUI();
+        backend.upsert('vars', { ...it, desc: gv(el, 'desc').trim() || 'Gasto', cat: gv(el, 'cat').trim(), amt, date, kind, paidBy: kind === 'comun' ? w : 'A', p: kind === 'comun' ? (it.p || 'A') : (w === 'B' ? 'B' : 'A') });
+      }
+    }].filter(Boolean)
+  });
 }
 
-function vVariables() {
-  const m = ui.month, P = S();
-  const list = store.vars.filter(v => (v.date || '').slice(0, 7) === m).sort((a, b) => a.date < b.date ? 1 : -1);
-  const today = new Date().toISOString().slice(0, 10);
-  const dflt = today.slice(0, 7) === m ? today : m + '-01';
-  const cats = [...new Set([...(P.categories || []), ...store.vars.map(v => v.cat).filter(Boolean)])];
-  return `<div class="card"><h2>${L('variables')} de ${monthLabel(m)}</h2>
-  <div class="row">
-    <label>Fecha<input type="date" id="nv-date" value="${dflt}"></label>
-    <label>Concepto<input type="text" id="nv-desc" placeholder="Súper, farmacia…"></label>
-    <label>Categoría<input type="text" id="nv-cat" list="cats" placeholder="Comida"></label>
-    <datalist id="cats">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist>
-    <label>Monto<input type="number" id="nv-amt" inputmode="decimal"></label>
-    <label>Tipo<select id="nv-kind"><option value="comun">Común (compartido)</option><option value="personal">Personal</option></select></label>
-    <label>Lo pagó / de quién<select id="nv-who"><option value="A">${esc(P.nameA)}</option><option value="B">${esc(P.nameB)}</option><option value="C">Cuenta común (solo común)</option></select></label>
-    <button class="btn" id="nv-add">Agregar</button>
-  </div>
-  <div class="scroll"><table><tr><th>Fecha</th><th>Concepto</th><th>Categoría</th><th class="n">Monto</th><th>Tipo</th><th>Pagó / de</th><th></th></tr>
-  ${list.map(v => `<tr data-id="${esc(v.id)}" data-list="vars"><td><input type="date" data-f="date" value="${esc(v.date)}"></td><td><input type="text" data-f="desc" value="${esc(v.desc)}"></td><td><input type="text" data-f="cat" list="cats" value="${esc(v.cat || '')}"></td>
-  <td class="n"><input type="number" data-f="amt" value="${v.amt}"></td>
-  <td><select data-f="kind"><option value="comun" ${v.kind === 'comun' ? 'selected' : ''}>Común</option><option value="personal" ${v.kind === 'personal' ? 'selected' : ''}>Personal</option></select></td>
-  <td>${v.kind === 'comun' ? `<select data-f="paidBy"><option value="A" ${v.paidBy === 'A' ? 'selected' : ''}>${esc(P.nameA)}</option><option value="B" ${v.paidBy === 'B' ? 'selected' : ''}>${esc(P.nameB)}</option><option value="C" ${v.paidBy === 'C' ? 'selected' : ''}>Cuenta común</option></select>` : personSel('p', v.p)}</td>
-  <td><button class="x" data-del>✕</button></td></tr>`).join('') || '<tr><td colspan="7" class="mut">Sin gastos este mes.</td></tr>'}
-  </table></div>
-  <div class="hint">Un gasto común pagado desde la cuenta común no genera deuda. Si lo paga ${esc(P.nameA)} o ${esc(P.nameB)} con su plata, queda “a reembolsar” en el resumen.</div></div>`;
-}
-
-function vComparar() {
-  const m = ui.month, P = S();
-  const rows = Object.keys(METHODS).map(k => ({ k, c: compute(m, k) }));
-  return `<div class="card"><h2>${L('comparar')} — ${monthLabel(m)}</h2>
-  <div class="scroll"><table><tr><th>Método</th><th class="n">${esc(P.nameA)} aporta</th><th class="n">${esc(P.nameB)} aporta</th><th class="n">% ${esc(P.nameA)}</th><th class="n">Sobra ${esc(P.nameA)}</th><th class="n">Sobra ${esc(P.nameB)}</th><th class="n">% sobra ${esc(P.nameA)}</th><th class="n">% sobra ${esc(P.nameB)}</th></tr>
-  ${rows.map(({ k, c }) => `<tr class="${k === P.method ? 'hl' : ''}"><td>${METHODS[k]}${k === P.method ? ' ✓' : ''}</td><td class="n">${fmt(c.apA)}</td><td class="n">${fmt(c.apB)}</td><td class="n">${pc(c.apA / ((c.apA + c.apB) || 1))}</td><td class="n">${fmt(c.leftBV.A)}</td><td class="n">${fmt(c.leftBV.B)}</td><td class="n">${pc(c.leftBVPct.A)}</td><td class="n">${pc(c.leftBVPct.B)}</td></tr>`).join('')}
-  </table></div>
-  <div class="hint">“Porcentaje fijo” y “monto fijo” usan los valores de Ajustes → Reparto. Para elegir uno, cambialo ahí.</div></div>`;
-}
-
+/* ---------- Pareja: Reportes ---------- */
 function vReportes() {
   const m = ui.month, P = S(), c = compute(m);
+  if (!store.vars.length && !store.incomes.length) return empty('📊', 'Todavía no hay datos', 'Cuando cargues ingresos y gastos, acá ves el resumen por categoría y quién gastó más.');
   const cats = {};
-  c.vs.forEach(v => { const k = v.cat || 'Sin categoría'; cats[k] = cats[k] || { comun: 0, A: 0, B: 0 }; if (v.kind === 'comun') cats[k].comun += v.amt; else cats[k][v.p] += v.amt; });
+  c.vs.forEach(v => { const k = v.cat || 'Sin categoría'; cats[k] = (cats[k] || 0) + v.amt; });
+  const catTot = Object.values(cats).reduce((a, b) => a + b, 0) || 1;
   const fairA = c.spentCommonTot * c.fVar, fairB = c.spentCommonTot - fairA;
   const hist = []; let mm = m; for (let i = 0; i < 6; i++) { hist.unshift(mm); mm = prevMonth(mm); }
   const H = hist.map(x => ({ m: x, c: compute(x) }));
-  return `<div class="card"><h2>Variables por categoría — ${monthLabel(m)}</h2>
-  <div class="scroll"><table><tr><th>Categoría</th><th class="n">Común</th><th class="n">Personal ${esc(P.nameA)}</th><th class="n">Personal ${esc(P.nameB)}</th></tr>
-  ${Object.entries(cats).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${fmt(v.comun)}</td><td class="n">${fmt(v.A)}</td><td class="n">${fmt(v.B)}</td></tr>`).join('') || '<tr><td colspan="4" class="mut">Sin gastos.</td></tr>'}
-  </table></div></div>
-  <div class="card"><h2>¿Quién gastó de más? (variables comunes)</h2>
-  <table><tr><th></th><th class="n">${esc(P.nameA)}</th><th class="n">${esc(P.nameB)}</th></tr>
-  <tr><td>Pagó de su bolsillo</td><td class="n">${fmt(c.spentCommon.A)}</td><td class="n">${fmt(c.spentCommon.B)}</td></tr>
-  <tr><td>Le correspondía según el reparto</td><td class="n">${fmt(fairA)}</td><td class="n">${fmt(fairB)}</td></tr>
-  <tr><td>Gastos personales variables</td><td class="n">${fmt(c.persVar.A)}</td><td class="n">${fmt(c.persVar.B)}</td></tr></table></div>
-  <div class="card"><h2>Últimos 6 meses</h2><div class="scroll"><table><tr><th>Mes</th><th class="n">Ingresos ${esc(P.nameA)}</th><th class="n">Ingresos ${esc(P.nameB)}</th><th class="n">Aporte ${esc(P.nameA)}</th><th class="n">Aporte ${esc(P.nameB)}</th><th class="n">Variables</th><th class="n">% sobra ${esc(P.nameA)}</th><th class="n">% sobra ${esc(P.nameB)}</th></tr>
-  ${H.map(({ m: x, c: k }) => `<tr><td>${monthLabel(x)}</td><td class="n">${fmt(k.tot.A)}</td><td class="n">${fmt(k.tot.B)}</td><td class="n">${fmt(k.apA)}</td><td class="n">${fmt(k.apB)}</td><td class="n">${fmt(k.vs.reduce((s, v) => s + v.amt, 0))}</td><td class="n">${pc(k.leftPct.A)}</td><td class="n">${pc(k.leftPct.B)}</td></tr>`).join('')}
-  </table></div></div>`;
+  const dA = c.spentCommon.A - fairA, dB = c.spentCommon.B - fairB;
+  return `<div class="card"><h2>Gastos variables por categoría</h2>${Object.entries(cats).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="cat"><div class="row2"><span>${esc(k)}</span><b>${fmt(v)}</b></div><div class="bar thin"><i style="width:${v / catTot * 100}%;background:var(--accent)"></i></div></div>`).join('') || '<div class="mut">Sin gastos este mes.</div>'}</div>
+  <div class="card"><h2>¿Quién gastó de más?</h2>
+  <div class="duo">${['A', 'B'].map(p => `<div class="tile">${dot(p)}<span class="who">${personName(p)}</span><div class="big">${fmt(c.spentCommon[p])}</div><div class="mut">pagó de lo común · le tocaba ${fmt(p === 'A' ? fairA : fairB)}</div></div>`).join('')}</div>
+  <div class="mut">Gastos personales variables: ${personName('A')} ${fmt(c.persVar.A)} · ${personName('B')} ${fmt(c.persVar.B)}</div></div>
+  <div class="card"><h2>Últimos 6 meses</h2>${H.slice().reverse().map(({ m: x, c: k }) => `<div class="mo"><b>${esc(monthLabel(x))}</b><div class="mut">Aporta ${nA()} ${fmt(k.apA)} · ${nB()} ${fmt(k.apB)}</div><div class="mut">Queda ${nA()} ${pc(k.leftPct.A)} · ${nB()} ${pc(k.leftPct.B)}</div></div>`).join('')}</div>`;
 }
 
-function vAjustes() {
-  const P = S(), T = theme;
-  const patBtn = k => { const p = PATTERNS[k]; const saved = theme.pattern; theme.pattern = k; const url = patternSVG(); theme.pattern = saved; return `<div class="pat ${T.pattern === k ? 'on' : ''}" data-pat="${k}" style="background-image:${url};background-size:${num(T.patSize) || 70}px"><span>${p.name}</span></div>`; };
-  const members = store.members || [];
+/* ---------- Pareja: cómo repartimos ---------- */
+const M_HELP = { prop: 'Cada uno pone según lo que cobra. Es lo más parejo en general.', half: 'Todo mitad y mitad, cobre lo que cobre cada uno.', pct: 'Vos elegís el porcentaje de cada uno.', fixed: 'Uno pone un monto fijo y el otro cubre el resto.', eq: 'A los dos les sobra el mismo % de su ingreso.' };
+function methodModal() {
+  const P = S(); let sel = P.method;
+  const prev = (k, pctA, fixedA) => { const a = P.pctA, b = P.fixedA; P.pctA = pctA; P.fixedA = fixedA; const c = compute(ui.month, k); P.pctA = a; P.fixedA = b; return c; };
+  const card = (k, pctA, fixedA) => { const c = prev(k, pctA, fixedA); return `<button type="button" class="mc ${sel === k ? 'on' : ''}" data-k="${k}"><b>${esc(METHODS[k])}</b><small>${M_HELP[k]}</small><span class="mr"><span class="A">${nA()} ${fmt(c.apA)}</span> · <span class="B">${nB()} ${fmt(c.apB)}</span></span></button>`; };
+  openModal({
+    title: 'Cómo repartimos', body: `<p class="mut">Tocá un método y mirá cuánto pone cada uno en ${esc(mesLargo(ui.month))}.</p><div id="mcs"></div><div data-sec="pct" class="hid">${fld('% que paga ' + nA(), numInp('pctA', P.pctA, '50'), 'El resto lo paga ' + nB() + '. Podés poner cualquier número.')}</div><div data-sec="fixed" class="hid">${fld('Monto fijo que pone ' + nA(), numInp('fixedA', P.fixedA, '0'), nB() + ' cubre lo que falta.')}</div>
+    <h3 class="sub">Variables y ahorro</h3>${fld('Presupuesto mensual de gastos variables comunes', numInp('varBudget', P.varBudget || '', '0'), 'Opcional. Súper, salidas, etc. entre los dos.')}${fld('Aporte mensual a ahorro / fondo común', numInp('fund', P.fund || '', '0'))}${fld('¿Cómo se reparte el presupuesto variable?', chips('varMethod', [['same', 'Igual que los fijos'], ['half', '50 y 50'], ['prop', 'Según ingresos']], P.varMethod))}`,
+    onOpen: el => {
+      const paint = () => {
+        const pctA = Math.min(100, Math.max(0, num(gv(el, 'pctA')))), fixedA = num(gv(el, 'fixedA'));
+        el.querySelector('#mcs').innerHTML = Object.keys(METHODS).map(k => card(k, pctA, fixedA)).join('');
+        el.querySelector('[data-sec=pct]').classList.toggle('hid', sel !== 'pct'); el.querySelector('[data-sec=fixed]').classList.toggle('hid', sel !== 'fixed');
+      };
+      paint();
+      el.addEventListener('click', e => { const b = e.target.closest('.mc'); if (b) { sel = b.dataset.k; paint(); } });
+      el.addEventListener('input', e => { if (['pctA', 'fixedA'].includes(e.target.name)) paint(); });
+    },
+    actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, { label: 'Guardar', fn: el => { Object.assign(P, { method: sel, pctA: Math.min(100, Math.max(0, num(gv(el, 'pctA')))), fixedA: num(gv(el, 'fixedA')), varBudget: num(gv(el, 'varBudget')), fund: num(gv(el, 'fund')), varMethod: gc(el, 'varMethod') || 'same' }); backend.saveSettings(); render(); } }]
+  });
+}
+
+/* ---------- Más ---------- */
+function vMas() {
   const ev = store.type === 'event';
-  const namesCard = ev ? `<div class="card"><h2>Nombres y textos (compartido)</h2>
-  <div class="row"><label>Nombre del evento<input type="text" data-s="title" value="${esc(P.title)}"></label><label>Emoji<input type="text" data-s="emoji" value="${esc(P.emoji)}" size="3"></label><label>Símbolo de moneda<input type="text" data-s="currency" value="${esc(P.currency)}" size="4"></label></div>
-  <label class="mut">Días del evento (separados por coma)<textarea data-days style="min-height:50px">${esc((P.days || []).join(', '))}</textarea></label>
-  <label class="mut">Categorías de gasto (separadas por coma)<textarea data-cats style="min-height:50px">${esc((P.categories || []).join(', '))}</textarea></label></div>` : '';
-  return `
-  ${namesCard}
-  ${ev ? '' : `<div class="card"><h2>Nombres y textos (compartido)</h2>
-  <div class="row"><label>Nombre de la app<input type="text" data-s="title" value="${esc(P.title)}"></label><label>Emoji<input type="text" data-s="emoji" value="${esc(P.emoji)}" size="3"></label><label>Símbolo de moneda<input type="text" data-s="currency" value="${esc(P.currency)}" size="4"></label></div>
-  <div class="row"><label>Persona 1<input type="text" data-s="nameA" value="${esc(P.nameA)}"></label><label>Color<input type="color" data-s="colorA" value="${P.colorA}"></label>
-  <label>Persona 2<input type="text" data-s="nameB" value="${esc(P.nameB)}"></label><label>Color<input type="color" data-s="colorB" value="${P.colorB}"></label></div>
-  <div class="row">${TAB_KEYS.map(k => `<label>Pestaña “${DEF_LABELS[k]}”<input type="text" data-lbl="${k}" value="${esc(P.labels[k] || DEF_LABELS[k])}"></label>`).join('')}</div>
-  <label class="mut">Categorías de gasto (separadas por coma)<textarea data-cats style="min-height:50px">${esc((P.categories || []).join(', '))}</textarea></label></div>
-
-  <div class="card"><h2>Reparto (compartido)</h2>
-  <div class="row"><label>Método<select data-s="method">${Object.entries(METHODS).map(([k, v]) => `<option value="${k}" ${P.method === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
-  ${P.method === 'pct' ? `<label>% que paga ${esc(P.nameA)}<input type="number" data-s="pctA" value="${P.pctA}" min="0" max="100"></label><span class="mut">${esc(P.nameB)}: ${100 - P.pctA}%</span>` : ''}
-  ${P.method === 'fixed' ? `<label>Monto fijo que aporta ${esc(P.nameA)}<input type="number" data-s="fixedA" value="${P.fixedA}"></label>` : ''}</div>
-  <div class="hint">${METHOD_HELP[P.method]}</div>
-  <div class="row"><label>Presupuesto mensual de variables comunes<input type="number" data-s="varBudget" value="${P.varBudget}"></label>
-  <label>Cómo se reparte ese presupuesto<select data-s="varMethod"><option value="same" ${P.varMethod === 'same' ? 'selected' : ''}>Igual que los fijos</option><option value="half" ${P.varMethod === 'half' ? 'selected' : ''}>Mitad y mitad</option><option value="prop" ${P.varMethod === 'prop' ? 'selected' : ''}>Proporcional al ingreso</option></select></label>
-  <label>Aporte mensual al fondo común<input type="number" data-s="fund" value="${P.fund}"></label></div></div>`}
-
-  <div class="card"><h2>Apariencia (solo en este dispositivo)</h2>
-  <div class="row"><label>Modo<select data-t="mode"><option value="light" ${T.mode === 'light' ? 'selected' : ''}>Claro</option><option value="dark" ${T.mode === 'dark' ? 'selected' : ''}>Oscuro</option></select></label>
-  <label>Color principal<input type="color" data-t="accent" value="${T.accent}"></label>
-  <label>Color de fondo<input type="color" data-t="bg" value="${T.bg}"></label>
-  <label>Letra<select data-t="font">${Object.entries(FONTS).map(([k, v]) => `<option value="${k}" ${T.font === k ? 'selected' : ''}>${v[0]}</option>`).join('')}</select></label></div>
-  <div class="mut" style="margin-bottom:6px">Dibujitos de fondo</div>
-  <div class="pats">${Object.keys(PATTERNS).map(patBtn).join('')}</div>
-  ${T.pattern === 'custom' ? `<div class="row" style="margin-top:8px"><label>Tus emojis (separados por espacio)<input type="text" data-t="patEmojis" value="${esc(T.patEmojis)}"></label></div>` : ''}
-  <div class="row" style="margin-top:8px"><label>Intensidad<input type="range" min="0.04" max="0.6" step="0.02" data-t="patOpacity" value="${T.patOpacity}"></label><label>Tamaño<input type="range" min="40" max="160" step="5" data-t="patSize" value="${T.patSize}"></label>
-  <button class="btn sec" id="t-reset">Restaurar apariencia</button></div></div>
-
-  <div class="card"><h2>Compartir con otra persona</h2>
-  ${backend.demo ? '<div class="hint">Disponible cuando esté conectado Firebase.</div>' : `
-  <div class="mut">Perfil: ${esc(store.hhName)}. Pueden entrar con su cuenta de Google estas personas:</div>
-  <div>${members.map(e => `<span class="chip">${esc(e)} ${e !== session.email ? `<button class="x" data-rm="${esc(e)}">✕</button>` : '(vos)'}</span>`).join('')}</div>
-  <div class="row" style="margin-top:8px"><label>Mail de Google de la otra persona<input type="email" id="inv-mail" placeholder="nombre@gmail.com"></label><button class="btn" id="inv-add">Dar acceso</button></div>
-  <div class="mut">Después abre el link de la app y entra con ese mail de Google. Verá los mismos datos en tiempo real.</div>`}
-  </div>
-
-  <div class="card"><h2>Respaldo</h2>
-  <div class="row"><button class="btn sec" id="d-exp">Copiar respaldo (texto)</button><button class="btn sec" id="d-imp">Importar respaldo pegado abajo</button></div>
-  <textarea id="d-box" placeholder="Acá aparece el respaldo / pegá uno para importar"></textarea><div class="mut" id="d-msg"></div>
-  ${backend.demo ? '' : `<div class="row" style="margin-top:10px"><button class="btn sec" id="logout">Cerrar sesión (${esc(session.email)})</button></div>`}</div>`;
+  const row = (k, i, t, s) => `<button class="mrow" data-act="m-${k}"><span class="mi">${i}</span><span class="mt">${t}<small>${s}</small></span><span class="ar">›</span></button>`;
+  return `<div class="menu">
+  ${ev ? '' : row('reparto', '🧮', 'Cómo repartimos', esc(METHODS[S().method]))}
+  ${row('names', '✏️', 'Nombres y textos', ev ? 'Título, días, categorías' : 'Título, nombres, colores, categorías')}
+  ${row('look', '🎨', 'Apariencia', 'Colores, fondos, letra (solo en este teléfono)')}
+  ${backend.demo ? '' : row('share', '👥', 'Compartir', 'Dar acceso a otra persona con su mail')}
+  ${row('backup', '💾', 'Respaldo', 'Copiar o importar tus datos')}
+  ${row('help', '❓', 'Cómo funciona', 'Guía rápida')}
+  ${backend.demo ? '' : row('out', '🚪', 'Cerrar sesión', esc(session.email))}</div>`;
+}
+function namesModal() {
+  const P = S(), ev = store.type === 'event', tabs = (ev ? EVENT_TABS : COUPLE_TABS).map(t => t[0]);
+  openModal({
+    title: 'Nombres y textos',
+    body: `<div class="two">${fld('Nombre', inp('title', P.title))}${fld('Emoji', inp('emoji', P.emoji, 'maxlength="4"'))}</div>` + fld('Símbolo de moneda', inp('currency', P.currency, 'maxlength="5"')) +
+      (ev ? fld('Días del evento (separados por coma)', inp('days', (P.days || []).join(', ')), 'Ej: Viernes, Sábado, Domingo') :
+        `<div class="two">${fld('Persona 1', inp('nameA', P.nameA))}${fld('Color', `<input type="color" name="colorA" value="${P.colorA}">`)}</div><div class="two">${fld('Persona 2', inp('nameB', P.nameB))}${fld('Color', `<input type="color" name="colorB" value="${P.colorB}">`)}</div>`) +
+      fld('Categorías de gasto (separadas por coma)', inp('cats', (P.categories || []).join(', '))) +
+      `<h3 class="sub">Nombre de las pestañas</h3><div class="two">${tabs.map(k => fld(esc(defLabels()[k]), inp('lbl_' + k, tabLabel(k)))).join('')}</div>`,
+    actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, {
+      label: 'Guardar', fn: el => {
+        P.title = gv(el, 'title').trim() || P.title; P.emoji = gv(el, 'emoji').trim() || P.emoji; P.currency = gv(el, 'currency').trim() || '$';
+        P.categories = gv(el, 'cats').split(',').map(s => s.trim()).filter(Boolean);
+        if (ev) { const d = gv(el, 'days').split(',').map(s => s.trim()).filter(Boolean); P.days = d.length ? d : ['Día 1']; } else { P.nameA = gv(el, 'nameA').trim() || 'Persona 1'; P.nameB = gv(el, 'nameB').trim() || 'Persona 2'; P.colorA = gv(el, 'colorA'); P.colorB = gv(el, 'colorB'); }
+        tabs.forEach(k => { P.labels[k] = gv(el, 'lbl_' + k).trim() || defLabels()[k]; });
+        backend.saveSettings(); render();
+      }
+    }]
+  });
+}
+function lookModal() {
+  const T = theme, save = () => { lsSet('cuentas-theme', theme); applyTheme(); };
+  const patBtn = k => { const p = PATTERNS[k], saved = theme.pattern; theme.pattern = k; const url = patternSVG(); theme.pattern = saved; return `<div class="pat ${T.pattern === k ? 'on' : ''}" data-pat="${k}" style="background-image:${url};background-size:${num(T.patSize) || 70}px"><span>${p.name}</span></div>`; };
+  openModal({
+    title: 'Apariencia', body: `<p class="mut">Esto se guarda solo en este teléfono.</p>` + fld('Modo', chips('mode', [['light', '☀️ Claro'], ['dark', '🌙 Oscuro']], T.mode)) +
+      `<div class="two">${fld('Color principal', `<input type="color" name="accent" value="${T.accent}">`)}${fld('Color de fondo', `<input type="color" name="bg" value="${T.bg}">`)}</div>` +
+      fld('Letra', chips('font', Object.entries(FONTS).map(([k, v]) => [k, `<span style="font-family:${v[1]}">${v[0]}</span>`]), T.font)) +
+      fld('Dibujitos de fondo', `<div class="pats">${Object.keys(PATTERNS).map(patBtn).join('')}</div>`) +
+      `<div data-sec="emo" class="${T.pattern === 'custom' ? '' : 'hid'}">${fld('Tus emojis (separados por espacio)', inp('patEmojis', T.patEmojis))}</div>` +
+      `<div class="two">${fld('Intensidad', `<input type="range" name="patOpacity" min="0.04" max="0.6" step="0.02" value="${T.patOpacity}">`)}${fld('Tamaño', `<input type="range" name="patSize" min="40" max="160" step="5" value="${T.patSize}">`)}</div>`,
+    onOpen: el => {
+      el.addEventListener('chip', e => { const n = e.target.dataset.name; theme[n] = gc(el, n); save(); });
+      el.addEventListener('input', e => { const n = e.target.name; if (!n) return; theme[n] = e.target.type === 'range' ? num(e.target.value) : e.target.value; save(); });
+      el.addEventListener('click', e => { const p = e.target.closest('[data-pat]'); if (!p) return; theme.pattern = p.dataset.pat; save(); el.querySelectorAll('.pat').forEach(x => x.classList.toggle('on', x === p)); el.querySelector('[data-sec=emo]').classList.toggle('hid', theme.pattern !== 'custom'); });
+    },
+    actions: [{ label: 'Restaurar', cls: 'sec', fn: () => { theme = { ...DEFAULT_THEME }; save(); render(); } }, { label: 'Listo', fn: () => { render(); } }]
+  });
+}
+function shareModal() {
+  const draw = el => {
+    el.querySelector('.sh-b').innerHTML = `<p class="mut">Perfil: <b>${esc(store.hhName)}</b>. Pueden entrar con su cuenta de Google:</p><div>${(store.members || []).map(e => `<span class="chp">${esc(e)} ${e !== session.email ? `<button class="x" data-rm="${esc(e)}">✕</button>` : '<small>(vos)</small>'}</span>`).join('')}</div>` +
+      fld('Mail de Google de la otra persona', `<input type="text" inputmode="email" name="mail" placeholder="nombre@gmail.com">`, 'Después abre el link de la app y entra con ese mail. Ve los mismos datos en tiempo real.') + `<button class="btn" data-add>Dar acceso</button>`;
+  };
+  const el = openModal({ title: 'Compartir', body: '', actions: [{ label: 'Cerrar', cls: 'sec', fn: () => { } }] });
+  draw(el);
+  el.addEventListener('click', e => {
+    if (e.target.closest('[data-add]')) { const m = gv(el, 'mail').trim().toLowerCase(); if (!/^\S+@\S+\.\S+$/.test(m)) return toast('Mail inválido'); store.members = [...new Set([...(store.members || []), m])]; backend.addMember(m); draw(el); toast('Listo'); }
+    const r = e.target.closest('[data-rm]'); if (r) { store.members = store.members.filter(x => x !== r.dataset.rm); backend.removeMember(r.dataset.rm); draw(el); }
+  });
+}
+function backupModal() {
+  openModal({
+    title: 'Respaldo', body: `<p class="mut">Copiá el texto y guardalo, o pegá uno para importar.</p><textarea name="box" placeholder="Acá aparece el respaldo / pegá uno para importar"></textarea><div class="mut" id="bmsg"></div>
+    <div class="row2"><button class="btn sec" data-b="exp">Copiar respaldo</button><button class="btn sec" data-b="imp">Importar lo pegado</button></div>`,
+    onOpen: el => el.addEventListener('click', async e => {
+      const b = e.target.closest('[data-b]'); if (!b) return; const box = el.querySelector('[name=box]'), msg = el.querySelector('#bmsg');
+      if (b.dataset.b === 'exp') { const t = JSON.stringify({ type: store.type, settings: store.settings, ...Object.fromEntries(COLS.map(c => [c, store[c]])) }); box.value = t; box.select(); try { await navigator.clipboard.writeText(t); msg.textContent = 'Copiado.'; } catch (x) { msg.textContent = 'Copialo del cuadro.'; } }
+      else { try { const o = JSON.parse(box.value); if (!o.settings) throw 0; Object.assign(S(), o.settings); backend.saveSettings(); COLS.forEach(c => (o[c] || []).forEach(it => backend.upsert(c, { ...it, id: it.id || uid() }))); msg.textContent = 'Importado.'; } catch (x) { msg.textContent = 'Respaldo inválido.'; } }
+    }), actions: [{ label: 'Cerrar', cls: 'sec', fn: () => { } }]
+  });
 }
 
-/* ================= perfil evento ================= */
+/* ---------- Evento ---------- */
 const dayName = i => (S().days || [])[+i] ?? ('Día ' + (+i + 1));
 const presentDays = p => Array.isArray(p.days) ? p.days : (S().days || []).map((_, i) => i);
+const pName = id => (store.people.find(p => p.id === id) || { name: '(borrado)' }).name;
+const dayOf = it => (it.day === 'all' || it.day == null || it.day === '') ? 'all' : String(it.day);
+const defaultCons = day => store.people.filter(p => day === 'all' || presentDays(p).includes(+day)).map(p => p.id);
 function consumersOf(it) {
   const ids = store.people.map(p => p.id);
   if (Array.isArray(it.cons) && it.cons.length) return it.cons.filter(id => ids.includes(id));
-  return store.people.filter(p => it.day === 'all' || it.day == null || it.day === '' || presentDays(p).includes(+it.day)).map(p => p.id);
+  return defaultCons(dayOf(it));
 }
 export function evCompute() {
   const paid = {}, owed = {}, detail = {}, byDay = {};
   store.people.forEach(p => { paid[p.id] = 0; owed[p.id] = 0; detail[p.id] = []; });
   let total = 0, unassigned = 0;
   store.items.forEach(it => {
-    const a = num(it.amt); total += a;
-    const k = (it.day === 'all' || it.day == null || it.day === '') ? 'all' : String(it.day);
-    byDay[k] = (byDay[k] || 0) + a;
+    const a = num(it.amt); total += a; byDay[dayOf(it)] = (byDay[dayOf(it)] || 0) + a;
     if (paid[it.paidBy] !== undefined) paid[it.paidBy] += a;
-    const cons = consumersOf(it);
-    if (!cons.length) { unassigned += a; return; }
-    cons.forEach(id => { owed[id] += a / cons.length; detail[id].push({ it, sh: a / cons.length }); });
+    const cons = consumersOf(it); if (!cons.length) { unassigned += a; return; }
+    const w = id => { const x = it.w && num(it.w[id]); return x > 0 ? x : 1; };
+    const tw = cons.reduce((s, id) => s + w(id), 0);
+    cons.forEach(id => { const sh = a * w(id) / tw; owed[id] += sh; detail[id].push({ it, sh }); });
   });
   const bal = {}; store.people.forEach(p => bal[p.id] = paid[p.id] - owed[p.id]);
   const cr = store.people.filter(p => bal[p.id] > 0.5).map(p => ({ id: p.id, v: bal[p.id] })).sort((x, y) => y.v - x.v);
   const db = store.people.filter(p => bal[p.id] < -0.5).map(p => ({ id: p.id, v: -bal[p.id] })).sort((x, y) => y.v - x.v);
   const tr = []; let i = 0, j = 0;
-  while (i < db.length && j < cr.length) {
-    const x = Math.min(db[i].v, cr[j].v);
-    tr.push({ from: db[i].id, to: cr[j].id, amt: x });
-    db[i].v -= x; cr[j].v -= x;
-    if (db[i].v < 0.5) i++; if (cr[j].v < 0.5) j++;
-  }
+  while (i < db.length && j < cr.length) { const x = Math.min(db[i].v, cr[j].v); tr.push({ from: db[i].id, to: cr[j].id, amt: x }); db[i].v -= x; cr[j].v -= x; if (db[i].v < 0.5) i++; if (cr[j].v < 0.5) j++; }
   return { paid, owed, bal, detail, total, unassigned, byDay, transfers: tr };
 }
-const pName = id => (store.people.find(p => p.id === id) || { name: '(borrado)' }).name;
-const dayOpts = (val, withAll = true) => (withAll ? `<option value="all" ${val === 'all' || val == null || val === '' ? 'selected' : ''}>Todos los días</option>` : '') + (S().days || []).map((d, i) => `<option value="${i}" ${String(val) === String(i) ? 'selected' : ''}>${esc(d)}</option>`).join('');
-const peopleOpts = val => store.people.map(p => `<option value="${p.id}" ${p.id === val ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
-
 function vPersonas() {
   const days = S().days || [];
-  return `<div class="card"><h2>Personas del evento</h2>
-  <div class="hint">Tildá los días en que está cada persona: los gastos de un día se reparten solo entre quienes estaban. No hace falta que tengan cuenta de Google.</div>
-  <div class="scroll"><table><tr><th>Nombre</th>${days.map(d => `<th>${esc(d)}</th>`).join('')}<th></th></tr>
-  ${store.people.map(p => `<tr data-list="people" data-id="${p.id}"><td><input type="text" data-f="name" value="${esc(p.name)}"></td>
-    ${days.map((d, i) => `<td><input type="checkbox" data-pday="${i}" ${presentDays(p).includes(i) ? 'checked' : ''}></td>`).join('')}
-    <td><button class="x" data-del>✕</button></td></tr>`).join('') || `<tr><td colspan="${days.length + 2}" class="mut">Todavía no hay personas.</td></tr>`}</table></div>
-  <div class="row" style="margin-top:10px"><label>Nueva persona<input type="text" id="np-name" placeholder="Nombre"></label><button class="btn" id="np-add">Agregar</button></div>
-  <div class="mut">Los días se editan en Ajustes.</div></div>`;
+  return (store.people.map(p => { const d = presentDays(p); return li('pe-edit', p.id, '👤', esc(p.name), d.length === days.length ? 'Todos los días' : d.length ? d.map(i => esc(dayName(i))).join(', ') : 'Ningún día', '›'); }).join('') ||
+    empty('👥', 'Todavía no hay personas', 'Agregá a todos los que van al evento. No necesitan cuenta de Google. Podés cargar varios juntos.', `<button class="btn" data-act="addpe">Agregar personas</button>`)) +
+    (store.people.length ? `<p class="mut c">${store.people.length} personas · <button class="lnk" data-act="help" data-k="usoEv">¿Cómo funciona?</button></p>` : '');
+}
+function personModal(id) {
+  const old = store.people.find(x => x.id === id), days = S().days || [];
+  openModal({
+    title: old ? 'Editar persona' : 'Agregar personas',
+    body: (old ? fld('Nombre', inp('name', old.name)) : fld('Nombres (separados por coma)', inp('name', '', 'placeholder="Ana, Beto, Caro"'), 'Podés cargar varios de una.')) + fld('¿Qué días estuvo?', chips('days', days.map((d, i) => [i, esc(d)]), old ? presentDays(old) : days.map((_, i) => i), true)),
+    actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(old.name, () => backend.remove('people', old.id)) }, {
+      label: 'Guardar', fn: el => {
+        const ds = gc(el, 'days').map(Number), names = (old ? [gv(el, 'name')] : gv(el, 'name').split(',')).map(s => s.trim()).filter(Boolean);
+        if (!names.length) { toast('Poné un nombre'); return false; }
+        if (old) backend.upsert('people', { ...old, name: names[0], days: ds }); else names.forEach(n => backend.upsert('people', { id: uid(), name: n, days: ds }));
+      }
+    }].filter(Boolean)
+  });
 }
 function vGastosEv() {
-  if (!store.people.length) return `<div class="card"><div class="hint">Primero agregá personas en la pestaña “${esc(S().labels.personas || 'Personas')}”.</div></div>`;
-  const cats = S().categories || [];
-  const items = [...store.items].sort((a, b) => (a.day === 'all' ? -1 : a.day) - (b.day === 'all' ? -1 : b.day) || (a.desc || '').localeCompare(b.desc || ''));
-  return `<div class="card"><h2>Cargar gasto</h2>
-  <div class="row"><label>Qué<input type="text" id="ng-desc" placeholder="Carne, hielo, nafta…"></label><label>Monto<input type="number" id="ng-amt" inputmode="decimal"></label>
-  <label>Pagó<select id="ng-paid">${peopleOpts(ui.lastPaid)}</select></label><label>Día<select id="ng-day">${dayOpts(ui.lastDay)}</select></label>
-  <label>Categoría<select id="ng-cat">${cats.map(c => `<option>${esc(c)}</option>`).join('')}</select></label><button class="btn" id="ng-add">Agregar</button></div>
-  <div class="mut">Por defecto se reparte entre quienes estaban ese día. Para excluir o elegir quiénes consumieron, usá “Quiénes” en la lista.</div></div>
-  <div class="card"><h2>Gastos (${items.length})</h2><div class="scroll"><table><tr><th>Qué</th><th class="n">Monto</th><th>Pagó</th><th>Día</th><th>Cat.</th><th>Quiénes consumieron</th><th></th></tr>
-  ${items.map(it => {
-    const cons = consumersOf(it), custom = Array.isArray(it.cons) && it.cons.length;
-    const label = custom ? cons.length + ' elegidas' : 'Presentes (' + cons.length + ')';
-    return `<tr data-list="items" data-id="${it.id}"><td><input type="text" data-f="desc" value="${esc(it.desc)}"></td>
-    <td class="n"><input type="number" data-f="amt" value="${num(it.amt)}"></td>
-    <td><select data-f="paidBy">${peopleOpts(it.paidBy)}</select></td>
-    <td><select data-f="day">${dayOpts(it.day)}</select></td>
-    <td><select data-f="cat">${[...new Set([...cats, it.cat].filter(Boolean))].map(c => `<option ${c === it.cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></td>
-    <td><details ${ui.openItem === it.id ? 'open' : ''} data-det="${it.id}"><summary>${label}</summary>
-      ${store.people.map(p => `<label style="display:block"><input type="checkbox" data-cons="${p.id}" ${cons.includes(p.id) ? 'checked' : ''}> ${esc(p.name)}</label>`).join('')}
-      <button class="btn sec" data-consreset>Volver a “presentes”</button></details></td>
-    <td><button class="x" data-del>✕</button></td></tr>`;
-  }).join('') || '<tr><td colspan="7" class="mut">Sin gastos todavía.</td></tr>'}</table></div></div>`;
+  if (!store.people.length) return empty('🧾', 'Primero las personas', 'Agregá a quienes van y después cargás los gastos.', `<button class="btn" data-act="tab" data-k="personas">Ir a Personas</button>`);
+  const items = [...store.items].sort((a, b) => (dayOf(a) === 'all' ? -1 : +dayOf(a)) - (dayOf(b) === 'all' ? -1 : +dayOf(b)));
+  const c = evCompute();
+  return (items.length ? `<div class="card sum"><div class="mut">Total gastado</div><div class="big">${fmt(c.total)}</div></div>` : '') +
+    (items.map(it => { const n = consumersOf(it).length; return li('it-edit', it.id, '🧾', esc(it.desc), `Pagó ${esc(pName(it.paidBy))} · ${dayOf(it) === 'all' ? 'Todos los días' : esc(dayName(dayOf(it)))} · ${n} ${n === 1 ? 'persona' : 'personas'}${it.cat ? ' · ' + esc(it.cat) : ''}`, fmt(num(it.amt))); }).join('') ||
+      empty('🛒', 'Sin gastos todavía', 'Carne, hielo, nafta… cargá cada compra y quién la pagó.', `<button class="btn" data-act="addit">Agregar gasto</button>`));
+}
+function itemModal(id) {
+  const old = store.items.find(x => x.id === id), days = S().days || [], cats = S().categories || [];
+  const it = old || { id: uid(), desc: '', amt: '', paidBy: ui.lastPaid || store.people[0].id, day: ui.lastDay ?? 'all', cat: '' };
+  const custom0 = !!(old && Array.isArray(old.cons) && old.cons.length), adj0 = !!(old && old.w && Object.keys(old.w).length);
+  const sel0 = custom0 ? consumersOf(it) : defaultCons(dayOf(it));
+  let touched = custom0;
+  openModal({
+    title: old ? 'Editar gasto' : 'Nuevo gasto',
+    body: fld('¿Qué se compró?', inp('desc', it.desc, 'placeholder="Carne, hielo, nafta…"')) + fld('Monto', numInp('amt', it.amt, '0')) +
+      fld('¿Quién pagó?', chips('paid', store.people.map(p => [p.id, esc(p.name)]), it.paidBy)) +
+      fld('¿Qué día?', chips('day', [['all', 'Todos'], ...days.map((d, i) => [i, esc(d)])], dayOf(it))) +
+      fld('Categoría (opcional)', inp('cat', it.cat, 'placeholder="Comida"') + sugs('cat', cats)) +
+      fld('¿Quiénes consumieron?', chips('cons', store.people.map(p => [p.id, esc(p.name)]), sel0, true), 'Tocá para sacar o agregar. Por defecto: los que estaban ese día.') +
+      sw('adj', adj0, 'Repartir distinto (partes)') + `<div data-sec="w" class="${adj0 ? '' : 'hid'}"><div class="hnt">Poné las partes de cada uno: 1 = normal, 0,5 = la mitad, 2 = el doble.</div>${store.people.map(p => `<div class="wrow"><span>${esc(p.name)}</span>${numInp('w_' + p.id, it.w && it.w[p.id] ? it.w[p.id] : 1, '1')}</div>`).join('')}</div>`,
+    onOpen: el => {
+      el.addEventListener('chip', e => {
+        const n = e.target.dataset.name;
+        if (n === 'cons') touched = true;
+        if (n === 'day' && !touched) { const d = defaultCons(gc(el, 'day')); el.querySelectorAll('.chips[data-name=cons] .chip').forEach(c => c.classList.toggle('on', d.includes(c.dataset.v))); }
+      });
+      el.querySelector('[name=adj]').addEventListener('change', e => el.querySelector('[data-sec=w]').classList.toggle('hid', !e.target.checked));
+    },
+    actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(it.desc, () => backend.remove('items', it.id)) }, {
+      label: 'Guardar', fn: el => {
+        const amt = num(gv(el, 'amt')); if (!amt) { toast('Poné un monto'); return false; }
+        const sel = gc(el, 'cons'); if (!sel.length) { toast('Elegí al menos una persona'); return false; }
+        const day = gc(el, 'day'), def = defaultCons(day), same = sel.length === def.length && sel.every(x => def.includes(x));
+        const o = { ...it, desc: gv(el, 'desc').trim() || 'Gasto', amt, paidBy: gc(el, 'paid'), day, cat: gv(el, 'cat').trim() };
+        if (same) delete o.cons; else o.cons = sel;
+        delete o.w; if (gb(el, 'adj')) { const w = {}; store.people.forEach(p => { const x = num(gv(el, 'w_' + p.id)); if (x > 0 && x !== 1) w[p.id] = x; }); if (Object.keys(w).length) o.w = w; }
+        ui.lastPaid = o.paidBy; ui.lastDay = day; setUI(); backend.upsert('items', o);
+      }
+    }].filter(Boolean)
+  });
 }
 function vSaldos() {
-  if (!store.people.length) return `<div class="card"><div class="hint">Agregá personas y gastos para ver los saldos.</div></div>`;
+  if (!store.people.length || !store.items.length) return empty('⚖️', 'Todavía no hay saldos', 'Cargá personas y gastos y acá aparece quién le paga a quién.');
   const c = evCompute(), days = S().days || [];
-  return `<div class="grid"><div class="card"><div class="mut">Total gastado</div><div class="big">${fmt(c.total)}</div><div class="mut">${store.items.length} gastos · ${store.people.length} personas</div></div>
-  <div class="card"><div class="mut">Promedio por persona</div><div class="big">${fmt(c.total / store.people.length)}</div><div class="mut">solo referencia; el reparto real depende de quién consumió</div></div></div>
-  ${c.unassigned ? `<div class="hint">Hay ${fmt(c.unassigned)} en gastos sin nadie que consuma (revisá los días o los consumidores).</div>` : ''}
-  <div class="card"><h2>Quién le paga a quién</h2>${c.transfers.length ? `<table>${c.transfers.map(t => `<tr><td><b>${esc(pName(t.from))}</b> le paga a <b>${esc(pName(t.to))}</b></td><td class="n big">${fmt(t.amt)}</td></tr>`).join('')}</table>` : '<div class="mut">Todo saldado.</div>'}</div>
-  <div class="card"><h2>Por persona</h2><div class="scroll"><table><tr><th>Persona</th><th class="n">Puso</th><th class="n">Consumió</th><th class="n">Saldo</th></tr>
-  ${store.people.map(p => `<tr><td>${esc(p.name)}</td><td class="n">${fmt(c.paid[p.id])}</td><td class="n">${fmt(c.owed[p.id])}</td><td class="n ${c.bal[p.id] >= 0 ? 'ok' : 'bad'}">${c.bal[p.id] >= 0 ? 'recibe ' : 'debe '}${fmt(Math.abs(c.bal[p.id]))}</td></tr>`).join('')}</table></div></div>
-  <div class="card"><h2>Gasto por día</h2><table>${[...days.map((d, i) => [d, c.byDay[i]]), ['Todos los días', c.byDay.all]].filter(x => x[1]).map(x => `<tr><td>${esc(x[0])}</td><td class="n">${fmt(x[1])}</td></tr>`).join('') || '<tr><td class="mut">Sin datos.</td></tr>'}</table></div>
-  <div class="card"><h2>Detalle de cada uno</h2>${store.people.map(p => `<details><summary><b>${esc(p.name)}</b> · consumió ${fmt(c.owed[p.id])}</summary><table>${c.detail[p.id].map(d => `<tr><td>${esc(d.it.desc)}</td><td class="mut">${esc(d.it.day === 'all' || d.it.day == null ? 'Todos' : dayName(d.it.day))}</td><td class="n">${fmt(d.sh)}</td></tr>`).join('') || '<tr><td class="mut">Nada.</td></tr>'}</table></details>`).join('')}</div>`;
+  return `<div class="card hero"><div class="mut">Total gastado</div><div class="big">${fmt(c.total)}</div><div class="mut">${store.items.length} gastos · ${store.people.length} personas</div></div>
+  ${c.unassigned ? `<div class="note">Hay ${fmt(c.unassigned)} en gastos que nadie consumió. Revisá los días o los consumidores.</div>` : ''}
+  <div class="card"><h2>Quién le paga a quién</h2>${c.transfers.map(t => `<div class="pay"><span><b>${esc(pName(t.from))}</b> → <b>${esc(pName(t.to))}</b></span><b class="big">${fmt(t.amt)}</b></div>`).join('') || '<div class="mut">Todo saldado 🎉</div>'}</div>
+  <div class="card"><h2>Por persona</h2>${store.people.map(p => `<button class="li" data-act="pe-det" data-id="${p.id}"><span class="lt"><b>${esc(p.name)}</b><small>puso ${fmt(c.paid[p.id])} · consumió ${fmt(c.owed[p.id])}</small></span><span class="lr ${c.bal[p.id] >= 0 ? 'ok' : 'bad'}">${c.bal[p.id] >= 0 ? 'recibe ' : 'debe '}${fmt(Math.abs(c.bal[p.id]))}</span></button>`).join('')}</div>
+  <div class="card"><h2>Gasto por día</h2>${[['Todos los días', c.byDay.all], ...days.map((d, i) => [d, c.byDay[i]])].filter(x => x[1]).map(x => `<div class="row2"><span>${esc(x[0])}</span><b>${fmt(x[1])}</b></div>`).join('')}</div>`;
 }
-function bindEv(app) {
-  const on = (id, fn) => { const e = $(id); if (e) e.onclick = fn; };
-  app.querySelectorAll('[data-pday]').forEach(cb => cb.addEventListener('change', () => {
-    const tr = cb.closest('tr'), p = store.people.find(x => x.id === tr.dataset.id); if (!p) return;
-    const set = new Set(presentDays(p)); const i = +cb.dataset.pday; cb.checked ? set.add(i) : set.delete(i);
-    p.days = [...set].sort((a, b) => a - b); backend.upsert('people', p);
-  }));
-  on('np-add', () => { const n = ($('np-name').value || '').trim(); if (n) backend.upsert('people', { id: uid(), name: n, days: (S().days || []).map((_, i) => i) }); });
-  const np = $('np-name'); if (np) np.addEventListener('keydown', e => { if (e.key === 'Enter') $('np-add').click(); });
-  on('ng-add', () => {
-    const amt = num($('ng-amt').value); if (!amt) return;
-    ui.lastPaid = $('ng-paid').value; ui.lastDay = $('ng-day').value; setUI();
-    backend.upsert('items', { id: uid(), desc: $('ng-desc').value || 'Gasto', amt, paidBy: ui.lastPaid, day: ui.lastDay, cat: $('ng-cat').value });
-  });
-  app.querySelectorAll('[data-cons]').forEach(cb => cb.addEventListener('change', () => {
-    const tr = cb.closest('tr'), it = store.items.find(x => x.id === tr.dataset.id); if (!it) return;
-    const set = new Set(consumersOf(it)); cb.checked ? set.add(cb.dataset.cons) : set.delete(cb.dataset.cons);
-    it.cons = [...set]; if (!it.cons.length) delete it.cons; ui.openItem = it.id; backend.upsert('items', it);
-  }));
-  app.querySelectorAll('[data-consreset]').forEach(b => b.onclick = () => {
-    const tr = b.closest('tr'), it = store.items.find(x => x.id === tr.dataset.id); if (!it) return;
-    delete it.cons; backend.upsert('items', it);
-  });
+function personDetail(id) {
+  const c = evCompute();
+  openModal({ title: esc(pName(id)), body: `<p>Consumió <b>${fmt(c.owed[id])}</b> · puso <b>${fmt(c.paid[id])}</b></p>${(c.detail[id] || []).map(d => kv(esc(d.it.desc) + ' <small class="mut">' + (dayOf(d.it) === 'all' ? 'Todos' : esc(dayName(dayOf(d.it)))) + '</small>', fmt(d.sh))).join('') || '<div class="mut">Nada.</div>'}`, actions: [{ label: 'Cerrar', fn: () => { } }] });
 }
 
-/* ================= eventos ================= */
-function bind() {
-  const app = $('app');
-  const on = (id, fn) => { const e = $(id); if (e) e.onclick = fn; };
-  app.querySelectorAll('tr[data-list]').forEach(tr => {
-    const col = tr.dataset.list, it = store[col].find(x => x.id === tr.dataset.id);
-    if (!it) return;
-    tr.querySelectorAll('[data-f]').forEach(el => el.addEventListener('change', () => {
-      const f = el.dataset.f; let v = el.value;
-      if (el.type === 'number') v = num(v);
-      if (f === 'counts' || f === 'ded') v = v === '1';
-      it[f] = v;
-      if (f === 'kind' && it.kind !== 'comun' && !it.p) it.p = 'A';
-      backend.upsert(col, it); render();
-    }));
-    const d = tr.querySelector('[data-del]'); if (d) d.onclick = () => backend.remove(col, it.id);
-  });
-  on('ni-add', () => {
-    const amt = num($('ni-amt').value); if (!amt) return;
-    backend.upsert('incomes', { id: uid(), m: ui.month, p: app.querySelector('[data-f=np]').value, desc: $('ni-desc').value || 'Ingreso', amt, counts: $('ni-counts').value === '1' });
-  });
-  on('ni-copy', () => store.incomes.filter(i => i.m === prevMonth(ui.month) && i.counts).forEach(i => backend.upsert('incomes', { ...i, id: uid(), m: ui.month })));
-  on('nf-add', () => {
-    const amt = num($('nf-amt').value); if (!amt) return;
-    backend.upsert('fixed', { id: uid(), desc: $('nf-desc').value || 'Gasto', amt, kind: $('nf-kind').value, p: app.querySelector('[data-f=nfp]').value, from: $('nf-from').value, to: $('nf-to').value, ov: 'def', ded: true });
-  });
-  on('nv-add', () => {
-    const amt = num($('nv-amt').value); if (!amt) return;
-    const kind = $('nv-kind').value, who = $('nv-who').value;
-    const v = { id: uid(), date: $('nv-date').value || new Date().toISOString().slice(0, 10), desc: $('nv-desc').value || 'Gasto', cat: $('nv-cat').value, amt, kind, paidBy: kind === 'comun' ? who : 'A', p: who === 'B' ? 'B' : 'A' };
-    ui.month = v.date.slice(0, 7); setUI(); backend.upsert('vars', v);
-  });
-  // ajustes compartidos
-  app.querySelectorAll('[data-s]').forEach(el => el.addEventListener('change', () => {
-    const k = el.dataset.s; let v = el.value;
-    if (el.type === 'number') v = num(v);
-    if (k === 'pctA') v = Math.min(100, Math.max(0, v));
-    S()[k] = v; backend.saveSettings(); render();
-  }));
-  app.querySelectorAll('[data-lbl]').forEach(el => el.addEventListener('change', () => { S().labels[el.dataset.lbl] = el.value || DEF_LABELS[el.dataset.lbl]; backend.saveSettings(); render(); }));
-  const dys = app.querySelector('[data-days]');
-  if (dys) dys.addEventListener('change', () => { const d = dys.value.split(',').map(s => s.trim()).filter(Boolean); S().days = d.length ? d : ['Día 1']; backend.saveSettings(); render(); });
-  bindEv(app);
-  const cats = app.querySelector('[data-cats]');
-  if (cats) cats.addEventListener('change', () => { S().categories = cats.value.split(',').map(s => s.trim()).filter(Boolean); backend.saveSettings(); render(); });
-  // apariencia local
-  app.querySelectorAll('[data-t]').forEach(el => el.addEventListener(el.type === 'range' ? 'input' : 'change', () => {
-    let v = el.value; if (el.type === 'range') v = num(v);
-    theme[el.dataset.t] = v; lsSet('cuentas-theme', theme); applyTheme();
-    if (el.type !== 'range' && el.type !== 'color') render();
-  }));
-  app.querySelectorAll('[data-t][type=range]').forEach(el => el.addEventListener('change', render));
-  app.querySelectorAll('[data-pat]').forEach(el => el.onclick = () => { theme.pattern = el.dataset.pat; lsSet('cuentas-theme', theme); render(); });
-  on('t-reset', () => { theme = { ...DEFAULT_THEME }; lsSet('cuentas-theme', theme); render(); });
-  // compartir
-  on('inv-add', () => { const e = ($('inv-mail').value || '').trim().toLowerCase(); if (/^\S+@\S+\.\S+$/.test(e)) backend.addMember(e); });
-  app.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => backend.removeMember(b.dataset.rm));
-  on('logout', () => backend.logout());
-  // respaldo
-  on('d-exp', async () => {
-    const t = JSON.stringify({ type: store.type, settings: store.settings, incomes: store.incomes, fixed: store.fixed, vars: store.vars, people: store.people, items: store.items });
-    $('d-box').value = t; $('d-box').select();
-    try { await navigator.clipboard.writeText(t); $('d-msg').textContent = 'Copiado.'; } catch (e) { $('d-msg').textContent = 'Copialo del cuadro.'; }
-  });
-  on('d-imp', () => {
-    try {
-      const o = JSON.parse($('d-box').value);
-      if (!o.settings) throw 0;
-      Object.assign(S(), o.settings); backend.saveSettings();
-      COLS.forEach(c => (o[c] || []).forEach(it => backend.upsert(c, { ...it, id: it.id || uid() })));
-      $('d-msg').textContent = 'Importado.';
-    } catch (e) { $('d-msg').textContent = 'Respaldo inválido.'; }
-  });
-}
+/* ---------- acciones ---------- */
+const ACT = {
+  tab: t => { if (store.type === 'event') ui.evTab = t.dataset.k; else ui.tab = t.dataset.k; setUI(); render(); window.scrollTo(0, 0); },
+  gtab: t => { ui.gtab = t.dataset.k; setUI(); render(); },
+  mprev: () => { ui.month = prevMonth(ui.month); setUI(); render(); },
+  mnext: () => { let [y, m] = ui.month.split('-').map(Number); m++; if (m > 12) { m = 1; y++; } ui.month = y + '-' + String(m).padStart(2, '0'); setUI(); render(); },
+  mnow: () => { ui.month = curMonth(); setUI(); render(); },
+  profiles: () => { if (!backend.demo) profilesModal(); },
+  fab: () => { const ev = store.type === 'event', t = ui._tab; if (ev) return t === 'personas' ? personModal() : itemModal(); if (t === 'ingresos') incomeModal(); else ui.gtab === 'vars' ? varModal() : fixedModal(); },
+  addinc: () => incomeModal(), addfix: () => fixedModal(), addvar: () => varModal(), addpe: () => personModal(), addit: () => itemModal(),
+  'inc-edit': t => incomeModal(t.dataset.id), 'fx-edit': t => fixedModal(t.dataset.id), 'vr-edit': t => varModal(t.dataset.id), 'pe-edit': t => personModal(t.dataset.id), 'it-edit': t => itemModal(t.dataset.id), 'pe-det': t => personDetail(t.dataset.id),
+  'inc-copy': () => store.incomes.filter(i => i.m === prevMonth(ui.month) && i.counts).forEach(i => backend.upsert('incomes', { ...i, id: uid(), m: ui.month })),
+  help: t => help(t.dataset.k), detail: () => detailModal(),
+  'menu-reparto': () => methodModal(), 'm-reparto': () => methodModal(), 'menu-names': () => namesModal(), 'm-names': () => namesModal(),
+  'm-look': () => lookModal(), 'm-share': () => shareModal(), 'm-backup': () => backupModal(), 'm-help': () => help(store.type === 'event' ? 'usoEv' : 'uso'), 'm-out': () => backend.logout()
+};
+document.addEventListener('click', e => { if (modalEl && modalEl.contains(e.target)) return; const t = e.target.closest('[data-act]'); if (t && ACT[t.dataset.act]) ACT[t.dataset.act](t, e); });
 
 /* ================= backend local (demo) ================= */
 function localBackend() {
