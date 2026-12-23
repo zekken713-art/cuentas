@@ -401,6 +401,7 @@ function paidOf(m) {
 }
 const dis = k => (ui.dis || {})[k + '|' + ui.month];
 const note = (k, h) => dis(k) ? '' : `<div class="note nt">${h}<button class="nx" data-act="dis" data-k="${k}" aria-label="Ocultar">✕</button></div>`;
+const ordRows = (col, arr) => { const o = (ui.rowO || {})[col]; if (!o) return arr; const r = x => { const i = o.indexOf(x.id); return i < 0 ? 9999 : i; }; return [...arr].sort((x, y) => r(x) - r(y)); };
 const dueTxt = (f, m) => { if (!f.due) return ''; if (m !== curMonth()) return ' · vence el ' + f.due; const d = f.due - new Date().getDate(); return d < 0 ? ' · venció el ' + f.due : d === 0 ? ' · vence hoy' : ' · vence el ' + f.due + ' (en ' + d + ' d)'; };
 const dueSoon = (f, m) => f.due && m === curMonth() && f.due - new Date().getDate() <= 3;
 const QA_ALL = [['addvar', '＋', 'Gasto'], ['addinc', '💵', 'Ingreso'], ['addfix', '📌', 'Fijo'], ['gtab-go', '🔔', 'Pagos'], ['m-goals', '🎯', 'Metas'], ['m-debts', '🤝', 'Deudas'], ['wa', '💬', 'WhatsApp'], ['go-rep', '📊', 'Reportes'], ['m-export', '📤', 'Exportar'], ['m-budgets', '📏', 'Presup.'], ['m-accts', '🏦', 'Cuentas']];
@@ -411,22 +412,31 @@ function qaTiles() {
 }
 const PANELS = [['pone', 'Cada uno pone'], ['queda', 'Lo que le queda'], ['vars', 'Gastos variables comunes'], ['pagos', 'Próximos pagos'], ['metas', 'Metas'], ['ult', 'Últimos gastos']];
 function panelList() { const ord = ui.pnO || []; const rank = p => { const i = ord.indexOf(p[0]); return i < 0 ? 100 + PANELS.indexOf(p) : i; }; return [...PANELS].sort((x, y) => rank(x) - rank(y)).map(p => ({ p, off: (ui.pnH || []).includes(p[0]) })); }
+function rangeBlock(m) {
+  const rg = ui.rng || {}, on = rg.a || rg.b;
+  const ctl = `<details class="mini"${on ? ' open' : ''}><summary>Ver por fechas (del … al …)</summary><div class="two"><div class="fld"><label>Desde</label><input type="date" data-rng="a" value="${esc(rg.a || '')}"></div><div class="fld"><label>Hasta</label><input type="date" data-rng="b" value="${esc(rg.b || '')}"></div></div></details>`;
+  if (!on) return ctl;
+  const a0 = rg.a || (rg.b.slice(0, 7) + '-01'), b0 = rg.b || (rg.a.slice(0, 7) + '-31');
+  const vs = store.vars.filter(v => v.date >= a0 && v.date <= b0), vt = vs.reduce((s, v) => s + v.amt, 0);
+  let fp = 0, fn = 0, mm = a0.slice(0, 7), n = 0;
+  while (mm <= b0.slice(0, 7) && n++ < 6) { activeFixed(mm).forEach(f => { if (!f.due) return; const dt = mm + '-' + String(f.due).padStart(2, '0'); if (dt < a0 || dt > b0) return; if (payOf('fx', f.id, mm)) fp += f.amt; else fn += f.amt; }); mm = addM(mm, 1); }
+  return ctl + `<div class="card sum"><div class="mut">Del ${esc(dm(a0))} al ${esc(dm(b0))}</div><div class="big">${fmt(vt + fp + fn)}</div><div class="trio t3"><div><span class="mut">Variables</span><b>${fmt(vt)}</b></div><div><span class="mut">Fijos pagados</span><b>${fmt(fp)}</b></div><div><span class="mut">Fijos por pagar</span><b>${fmt(fn)}</b></div></div><div class="mut sm">Los fijos cuentan por su día de vencimiento.</div><button class="lnk" data-act="rng-clear">Volver al mes</button></div>`;
+}
 function inicioCfg() {
   const draw = el => {
-    const row = (k, name, off, grp) => `<div class="cfr"><span class="cfn ${off ? 'off' : ''}">${name}</span><button class="x" data-mv="${grp}:${k}:-1" aria-label="Subir">▲</button><button class="x" data-mv="${grp}:${k}:1" aria-label="Bajar">▼</button><button class="chp" data-tg="${grp}:${k}">${off ? 'Oculto' : 'Visible'}</button></div>`;
+    const SZ = { n: 'Normal', min: 'Chico', big: 'Grande' };
+    const row = (k, name, off, grp) => `<div class="cfr"><span class="cfn ${off ? 'off' : ''}">${name}</span>${grp === 'pn' ? `<button class="chp" data-sz="${k}">${SZ[(ui.pnS || {})[k] || 'n']}</button>` : ''}<button class="x" data-mv="${grp}:${k}:-1" aria-label="Subir">▲</button><button class="x" data-mv="${grp}:${k}:1" aria-label="Bajar">▼</button><button class="chp" data-tg="${grp}:${k}">${off ? 'Oculto' : 'Visible'}</button></div>`;
     el.querySelector('.sh-b').innerHTML = `<h3 class="sub">Atajos</h3>` + qaList().map(({ t, off }) => row(t[0], t[1] + ' ' + t[2], off, 'qa')).join('') + `<h3 class="sub">Paneles de Inicio</h3>` + panelList().map(({ p, off }) => row(p[0], p[1], off, 'pn')).join('');
   };
   const el = openModal({ title: '✏️ Personalizar Inicio', body: '', actions: [{ label: 'Restaurar', cls: 'sec', fn: () => { ui.qaH = []; ui.qaO = []; ui.pnH = []; ui.pnO = []; setUI(); render(); } }, { label: 'Listo', fn: () => { render(); } }] });
   draw(el);
   el.addEventListener('click', e => {
-    const mv = e.target.closest('[data-mv]'), tg = e.target.closest('[data-tg]');
+    const mv = e.target.closest('[data-mv]'), tg = e.target.closest('[data-tg]'), sz = e.target.closest('[data-sz]');
+    if (sz) { const k = sz.dataset.sz, o = ['n', 'min', 'big'], cu = (ui.pnS || {})[k] || 'n'; ui.pnS = { ...(ui.pnS || {}), [k]: o[(o.indexOf(cu) + 1) % 3] }; setUI(); draw(el); }
     if (mv) { const [g, k, d] = mv.dataset.mv.split(':'); const keys = (g === 'qa' ? qaList().map(x => x.t[0]) : panelList().map(x => x.p[0])); const i = keys.indexOf(k), j = i + (+d); if (j < 0 || j >= keys.length) return; [keys[i], keys[j]] = [keys[j], keys[i]]; if (g === 'qa') ui.qaO = keys; else ui.pnO = keys; setUI(); draw(el); }
     if (tg) { const [g, k] = tg.dataset.tg.split(':'); const f = g === 'qa' ? 'qaH' : 'pnH'; const l = ui[f] || []; ui[f] = l.includes(k) ? l.filter(x => x !== k) : [...l, k]; setUI(); draw(el); }
   });
 }
-document.addEventListener('pointerdown', e => { const q = e.target.closest('[data-qa]'); if (!q) return; clearTimeout(window.__lq); window.__lq = setTimeout(() => { window.__lqf = true; setTimeout(() => { window.__lqf = false; }, 800); inicioCfg(); }, 650); });
-['pointerup', 'pointercancel', 'pointermove'].forEach(t => document.addEventListener(t, () => clearTimeout(window.__lq)));
-document.addEventListener('click', e => { if (window.__lqf && e.target.closest('[data-qa]')) { e.stopPropagation(); e.preventDefault(); } }, true);
 const catSpend = m => { const o = {}; store.vars.filter(v => (v.date || '').slice(0, 7) === m).forEach(v => { const k = v.cat || 'Sin categoría'; o[k] = (o[k] || 0) + v.amt; }); return o; };
 function budgetAlerts(m) {
   const B = S().catBudgets || {}, sp = catSpend(m), al = Object.keys(B).filter(k => B[k] > 0 && (sp[k] || 0) / B[k] >= .8);
@@ -473,7 +483,7 @@ function vResumen() {
   ${c.spentCommon.A || c.spentCommon.B ? note('dev', `A devolver desde la cuenta común: ${c.spentCommon.A ? `${personName('A')} ${fmt(c.spentCommon.A)}` : ''} ${c.spentCommon.B ? `${personName('B')} ${fmt(c.spentCommon.B)}` : ''}`) : ''}
   ${c.vc.slice(0, 5).map(v => li('vr-edit', v.id, '🧾', esc(v.desc) + (v.pd === false ? ' · sin pagar' : ''), esc(dm(v.date)) + ' · pagó ' + personName(v.paidBy), fmt(v.amt))).join('')}${c.vc.length > 5 ? `<button class="lnk" data-act="gtab-vars">Ver los ${c.vc.length}</button>` : ''}</div>`;
   pn.pagos = nextPays; pn.metas = goalsC; pn.ult = lastVars;
-  return head + panelList().filter(x => !x.off).map(x => pn[x.p[0]] || '').join('') + `<button class="lnk" data-act="inicio-cfg">✏️ Personalizar Inicio</button>`;
+  return head + rangeBlock(m) + panelList().filter(x => !x.off).map(x => pn[x.p[0]] ? `<div class="pw s-${(ui.pnS || {})[x.p[0]] || 'n'}">${pn[x.p[0]]}</div>` : '').join('') + `<button class="lnk" data-act="inicio-cfg">✏️ Personalizar Inicio</button>`;
 }
 function detailModal() {
   const c = compute(ui.month);
@@ -483,7 +493,7 @@ function detailModal() {
 
 /* ---------- Pareja: Ingresos ---------- */
 function vIngresos() {
-  const m = ui.month, list = incomesOf(m), c = compute(m);
+  const m = ui.month, list = ordRows('incomes', incomesOf(m)), c = compute(m);
   const prevHas = store.incomes.some(i => i.m === prevMonth(m) && i.rep !== 'monthly');
   return `${list.length ? `<div class="card sum"><div class="duo">${['A', 'B'].map(p => `<div>${dot(p)}<span class="who">${personName(p)}</span><div class="big">${fmt(c.tot[p])}</div></div>`).join('')}</div></div>` : ''}
   ${list.map(i => li('inc-edit', i.id, dot(i.p), esc(i.desc), `${personName(i.p)}${i.rep === 'monthly' ? ' · todos los meses' : ''}${i.counts ? '' : ' · no cuenta para repartir'}`, fmt(i.amt))).join('') ||
@@ -515,10 +525,10 @@ const kindTxt = f => f.kind === 'comun' ? 'De los dos' : (f.kind === 'deuda' ? '
 function vGastos() {
   const m = ui.month, P = S(), seg = `<div class="seg"><button class="${ui.gtab !== 'vars' ? 'on' : ''}" data-act="gtab" data-k="fijos">Fijos</button><button class="${ui.gtab === 'vars' ? 'on' : ''}" data-act="gtab" data-k="vars">Variables</button></div>`;
   if (ui.gtab === 'vars') {
-    const rg = ui.rng || {}, useR = rg.a || rg.b, list = store.vars.filter(v => useR ? ((!rg.a || v.date >= rg.a) && (!rg.b || v.date <= rg.b)) : (v.date || '').slice(0, 7) === m).sort((a, b) => a.date < b.date ? 1 : -1);
+    const rg = ui.rng || {}, useR = rg.a || rg.b, list = store.vars.filter(v => useR ? ((!rg.a || v.date >= rg.a) && (!rg.b || v.date <= rg.b)) : (v.date || '').slice(0, 7) === m).sort((a, b) => a.date < b.date ? 1 : -1), listO = ordRows('vars', list);
     const tot = list.reduce((s, v) => s + v.amt, 0);
     return seg + `<details class="mini"${useR ? ' open' : ''}><summary>Ver por fechas (del … al …)</summary><div class="two"><div class="fld"><label>Desde</label><input type="date" data-rng="a" value="${esc(rg.a || '')}"></div><div class="fld"><label>Hasta</label><input type="date" data-rng="b" value="${esc(rg.b || '')}"></div></div>${useR ? '<button class="lnk" data-act="rng-clear">Volver al mes</button>' : ''}</details>` + (list.length ? `<div class="card sum"><div class="mut">${useR ? 'Total del rango' : 'Total de ' + esc(mesLargo(m))}</div><div class="big">${fmt(tot)}</div></div>` : '') +
-      (list.map(v => li('vr-edit', v.id, '🧾', esc(v.desc) + (v.fid ? ' 📎' : '') + (v.pd === false ? ' · sin pagar' : ''), `${esc((v.date || '').slice(8, 10) + '/' + (v.date || '').slice(5, 7))} · ${esc(v.cat || 'Sin categoría')} · ${v.kind === 'comun' ? 'común' : 'personal'} · ${v.kind === 'comun' ? 'pagó ' + personName(v.paidBy) : personName(v.p)}`, fmt(v.amt)) + (v.pd === false ? `<button class="lnk" data-act="vr-tog" data-id="${esc(v.id)}">○ Marcar como pagado</button>` : '')).join('') ||
+      (listO.map(v => li('vr-edit', v.id, '🧾', esc(v.desc) + (v.fid ? ' 📎' : '') + (v.pd === false ? ' · sin pagar' : ''), `${esc((v.date || '').slice(8, 10) + '/' + (v.date || '').slice(5, 7))} · ${esc(v.cat || 'Sin categoría')} · ${v.kind === 'comun' ? 'común' : 'personal'} · ${v.kind === 'comun' ? 'pagó ' + personName(v.paidBy) : personName(v.p)}`, fmt(v.amt)) + (v.pd === false ? `<button class="lnk" data-act="vr-tog" data-id="${esc(v.id)}">○ Marcar como pagado</button>` : '')).join('') ||
         empty('🛒', 'Sin gastos variables', 'Súper, farmacia, salidas… lo del día a día.', `<button class="btn" data-act="addvar">Agregar gasto</button>`));
   }
   const act = new Set(activeFixed(m).map(f => f.id)), list = [...store.fixed].sort((a, b) => (act.has(b.id) - act.has(a.id)) || (a.kind === 'comun' ? -1 : 1) - (b.kind === 'comun' ? -1 : 1));
@@ -561,7 +571,7 @@ function varModal(id) {
     body: fld('Concepto', inp('desc', it.desc, 'placeholder="Súper, farmacia, salida…"')) + fld('Monto', numInp('amt', it.amt, '0')) + (old ? '' : freqHTML('once', 0, [['once', 'Una vez'], ['cuotas', '🧩 En cuotas']])) +
       fld('Categoría (escribí la que quieras)', inp('cat', it.cat, 'placeholder="Comida"') + sugs('cat', cats)) +
       fld('Fecha', `<input type="date" name="date" value="${esc(it.date)}">`) + fileFld('file', it.fid) +
-      fld('¿Es de los dos o personal?', chips('kind', [['comun', '👫 De los dos'], ['personal', '👤 Personal']], it.kind)) +
+      `<div class="${S().ownSel === false ? 'hid' : ''}">${fld('¿De quién es?', chips('kind', [['comun', '👫 Conjunto'], ['personal', '👤 De una persona']], S().ownSel === false ? 'comun' : it.kind))}</div>` +
       fld('¿Quién lo pagó?', chips('who', [['A', nA()], ['B', nB()], ['C', '🏦 Cuenta común']], who0)) + sw('paid', it.pd !== false, 'Ya está pagado') + `<div class="hnt" data-h="c">Si lo pagó uno con su plata, queda “a devolver” desde la cuenta común.</div>`,
     onOpen: el => { const sync = () => { const per = gc(el, 'kind') === 'personal'; const c = el.querySelector('.chips[data-name=who] .chip[data-v=C]'); c.classList.toggle('hid', per); if (per && c.classList.contains('on')) { c.classList.remove('on'); el.querySelector('.chips[data-name=who] .chip[data-v=A]').classList.add('on'); } el.querySelector('[data-h=c]').classList.toggle('hid', per); }; sync(); freqBind(el); el.addEventListener('chip', sync); },
     actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(it.desc, () => backend.remove('vars', it.id)) }, delGrp('vars', it), {
@@ -622,7 +632,7 @@ function methodModal() {
   const card = (k, pctA, fixedA) => { const c = prev(k, pctA, fixedA); return `<button type="button" class="mc ${sel === k ? 'on' : ''}" data-k="${k}"><b>${esc(METHODS[k])}</b><small>${M_HELP[k]}</small><span class="mr"><span class="A">${nA()} ${fmt(c.apA)}</span> · <span class="B">${nB()} ${fmt(c.apB)}</span></span></button>`; };
   openModal({
     title: 'Cómo repartimos', body: `<p class="mut">Tocá un método y mirá cuánto pone cada uno en ${esc(mesLargo(ui.month))}.</p><div id="mcs"></div><div data-sec="pct" class="hid">${fld('% que paga ' + nA(), numInp('pctA', P.pctA, '50'), 'El resto lo paga ' + nB() + '. Podés poner cualquier número.')}</div><div data-sec="fixed" class="hid">${fld('Monto fijo que pone ' + nA(), numInp('fixedA', P.fixedA, '0'), nB() + ' cubre lo que falta.')}</div>
-    <h3 class="sub">Variables y ahorro</h3>${fld('Presupuesto mensual de gastos variables comunes', numInp('varBudget', P.varBudget || '', '0'), 'Opcional. Súper, salidas, etc. entre los dos.')}${fld('Aporte mensual a ahorro / fondo común', numInp('fund', P.fund || '', '0'))}${fld('¿Cómo se reparte el presupuesto variable?', chips('varMethod', [['same', 'Igual que los fijos'], ['half', '50 y 50'], ['prop', 'Según ingresos']], P.varMethod))}`,
+    <h3 class="sub">Variables y ahorro</h3>${fld('Presupuesto mensual de gastos variables comunes', numInp('varBudget', P.varBudget || '', '0'), 'Opcional. Súper, salidas, etc. entre los dos.')}${fld('Aporte mensual a ahorro / fondo común', numInp('fund', P.fund || '', '0'))}${sw('ownSel', P.ownSel !== false, 'Elegir de quién es cada gasto (o si es conjunto)') + fld('¿Cómo se reparte el presupuesto variable?', chips('varMethod', [['same', 'Igual que los fijos'], ['half', '50 y 50'], ['prop', 'Según ingresos']], P.varMethod))}`,
     onOpen: el => {
       const paint = () => {
         const pctA = Math.min(100, Math.max(0, num(gv(el, 'pctA')))), fixedA = num(gv(el, 'fixedA'));
@@ -633,7 +643,7 @@ function methodModal() {
       el.addEventListener('click', e => { const b = e.target.closest('.mc'); if (b) { sel = b.dataset.k; paint(); } });
       el.addEventListener('input', e => { if (['pctA', 'fixedA'].includes(e.target.name)) paint(); });
     },
-    actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, { label: 'Guardar', fn: el => { Object.assign(P, { method: sel, pctA: Math.min(100, Math.max(0, num(gv(el, 'pctA')))), fixedA: num(gv(el, 'fixedA')), varBudget: num(gv(el, 'varBudget')), fund: num(gv(el, 'fund')), varMethod: gc(el, 'varMethod') || 'same' }); backend.saveSettings(); render(); } }]
+    actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, { label: 'Guardar', fn: el => { Object.assign(P, { method: sel, pctA: Math.min(100, Math.max(0, num(gv(el, 'pctA')))), fixedA: num(gv(el, 'fixedA')), varBudget: num(gv(el, 'varBudget')), fund: num(gv(el, 'fund')), varMethod: gc(el, 'varMethod') || 'same', ownSel: gb(el, 'ownSel') }); backend.saveSettings(); render(); } }]
   });
 }
 
@@ -992,6 +1002,27 @@ function tourApply() {
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-tour]'); if (!b || !tour) return; const k = b.dataset.tour; if (k === 'skip') tourEnd(); else if (k === 'next') tourGo(tour.i + 1); else tourGo(tour.i - 1); });
 
+/* ---------- arrastrar (mantener apretado) ---------- */
+(() => {
+  let timer = 0, pend = null, d = null;
+  const kindOf = t => { if (modalEl) return null; const q = t.closest('.qt:not(.cfgt)'); if (q && q.closest('[data-qa]')) return { el: q, sel: '.qt:not(.cfgt)', par: q.parentNode, key: 'qa' }; const l = t.closest('.li[data-id]'); if (l && SW_COL[l.dataset.act]) { const w = l.closest('.lw') || l; return { el: w, sel: w.classList.contains('lw') ? '.lw' : '.li[data-id]', par: w.parentNode, key: SW_COL[l.dataset.act] }; } return null; };
+  const place = (x, y) => { const el = d.el; el.style.transform = ''; const r = el.getBoundingClientRect(); el.style.transform = `translate(${x - (r.left + r.width / 2)}px,${y - (r.top + r.height / 2)}px) scale(1.04)`; };
+  document.addEventListener('pointerdown', e => { clearTimeout(timer); const k = kindOf(e.target); if (!k) return; pend = { k, x: e.clientX, y: e.clientY }; timer = setTimeout(() => { d = { ...pend.k, x: pend.x, y: pend.y }; window.__drag = true; d.el.classList.add('floating'); d.par.classList.add('wob'); d.el.style.pointerEvents = 'none'; place(d.x, d.y); if (navigator.vibrate) navigator.vibrate(15); }, 450); });
+  document.addEventListener('pointermove', e => {
+    if (!d) { if (pend && Math.hypot(e.clientX - pend.x, e.clientY - pend.y) > 10) clearTimeout(timer); return; }
+    d.x = e.clientX; d.y = e.clientY;
+    const t = document.elementFromPoint(d.x, d.y), tg = t && t.closest(d.sel);
+    if (tg && tg !== d.el && tg.parentNode === d.par) { const kids = [...d.par.children], i = kids.indexOf(d.el), j = kids.indexOf(tg); d.par.insertBefore(d.el, j < i ? tg : tg.nextSibling); }
+    place(d.x, d.y);
+  });
+  const end = () => { clearTimeout(timer); if (!d) return; const x = d; d = null; window.__drag = false; x.el.classList.remove('floating'); x.par.classList.remove('wob'); x.el.style.transform = ''; x.el.style.pointerEvents = '';
+    const ids = [...x.par.children].filter(c => c.matches(x.sel)).map(c => x.key === 'qa' ? c.dataset.act : (c.dataset.id || (c.querySelector('.li') || {}).dataset?.id)).filter(Boolean);
+    if (x.key === 'qa') ui.qaO = [...ids, ...(ui.qaO || []).filter(k => !ids.includes(k))]; else ui.rowO = { ...(ui.rowO || {}), [x.key]: ids };
+    setUI(); window.__sw = true; setTimeout(() => { window.__sw = false; }, 500); };
+  document.addEventListener('pointerup', end); document.addEventListener('pointercancel', end);
+  document.addEventListener('touchmove', e => { if (window.__drag) e.preventDefault(); }, { passive: false });
+  document.addEventListener('contextmenu', e => { if (e.target.closest('.li,.qt')) e.preventDefault(); });
+})();
 /* ---------- deslizar filas ---------- */
 const SW_COL = { 'inc-edit': 'incomes', 'vr-edit': 'vars', 'fx-edit': 'fixed' };
 function quickEdit(col, id) {
@@ -1000,7 +1031,7 @@ function quickEdit(col, id) {
 }
 (() => { let sx = 0, sy = 0, tg = null, mv = false;
   document.addEventListener('touchstart', e => { const l = e.target.closest('.li'); tg = l && SW_COL[l.dataset.act] && !modalEl ? l : null; if (tg) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; mv = false; } }, { passive: true });
-  document.addEventListener('touchmove', e => { if (!tg) return; const dx = e.touches[0].clientX - sx, dy = e.touches[0].clientY - sy; if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy)) { mv = true; tg.style.transform = `translateX(${Math.max(-90, Math.min(90, dx))}px)`; tg.style.background = dx > 0 ? 'color-mix(in srgb,var(--accent) 18%,var(--card))' : 'color-mix(in srgb,var(--bad) 18%,var(--card))'; } }, { passive: true });
+  document.addEventListener('touchmove', e => { if (!tg || window.__drag) return; const dx = e.touches[0].clientX - sx, dy = e.touches[0].clientY - sy; if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy)) { mv = true; tg.style.transform = `translateX(${Math.max(-90, Math.min(90, dx))}px)`; tg.style.background = dx > 0 ? 'color-mix(in srgb,var(--accent) 18%,var(--card))' : 'color-mix(in srgb,var(--bad) 18%,var(--card))'; } }, { passive: true });
   document.addEventListener('touchend', e => { if (!tg) return; const l = tg, dx = (e.changedTouches[0].clientX - sx); l.style.transform = ''; l.style.background = ''; tg = null; if (!mv || Math.abs(dx) < 70) return; window.__sw = true; setTimeout(() => { window.__sw = false; }, 500); const col = SW_COL[l.dataset.act], id = l.dataset.id; if (dx > 0) quickEdit(col, id); else { const it = store[col].find(x => x.id === id); askDel(it ? it.desc : '', () => backend.remove(col, id)); } }, { passive: true });
   document.addEventListener('click', e => { if (window.__sw) { e.stopPropagation(); e.preventDefault(); } }, true);
 })();
