@@ -116,16 +116,22 @@ function activeFixed(m) { return store.fixed.filter(f => (!f.from || f.from <= m
 export function compute(m, method) {
   const P = S(); method = method || P.method;
   const inc = incomesOf(m);
-  const g = { A: 0, B: 0 }, tot = { A: 0, B: 0 };
-  inc.forEach(i => { tot[i.p] += i.amt; if (i.counts) g[i.p] += i.amt; });
+  const g = { A: 0, B: 0 }, tot = { A: 0, B: 0 }, priv = { A: 0, B: 0 };
+  let jointIn = 0;
+  inc.forEach(i => { if (i.p === 'C') jointIn += i.amt; else if (!i.counts) priv[i.p] += i.amt; else { tot[i.p] += i.amt; g[i.p] += i.amt; } });
   const act = activeFixed(m);
   const pers = { A: 0, B: 0 }, persD = { A: 0, B: 0 };
   act.filter(f => f.kind !== 'comun').forEach(f => { pers[f.p] += f.amt; if (f.ded !== false) persD[f.p] += f.amt; });
   const common = act.filter(f => f.kind === 'comun');
   const fundAmt = P.fund || 0, budget = P.varBudget || 0;
+  const vs = store.vars.filter(v => (v.date || '').slice(0, 7) === m);
+  const vc = vs.filter(v => v.kind === 'comun');
+  const spentCommon = { A: 0, B: 0, C: 0 }; vc.forEach(v => spentCommon[v.paidBy] += v.amt);
+  const spentCommonTot = spentCommon.A + spentCommon.B + spentCommon.C;
+  const varAmt = budget > 0 ? Math.max(budget, spentCommonTot) : spentCommonTot;
   const Cfixed = common.reduce((s, f) => s + f.amt, 0);
   const C = Cfixed + fundAmt;
-  const Cx = C + (P.varMethod === 'same' ? budget : 0);
+  const Cx = C + (P.varMethod === 'same' ? varAmt : 0);
   const base = { A: Math.max(g.A - persD.A, 0), B: Math.max(g.B - persD.B, 0) };
   const clamp = x => Math.min(1, Math.max(0, x));
   function fracA(mt) {
@@ -145,17 +151,14 @@ export function compute(m, method) {
   shA += fundAmt * fMain;
   const shB = C - shA;
   const fVar = P.varMethod === 'same' ? fMain : fracA(P.varMethod);
-  const budA = budget * fVar, budB = budget - budA;
-  const apA = shA + budA, apB = shB + budB;
-  const vs = store.vars.filter(v => (v.date || '').slice(0, 7) === m);
-  const vc = vs.filter(v => v.kind === 'comun');
-  const spentCommon = { A: 0, B: 0, C: 0 }; vc.forEach(v => spentCommon[v.paidBy] += v.amt);
-  const spentCommonTot = spentCommon.A + spentCommon.B + spentCommon.C;
+  const budA = varAmt * fVar, budB = varAmt - budA;
+  const pot = C + varAmt, kk = pot > 0 ? Math.max(0, pot - jointIn) / pot : 1;
+  const apA = (shA + budA) * kk, apB = (shB + budB) * kk;
   const persVar = { A: 0, B: 0 }; vs.filter(v => v.kind === 'personal').forEach(v => persVar[v.p] += v.amt);
   const left = { A: tot.A - pers.A - apA - persVar.A, B: tot.B - pers.B - apB - persVar.B };
   const leftBV = { A: tot.A - pers.A - apA, B: tot.B - pers.B - apB };
   return {
-    inc, g, tot, pers, act, common, C, Cfixed, fundAmt, budget, fMain, fVar, shA, shB, budA, budB, apA, apB, vs, vc, spentCommon, spentCommonTot, persVar, left, leftBV,
+    inc, g, tot, priv, jointIn, varAmt, pers, act, common, C, Cfixed, fundAmt, budget, fMain, fVar, shA, shB, budA, budB, apA, apB, vs, vc, spentCommon, spentCommonTot, persVar, left, leftBV,
     leftPct: { A: tot.A > 0 ? left.A / tot.A : NaN, B: tot.B > 0 ? left.B / tot.B : NaN },
     leftBVPct: { A: tot.A > 0 ? leftBV.A / tot.A : NaN, B: tot.B > 0 ? leftBV.B / tot.B : NaN }, base
   };
@@ -383,9 +386,11 @@ const li = (act, id, left, title, sub, right, cls) => `<button class="li ${cls |
 function paidOf(m) {
   const o = { A: 0, B: 0, C: 0, cA: 0, cB: 0 };
   activeFixed(m).forEach(f => { const py = payOf('fx', f.id, m); if (!py) return; const w = py.by === 'B' ? 'B' : py.by === 'C' ? 'C' : 'A'; o[w] += f.amt; if (f.kind === 'comun' && w !== 'C') o['c' + w] += f.amt; });
-  store.vars.filter(v => (v.date || '').slice(0, 7) === m).forEach(v => { const w = v.kind === 'comun' ? (v.paidBy === 'B' ? 'B' : v.paidBy === 'C' ? 'C' : 'A') : (v.p === 'B' ? 'B' : 'A'); o[w] += v.amt; if (v.kind === 'comun' && w !== 'C') o['c' + w] += v.amt; });
+  store.vars.filter(v => (v.date || '').slice(0, 7) === m && v.pd !== false).forEach(v => { const w = v.kind === 'comun' ? (v.paidBy === 'B' ? 'B' : v.paidBy === 'C' ? 'C' : 'A') : (v.p === 'B' ? 'B' : 'A'); o[w] += v.amt; if (v.kind === 'comun' && w !== 'C') o['c' + w] += v.amt; });
   return o;
 }
+const dis = k => (ui.dis || {})[k + '|' + ui.month];
+const note = (k, h) => dis(k) ? '' : `<div class="note nt">${h}<button class="nx" data-act="dis" data-k="${k}" aria-label="Ocultar">✕</button></div>`;
 const dueTxt = (f, m) => { if (!f.due) return ''; if (m !== curMonth()) return ' · vence el ' + f.due; const d = f.due - new Date().getDate(); return d < 0 ? ' · venció el ' + f.due : d === 0 ? ' · vence hoy' : ' · vence el ' + f.due + ' (en ' + d + ' d)'; };
 const dueSoon = (f, m) => f.due && m === curMonth() && f.due - new Date().getDate() <= 3;
 function qaTiles() {
@@ -410,30 +415,33 @@ function vResumen() {
   const diff = Math.abs((c.leftBVPct.A || 0) - (c.leftBVPct.B || 0));
   const bl = c.budget - c.spentCommonTot;
   const pend = activeFixed(m).filter(f => !payOf('fx', f.id, m));
-  const outOf = x => x.tot.A + x.tot.B - x.left.A - x.left.B, inTot = c.tot.A + c.tot.B, out = outOf(c), q = c.left.A + c.left.B, pm = compute(prevMonth(m)), pout = outOf(pm), dlt = pout > 0 ? (out - pout) / pout : NaN;
+  const outOf = x => x.tot.A + x.tot.B - x.left.A - x.left.B, inTot = c.tot.A + c.tot.B + c.jointIn, out = outOf(c), q = c.left.A + c.left.B, pm = compute(prevMonth(m)), pout = outOf(pm), dlt = pout > 0 ? (out - pout) / pout : NaN;
   const pd = paidOf(m), paidTot = pd.A + pd.B + pd.C, real = inTot - paidTot, shareA = c.shA - c.fundAmt * c.fMain + c.spentCommonTot * c.fVar, share = { A: shareA, B: c.Cfixed + c.spentCommonTot - shareA };
   const recent = [...store.vars].sort((a, b) => (a.date || '') < (b.date || '') ? 1 : -1).slice(0, 4), rol = myRole();
-  const bal = `<div class="card bal"><div class="ch"><h2>Balance de ${esc(mesLargo(m))}</h2></div><div class="big ${real < 0 ? 'bad' : 'ok'}">${fmt(real)}</div><div class="mut">queda entre los dos con lo que ya se pagó</div>
+  const bal = `<div class="card bal"><div class="ch"><h2>Balance de ${esc(mesLargo(m))}</h2></div><div class="big ${real < 0 ? 'bad' : 'ok'}">${fmt(real)}</div><div class="mut">ingresos menos lo marcado como pagado</div>
   <div class="bar thin"><i style="width:${inTot > 0 ? Math.min(100, paidTot / inTot * 100) : 0}%;background:${real < 0 ? 'var(--bad)' : 'var(--accent)'}"></i></div>
   <div class="trio"><div><span class="mut">Ingresos</span><b>${fmt(inTot)}</b></div><div><span class="mut">Pagado</span><b>${fmt(paidTot)}</b></div><div><span class="mut">Previsto final</span><b class="${q < 0 ? 'bad' : 'ok'}">${fmt(q)}</b></div></div>
+  <div class="trio t3"><div><span class="mut">Ingresos ${personName('A')}</span><b>${fmt(c.tot.A)}</b></div><div><span class="mut">Ingresos ${personName('B')}</span><b>${fmt(c.tot.B)}</b></div><div><span class="mut">Ingresos conjuntos</span><b>${fmt(c.jointIn)}</b></div></div>
+  <div class="trio t3"><div><span class="mut">Pagó ${personName('A')}</span><b>${fmt(pd.A)}</b></div><div><span class="mut">Pagó ${personName('B')}</span><b>${fmt(pd.B)}</b></div><div><span class="mut">Pagó cuenta común</span><b>${fmt(pd.C)}</b></div></div>
   <div class="mut sm">Gastos previstos vs mes anterior: <b class="${dlt > 0 ? 'bad' : dlt < 0 ? 'ok' : ''}">${isNaN(dlt) ? '—' : (dlt > 0 ? '▲ ' : dlt < 0 ? '▼ ' : '') + Math.abs(dlt * 100).toFixed(0) + '%'}</b></div>
   ${qaTiles()}</div>${budgetAlerts(m)}`;
   const goalsC = store.goals.length ? `<div class="card"><h2>Metas</h2>${store.goals.slice(0, 2).map(g => li('m-goals', g.id, g.emoji || '🎯', esc(g.name), pc((g.saved || 0) / (g.target || 1)) + ' de ' + fmt(g.target), fmt(g.saved || 0))).join('')}</div>` : '';
   const nextPays = pend.length ? `<div class="card"><h2>Próximos pagos</h2>${[...pend].sort((a, b) => (a.due || 99) - (b.due || 99)).slice(0, 4).map(f => li('fx-pay', f.id, '🔔', esc(f.desc), kindTxt(f) + dueTxt(f, m), fmt(f.amt), dueSoon(f, m) ? 'warn' : '')).join('')}${pend.length > 4 ? `<button class="lnk" data-act="gtab-go">Ver los ${pend.length}</button>` : ''}</div>` : '';
   const lastVars = recent.length ? `<div class="card"><h2>Últimos gastos</h2>${recent.map(v => li('vr-edit', v.id, '🧾', esc(v.desc), esc((v.date || '').slice(8, 10) + '/' + (v.date || '').slice(5, 7)) + ' · ' + esc(v.cat || 'Sin categoría'), fmt(v.amt))).join('')}</div>` : '';
-  return `${bal}${c.tot.A === 0 || c.tot.B === 0 ? `<div class="note">Falta el ingreso de <b>${personName(c.tot.A === 0 ? 'A' : 'B')}</b> en ${esc(mesLargo(m))}. <button class="lnk" data-act="addinc">Cargarlo</button></div>` : ''}
+  return `${bal}${c.tot.A === 0 || c.tot.B === 0 ? note('inc', `Falta el ingreso de <b>${personName(c.tot.A === 0 ? 'A' : 'B')}</b> en ${esc(mesLargo(m))}. <button class="lnk" data-act="addinc">Cargarlo</button>`) : ''}
   <div class="card hero"><div class="ch"><h2>Este mes cada uno pone</h2><span class="hb">${waBtn}<button class="info" data-act="help" data-k="reparto">ⓘ</button></span></div>
   <div class="duo">${['A', 'B'].map(p => { const ap = p === 'A' ? c.apA : c.apB; return `<div class="tile">${dot(p)}<span class="who">${personName(p)}</span><div class="big">${fmt(ap)}</div><div class="mut">${pc(ap / total)} del total · ${pc(c.tot[p] > 0 ? ap / c.tot[p] : NaN)} de su ingreso</div></div>`; }).join('')}</div>
   <div class="bar"><i style="width:${c.apA / total * 100}%;background:#fff"></i><i style="width:${c.apB / total * 100}%;background:rgba(255,255,255,.4)"></i></div>
-  <div class="row2"><span>Total común: <b>${fmt(c.apA + c.apB)}</b></span><button class="lnk" data-act="menu-reparto">${esc(METHODS[P.method])} · cambiar</button></div></div>
+  <div class="row2"><span>Total común: <b>${fmt(c.apA + c.apB)}</b></span>${isAdmin() ? `<button class="gear" data-act="menu-reparto" aria-label="Configurar reparto" title="Configurar reparto">⚙️</button>` : `<span class="mut sm">${esc(METHODS[P.method])}</span>`}</div></div>
   <div class="card"><div class="ch"><h2>Lo que le queda a cada uno</h2><button class="info" data-act="help" data-k="quedan">ⓘ</button></div>
   <div class="duo">${['A', 'B'].map(p => { const sd = c.tot[p] - pd[p]; return `<div class="tile">${dot(p)}<span class="who">${personName(p)}</span><div class="big ${sd < 0 ? 'bad' : 'ok'}">${fmt(sd)}</div><div class="mut">cobra ${fmt(c.tot[p])} · pagó ${fmt(pd[p])}</div><div class="mut sm">de lo común pagó ${fmt(pd['c' + p])} · le toca ${fmt(share[p])}</div><div class="mut sm">previsto final: <b class="${c.left[p] < 0 ? 'bad' : 'ok'}">${fmt(c.left[p])}</b></div></div>`; }).join('')}</div>
   <div class="hnt">Se actualiza solo al marcar pagos y gastos, según quién pagó. Verde: sobra. Rojo: falta.</div>
-  ${diff > 0.03 && c.tot.A > 0 && c.tot.B > 0 ? `<div class="note">A uno le sobra ${(diff * 100).toFixed(0)} puntos más que al otro. <button class="lnk" data-act="menu-reparto">Probar otro reparto</button></div>` : ''}
+  ${diff > 0.03 && c.tot.A > 0 && c.tot.B > 0 ? note('pts', `Después de pagar lo común, a ${personName(c.leftBVPct.A > c.leftBVPct.B ? 'A' : 'B')} le sobra el ${pc(Math.max(c.leftBVPct.A, c.leftBVPct.B))} de su ingreso y a ${personName(c.leftBVPct.A > c.leftBVPct.B ? 'B' : 'A')} el ${pc(Math.min(c.leftBVPct.A, c.leftBVPct.B))}.${isAdmin() ? ' <button class="lnk" data-act="menu-reparto">Cambiar reparto</button>' : ''}`) : ''}
   <button class="lnk" data-act="detail">Ver cuentas paso a paso</button></div>
   <div class="card"><h2>Gastos variables comunes</h2>
   ${c.budget > 0 ? `<div class="bar thin"><i style="width:${Math.min(100, c.spentCommonTot / c.budget * 100)}%;background:${bl < 0 ? 'var(--bad)' : 'var(--ok)'}"></i></div><div>Gastado ${fmt(c.spentCommonTot)} de ${fmt(c.budget)} · <b class="${bl < 0 ? 'bad' : 'ok'}">${bl < 0 ? 'te pasaste ' + fmt(-bl) : 'quedan ' + fmt(bl)}</b></div>` : `<div>Gastado: <b>${fmt(c.spentCommonTot)}</b></div><div class="mut">Podés fijar un presupuesto mensual en Más → Cómo repartimos.</div>`}
-  ${c.spentCommon.A || c.spentCommon.B ? `<div class="note">A devolver desde la cuenta común: ${c.spentCommon.A ? `${personName('A')} ${fmt(c.spentCommon.A)}` : ''} ${c.spentCommon.B ? `${personName('B')} ${fmt(c.spentCommon.B)}` : ''}</div>` : ''}</div>${nextPays}${goalsC}${lastVars}`;
+  ${c.spentCommon.A || c.spentCommon.B ? note('dev', `A devolver desde la cuenta común: ${c.spentCommon.A ? `${personName('A')} ${fmt(c.spentCommon.A)}` : ''} ${c.spentCommon.B ? `${personName('B')} ${fmt(c.spentCommon.B)}` : ''}`) : ''}
+  ${c.vc.slice(0, 5).map(v => li('vr-edit', v.id, '🧾', esc(v.desc) + (v.pd === false ? ' · sin pagar' : ''), esc(dm(v.date)) + ' · pagó ' + personName(v.paidBy), fmt(v.amt))).join('')}${c.vc.length > 5 ? `<button class="lnk" data-act="gtab-vars">Ver los ${c.vc.length}</button>` : ''}</div>${nextPays}${goalsC}${lastVars}`;
 }
 function detailModal() {
   const c = compute(ui.month);
@@ -455,7 +463,7 @@ function incomeModal(id) {
   const rep0 = it.rep || 'once';
   openModal({
     title: old ? 'Editar ingreso' : 'Nuevo ingreso',
-    body: fld('¿De quién?', chips('p', [['A', nA()], ['B', nB()]], it.p)) + fld('Concepto', inp('desc', it.desc, 'placeholder="Sueldo, aguinaldo, bono…"') + sugs('desc', ['Sueldo', 'Aguinaldo', 'Bono', 'Extra'])) + fld('Monto', numInp('amt', it.amt, '0')) +
+    body: fld('¿De quién?', chips('p', [['A', nA()], ['B', nB()], ['C', '🏦 Conjunto']], it.p)) + fld('Concepto', inp('desc', it.desc, 'placeholder="Sueldo, aguinaldo, bono…"') + sugs('desc', ['Sueldo', 'Aguinaldo', 'Bono', 'Extra'])) + fld('Monto', numInp('amt', it.amt, '0')) +
       freqHTML(rep0, 0, old ? [['once', 'Una vez'], ['monthly', '🔁 Todos los meses']] : [['once', 'Una vez'], ['monthly', '🔁 Todos los meses'], ['cuotas', '🧩 En cuotas']], `<div data-sec="mo" class="${rep0 === 'monthly' ? '' : 'hid'}">${fld('Hasta (opcional)', `<input type="month" name="to" value="${esc(it.to || '')}">`, 'Vacío = sigue todos los meses. Si te aumentan, poné “Hasta” a este y cargá uno nuevo.')}</div>`) +
       fld('Mes (primero o único)', `<input type="month" name="m" value="${esc(it.m)}">`) + sw('counts', it.counts !== false, 'Cuenta para repartir los gastos') + `<div class="hnt">Apagalo en ingresos únicos (aguinaldo, bono) si no querés que cambien el reparto.</div>`,
     onOpen: freqBind,
@@ -478,7 +486,7 @@ function vGastos() {
     const list = store.vars.filter(v => (v.date || '').slice(0, 7) === m).sort((a, b) => a.date < b.date ? 1 : -1);
     const tot = list.reduce((s, v) => s + v.amt, 0);
     return seg + (list.length ? `<div class="card sum"><div class="mut">Total de ${esc(mesLargo(m))}</div><div class="big">${fmt(tot)}</div></div>` : '') +
-      (list.map(v => li('vr-edit', v.id, '🧾', esc(v.desc) + (v.fid ? ' 📎' : ''), `${esc((v.date || '').slice(8, 10) + '/' + (v.date || '').slice(5, 7))} · ${esc(v.cat || 'Sin categoría')} · ${v.kind === 'comun' ? 'común' : 'personal'} · ${v.kind === 'comun' ? 'pagó ' + personName(v.paidBy) : personName(v.p)}`, fmt(v.amt))).join('') ||
+      (list.map(v => li('vr-edit', v.id, '🧾', esc(v.desc) + (v.fid ? ' 📎' : '') + (v.pd === false ? ' · sin pagar' : ''), `${esc((v.date || '').slice(8, 10) + '/' + (v.date || '').slice(5, 7))} · ${esc(v.cat || 'Sin categoría')} · ${v.kind === 'comun' ? 'común' : 'personal'} · ${v.kind === 'comun' ? 'pagó ' + personName(v.paidBy) : personName(v.p)}`, fmt(v.amt)) + (v.pd === false ? `<button class="lnk" data-act="vr-tog" data-id="${esc(v.id)}">○ Marcar como pagado</button>` : '')).join('') ||
         empty('🛒', 'Sin gastos variables', 'Súper, farmacia, salidas… lo del día a día.', `<button class="btn" data-act="addvar">Agregar gasto</button>`));
   }
   const act = new Set(activeFixed(m).map(f => f.id)), list = [...store.fixed].sort((a, b) => (act.has(b.id) - act.has(a.id)) || (a.kind === 'comun' ? -1 : 1) - (b.kind === 'comun' ? -1 : 1));
@@ -522,7 +530,7 @@ function varModal(id) {
       fld('Categoría (escribí la que quieras)', inp('cat', it.cat, 'placeholder="Comida"') + sugs('cat', cats)) +
       fld('Fecha', `<input type="date" name="date" value="${esc(it.date)}">`) + fileFld('file', it.fid) +
       fld('¿Es de los dos o personal?', chips('kind', [['comun', '👫 De los dos'], ['personal', '👤 Personal']], it.kind)) +
-      fld('¿Quién lo pagó?', chips('who', [['A', nA()], ['B', nB()], ['C', '🏦 Cuenta común']], who0)) + `<div class="hnt" data-h="c">Si lo pagó uno con su plata, queda “a devolver” desde la cuenta común.</div>`,
+      fld('¿Quién lo pagó?', chips('who', [['A', nA()], ['B', nB()], ['C', '🏦 Cuenta común']], who0)) + sw('paid', it.pd !== false, 'Ya está pagado') + `<div class="hnt" data-h="c">Si lo pagó uno con su plata, queda “a devolver” desde la cuenta común.</div>`,
     onOpen: el => { const sync = () => { const per = gc(el, 'kind') === 'personal'; const c = el.querySelector('.chips[data-name=who] .chip[data-v=C]'); c.classList.toggle('hid', per); if (per && c.classList.contains('on')) { c.classList.remove('on'); el.querySelector('.chips[data-name=who] .chip[data-v=A]').classList.add('on'); } el.querySelector('[data-h=c]').classList.toggle('hid', per); }; sync(); freqBind(el); el.addEventListener('chip', sync); },
     actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(it.desc, () => backend.remove('vars', it.id)) }, delGrp('vars', it), {
       label: 'Guardar', fn: async el => {
@@ -530,8 +538,8 @@ function varModal(id) {
         const kind = gc(el, 'kind') || 'comun', w = gc(el, 'who') || 'A', date = gv(el, 'date') || it.date;
         const fid = await saveFile(el, 'file', it.fid);
         ui.month = date.slice(0, 7); setUI();
-        if (!old && gc(el, 'rep') === 'cuotas') { const q = readCuotas(el, amt), g = uid(), dd = date.slice(8, 10); const dsc = gv(el, 'desc').trim() || 'Gasto'; for (let k = 0; k < q.n; k++) backend.upsert('vars', { ...it, id: uid(), grp: g, fid: k ? '' : fid, desc: `${dsc} (${k + 1}/${q.n})`, cat: gv(el, 'cat').trim(), amt: q.per, date: addM(date.slice(0, 7), k) + '-' + String(Math.min(+dd, 28)).padStart(2, '0'), kind, paidBy: kind === 'comun' ? w : 'A', p: kind === 'comun' ? (it.p || 'A') : (w === 'B' ? 'B' : 'A') }); return; }
-        backend.upsert('vars', { ...it, fid, desc: gv(el, 'desc').trim() || 'Gasto', cat: gv(el, 'cat').trim(), amt, date, kind, paidBy: kind === 'comun' ? w : 'A', p: kind === 'comun' ? (it.p || 'A') : (w === 'B' ? 'B' : 'A') });
+        if (!old && gc(el, 'rep') === 'cuotas') { const q = readCuotas(el, amt), g = uid(), dd = date.slice(8, 10); const dsc = gv(el, 'desc').trim() || 'Gasto'; for (let k = 0; k < q.n; k++) backend.upsert('vars', { ...it, id: uid(), grp: g, fid: k ? '' : fid, desc: `${dsc} (${k + 1}/${q.n})`, cat: gv(el, 'cat').trim(), amt: q.per, date: addM(date.slice(0, 7), k) + '-' + String(Math.min(+dd, 28)).padStart(2, '0'), kind, pd: gb(el, 'paid'), paidBy: kind === 'comun' ? w : 'A', p: kind === 'comun' ? (it.p || 'A') : (w === 'B' ? 'B' : 'A') }); return; }
+        backend.upsert('vars', { ...it, fid, desc: gv(el, 'desc').trim() || 'Gasto', cat: gv(el, 'cat').trim(), amt, date, kind, pd: gb(el, 'paid'), paidBy: kind === 'comun' ? w : 'A', p: kind === 'comun' ? (it.p || 'A') : (w === 'B' ? 'B' : 'A') });
       }
     }].filter(Boolean)
   });
@@ -922,6 +930,7 @@ const ACT = {
   help: t => help(t.dataset.k), detail: () => detailModal(),
   wa: () => shareWA(store.type === 'event' ? evReport() : coupleReport()),
   settle: t => settleModal(t.dataset.from, t.dataset.to, +t.dataset.amt), 'pay-view': t => payView(t.dataset.id), 'fx-pay': t => fxPayModal(t.dataset.id),
+  dis: t => { ui.dis = { ...(ui.dis || {}), [t.dataset.k + '|' + ui.month]: 1 }; setUI(); render(); }, 'vr-tog': t => { const v = store.vars.find(x => x.id === t.dataset.id); if (v) backend.upsert('vars', { ...v, pd: true }); }, 'gtab-vars': () => { ui.tab = 'gastos'; ui.gtab = 'vars'; setUI(); render(); },
   'gtab-go': () => { ui.tab = 'gastos'; ui.gtab = 'fijos'; setUI(); render(); },
   'm-close': () => { S().closed = true; backend.saveSettings(); toast('Guardado en el historial'); render(); }, 'm-reopen': () => { S().closed = false; backend.saveSettings(); render(); },
   'menu-reparto': () => methodModal(), 'm-reparto': () => methodModal(), 'menu-names': () => namesModal(), 'm-names': () => namesModal(),
