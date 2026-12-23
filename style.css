@@ -270,3 +270,6 @@ details.mini{margin:0 0 12px}details.mini>summary{font-size:12px;color:var(--mut
 
 .lnk{display:inline-flex;align-items:center;gap:6px;text-decoration:none;border:0;border-radius:99px;padding:8px 14px;margin-top:6px;font-weight:600;font-size:13px;color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--card))}
 .note .lnk{margin-top:4px}.goal .bar{margin:2px 12px 8px}
+
+.dnt{display:flex;gap:14px;align-items:center}.dnt svg{flex:none}.dnt .lg{flex:1;min-width:0;font-size:13px}.dnt .lg>div{display:flex;align-items:center;gap:6px;margin:3px 0;flex-wrap:wrap}.dnt .lg i{width:10px;height:10px;border-radius:3px;flex:none}.dnt .lg b{margin-left:auto}
+.pc{margin-bottom:12px}.pc .bar{margin:3px 0}

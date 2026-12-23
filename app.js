@@ -362,11 +362,11 @@ document.addEventListener('focusout', () => { if (renderPending) setTimeout(() =
 function createFormHTML(has) {
   return fld('¿Cuántas personas lo van a administrar?', chips('npe', [['1', '🙋 Solo yo'], ['2', '👫 Dos'], ['3', '👥 Más de dos']], '2'), 'Podés compartirlo ahora o después, y cambiar permisos cuando quieras.') +
     `<div data-sec="shr" class="">${fld('Compartir con (mail de Google, opcional)', `<input type="text" inputmode="email" name="smail" placeholder="nombre@gmail.com">`)}${fld('¿Qué puede hacer?', chips('srole', [['admin', '🛡 Admin'], ['editor', '✍️ Solo cargar'], ['viewer', '👁 Solo ver']], 'admin'))}</div>` +
-    fld('¿Qué querés armar?', chips('ptype', [['couple', '💞 Pareja<small>reparto mensual</small>'], ['event', '🎉 Evento o viaje<small>grupo, por días</small>']], 'couple')) +
+    fld('¿Qué querés armar?', chips('ptype', [['couple', '💞 Pareja<small>reparto mensual</small>'], ['event', '👥 Grupo, evento o viaje<small>varias personas</small>']], 'couple')) +
     fld('Nombre', inp('pname', '', `placeholder="${has ? 'Ej: Viaje a Bariloche' : 'Nuestro hogar'}"`)) +
     `<div data-sec="evd" class="hid"><div class="two">${fld('Desde (opcional)', '<input type="date" name="start">')}${fld('Hasta (opcional)', '<input type="date" name="end">')}</div><div class="hnt">Cuando pasa la fecha final, el evento se guarda solo en el historial con todos sus datos.</div></div>`;
 }
-const toggleCreate = el => { el.querySelector('[data-sec=evd]').classList.toggle('hid', gc(el, 'ptype') !== 'event'); const n = gc(el, 'npe'); el.querySelector('[data-sec=shr]').classList.toggle('hid', n === '1'); };
+const toggleCreate = el => { if (gc(el, 'npe') === '3' && gc(el, 'ptype') !== 'event') { const b = el.querySelector('.chips[data-name=ptype] [data-v=event]'); if (b) b.click(); } el.querySelector('[data-sec=evd]').classList.toggle('hid', gc(el, 'ptype') !== 'event'); const n = gc(el, 'npe'); el.querySelector('[data-sec=shr]').classList.toggle('hid', n === '1'); };
 const doCreate = el => { const type = gc(el, 'ptype') || 'couple'; const sm = gv(el, 'smail').trim().toLowerCase(), npe = gc(el, 'npe') || '2'; backend.createHome(gv(el, 'pname').trim() || (type === 'event' ? 'Mi evento' : 'Nuestro hogar'), type, { start: gv(el, 'start'), end: gv(el, 'end'), npe, share: npe !== '1' && /^\S+@\S+\.\S+$/.test(sm) ? { mail: sm, role: gc(el, 'srole') || 'admin' } : null }); };
 function newProfileModal() { openModal({ title: 'Nuevo perfil', body: createFormHTML(true), onOpen: el => { el.addEventListener('chip', () => toggleCreate(el)); toggleCreate(el); }, actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, { label: 'Crear', fn: doCreate }] }); }
 function profilesModal() {
@@ -445,7 +445,7 @@ function qaList() { const hide = ui.qaH || [], ord = ui.qaO || []; const all = Q
 function qaTiles() {
   const ed = !!window.__qe, L = qaList();
   return `<div class="qa ${ed ? 'qedit' : ''}" data-qa>` + L.filter(x => !x.off).map(({ t }) => `<button class="qt" data-act="${t[0]}"><span>${t[1]}</span><small>${t[2]}</small>${ed ? `<i class="qx" data-qx="${t[0]}">✕</i>` : ''}</button>`).join('') + (ed ? `<button class="qt qadd" data-act="qa-add"><span>＋</span><small>Agregar</small></button><button class="qt qdone" data-act="qa-done"><span>✓</span><small>Listo</small></button>` : `<button class="qt cfgt" data-act="qa-edit" aria-label="Editar atajos"><span>✏️</span><small>Editar</small></button>`) + '</div>';
-}const PANELS = [['pone', 'Cada uno pone'], ['queda', 'Lo que le queda'], ['vars', 'Gastos variables comunes'], ['pagos', 'Próximos pagos'], ['metas', 'Metas'], ['ult', 'Últimos gastos'], ['priv', 'Mi espacio privado']];
+}const PANELS = [['pone', 'Cada uno pone'], ['queda', 'Lo que le queda'], ['vars', 'Gastos variables comunes'], ['pagos', 'Próximos pagos'], ['metas', 'Metas'], ['ult', 'Últimos gastos'], ['priv', 'Mi espacio privado'], ['cats', 'Gastos por categoría'], ['deudas', 'Deudas'], ['anual', 'Balance del año']];
 function panelList() { const ord = ui.pnO || []; const rank = p => { const i = ord.indexOf(p[0]); return i < 0 ? 100 + PANELS.indexOf(p) : i; }; return [...PANELS].sort((x, y) => rank(x) - rank(y)).map(p => ({ p, off: (ui.pnH || []).includes(p[0]) })); }
 function privPanel(m) {
   const inc = incomesOf(m, mineOf('incomes')), fx = activeFixed(m, mineOf('fixed')), vs = mineOf('vars').filter(v => (v.date || '').slice(0, 7) === m), sm = l => l.reduce((s, x) => s + (x.amt || 0), 0);
@@ -521,6 +521,10 @@ function vResumen() {
   ${c.budget > 0 ? `<div class="bar thin"><i style="width:${Math.min(100, c.spentCommonTot / c.budget * 100)}%;background:${bl < 0 ? 'var(--bad)' : 'var(--ok)'}"></i></div><div>Gastado ${fmt(c.spentCommonTot)} de ${fmt(c.budget)} · <b class="${bl < 0 ? 'bad' : 'ok'}">${bl < 0 ? 'te pasaste ' + fmt(-bl) : 'quedan ' + fmt(bl)}</b></div>` : `<div>Gastado: <b>${fmt(c.spentCommonTot)}</b></div><div class="mut">Podés fijar un presupuesto mensual en Más → Cómo repartimos.</div>`}
   ${c.spentCommon.A || c.spentCommon.B ? note('dev', `A devolver desde la cuenta común: ${c.spentCommon.A ? `${personName('A')} ${fmt(c.spentCommon.A)}` : ''} ${c.spentCommon.B ? `${personName('B')} ${fmt(c.spentCommon.B)}` : ''}`) : ''}
   ${c.vc.slice(0, 5).map(v => li('vr-edit', v.id, '🧾', esc(v.desc) + (v.pd === false ? ' · sin pagar' : ''), esc(dm(v.date)) + ' · pagó ' + personName(v.paidBy), fmt(v.amt))).join('')}${c.vc.length > 5 ? `<button class="lnk" data-act="gtab-vars">Ver los ${c.vc.length}</button>` : ''}</div>`;
+  pn.cats = c.vs.length ? `<div class="card"><h2>Gastos por categoría</h2>${catChart(c.vs)}</div>` : '';
+  const dopen = store.debts.filter(d => (d.amt || 0) - (d.paid || 0) > 0);
+  pn.deudas = dopen.length ? `<div class="card"><div class="ch"><h2>Deudas</h2><button class="chp" data-act="m-debts">Ver</button></div>${dopen.slice(0, 3).map(d => li('debt-edit', d.id, '🤝', esc(d.desc || 'Deuda'), 'prestó ' + personName(d.from), fmt(d.amt - (d.paid || 0)))).join('')}</div>` : '';
+  pn.anual = yearCard(m);
   pn.priv = privPanel(m); pn.pagos = nextPays; pn.metas = goalsC; pn.ult = lastVars;
   return head + rangeBlock(m) + panelList().filter(x => !x.off).map(x => pn[x.p[0]] ? `<div class="pw s-${(ui.pnS || {})[x.p[0]] || 'n'}">${pn[x.p[0]]}</div>` : '').join('') + `<button class="pcfg" data-act="inicio-cfg"><span>⚙️</span> Personalizar paneles</button>`;
 }
@@ -646,6 +650,17 @@ function coupleReport() {
 }
 
 /* ---------- Pareja: Reportes ---------- */
+const PAL = ['#0d9488', '#f59e0b', '#6366f1', '#ef4444', '#10b981', '#ec4899', '#3b82f6', '#8b5cf6', '#84cc16'];
+function catChart(vs) {
+  const cats = {}; vs.forEach(v => { const k = v.cat || 'Sin categoría'; cats[k] = (cats[k] || 0) + v.amt; });
+  const E = Object.entries(cats).sort((x, y) => y[1] - x[1]), T = E.reduce((q, z) => q + z[1], 0) || 1; let off = 0; const r = 40, C = 2 * Math.PI * r;
+  const arcs = E.map(([k, v], i) => { const L = v / T * C, el = `<circle r="${r}" cx="60" cy="60" fill="none" stroke="${PAL[i % PAL.length]}" stroke-width="22" stroke-dasharray="${L} ${C - L}" stroke-dashoffset="${-off}" transform="rotate(-90 60 60)"/>`; off += L; return el; }).join('');
+  return `<div class="dnt"><svg viewBox="0 0 120 120" width="120" height="120" role="img" aria-label="Gastos por categoría">${arcs}<text x="60" y="64" text-anchor="middle" font-size="12" font-weight="700" fill="var(--ink)">${E.length}</text></svg><div class="lg">${E.map(([k, v], i) => `<div><i style="background:${PAL[i % PAL.length]}"></i>${esc(k)} <b>${fmt(v)}</b> <small>${pc(v / T)}</small></div>`).join('')}</div></div>`;
+}
+function personChart(c) {
+  const rows = ['A', 'B'].map(p => { const i = c.tot[p], g = c.pers[p] + (p === 'A' ? c.apA : c.apB) + c.persVar[p]; return { p, i, g }; }), mx = Math.max(1, ...rows.flatMap(r => [r.i, r.g]));
+  return rows.map(r => `<div class="pc"><div class="row2"><span>${dot(r.p)} ${personName(r.p)}</span><small class="mut">queda ${fmt(r.i - r.g)}</small></div><div class="bar thin"><i style="width:${r.i / mx * 100}%;background:var(--ok)"></i></div><div class="bar thin"><i style="width:${r.g / mx * 100}%;background:var(--bad)"></i></div></div>`).join('') + '<div class="mut sm"><span class="ok">■</span> ingresos <span class="bad">■</span> gastos</div>';
+}
 function yearCard(m) {
   const y = m.slice(0, 4), ms = Array.from({ length: 12 }, (_, i) => y + '-' + String(i + 1).padStart(2, '0')), K = ms.map(x => compute(x));
   const T = { iA: 0, iB: 0, gA: 0, gB: 0, j: 0 }; const inc = [], gas = [];
@@ -666,7 +681,7 @@ function vReportes() {
   const hist = []; let mm = m; for (let i = 0; i < 6; i++) { hist.unshift(mm); mm = prevMonth(mm); }
   const H = hist.map(x => ({ m: x, c: compute(x) }));
   const dA = c.spentCommon.A - fairA, dB = c.spentCommon.B - fairB;
-  return `${yearCard(m)}${budgetsCard(m)}<div class="card"><h2>Gastos variables por categoría</h2>${Object.entries(cats).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="cat"><div class="row2"><span>${esc(k)}</span><b>${fmt(v)}</b></div><div class="bar thin"><i style="width:${v / catTot * 100}%;background:var(--accent)"></i></div></div>`).join('') || '<div class="mut">Sin gastos este mes.</div>'}</div>
+  return `${yearCard(m)}<div class="card"><h2>Este mes por persona</h2>${personChart(c)}</div>${budgetsCard(m)}<div class="card"><h2>Gastos variables por categoría</h2>${c.vs.length ? catChart(c.vs) : '<div class="mut">Sin gastos este mes.</div>'}</div>
   <div class="card"><h2>¿Quién gastó de más?</h2>
   <div class="duo">${['A', 'B'].map(p => `<div class="tile">${dot(p)}<span class="who">${personName(p)}</span><div class="big">${fmt(c.spentCommon[p])}</div><div class="mut">pagó de lo común · le tocaba ${fmt(p === 'A' ? fairA : fairB)}</div></div>`).join('')}</div>
   <div class="mut">Gastos personales variables: ${personName('A')} ${fmt(c.persVar.A)} · ${personName('B')} ${fmt(c.persVar.B)}</div></div>
@@ -744,7 +759,7 @@ function namesModal(draft) {
       `<details class="mini"><summary>Categorías de gasto</summary>${fld('Una por coma', inp('cats', v('cats', (P.categories || []).join(', '))), 'Sirven para ordenar los gastos y armar presupuestos y reportes. Es opcional.')}</details>` +
       `<details class="mini"><summary>Nombre de las pestañas</summary><div class="two">${tabs.map(k => fld(esc(defLabels()[k]), inp('lbl_' + k, tabLabel(k)))).join('')}</div></details>`,
     onOpen: el => el.addEventListener('click', e => {
-      if (e.target.closest('[data-addp]')) return toast('Para más de dos personas usá un perfil de Evento o grupo');
+      if (e.target.closest('[data-addp]')) { closeModal(); setTimeout(newProfileModal, 60); toast('Para 3 o más: creá un perfil Grupo (reparte entre todos)'); return; }
       if (e.target.closest('[data-emoji]')) { const dr = {}; ['title', 'emoji', 'currency', 'nameA', 'nameB', 'colorA', 'colorB', 'cats'].forEach(k => { const f = el.querySelector(`[name=${k}]`); if (f) dr[k] = f.value; }); emojiPick('', em => { dr.emoji = em || P.emoji; setTimeout(() => namesModal(dr), 60); }); }
     }),
     actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, {
