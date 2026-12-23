@@ -69,9 +69,13 @@ const setUI = () => lsSet('cuentas-ui', ui);
 const S = () => store.settings;
 const nm = p => p === 'A' ? S().nameA : p === 'B' ? S().nameB : 'Cuenta común';
 const cur = () => S().currency || '$';
-const FXT = { oficial: 'Oficial', blue: 'Blue', bolsa: 'MEP', contadoconliqui: 'CCL', tarjeta: 'Tarjeta', mayorista: 'Mayorista' };
+const FXT = { mine: '📒 Mi promedio', oficial: 'Oficial', blue: 'Blue', bolsa: 'MEP', contadoconliqui: 'CCL', tarjeta: 'Tarjeta', mayorista: 'Mayorista' };
 let fxData = lsGet('cuentas-fx', { t: 0, r: {} });
-const fxRate = () => num(ui.fxMan) || fxData.r[ui.fxType || 'oficial'] || 0;
+const fxLogOf = () => [...(S().fxLog || [])].sort((a, b) => a.d < b.d ? 1 : -1);
+const myAvg = () => { const l = fxLogOf().slice(0, S().fxN || 4); return l.length ? l.reduce((s, x) => s + x.v, 0) / l.length : 0; };
+const rateOf = k => k === 'mine' ? myAvg() : fxData.r[k];
+const fxT = () => ui.fxType || (myAvg() ? 'mine' : 'oficial');
+const fxRate = () => num(ui.fxMan) || rateOf(fxT()) || 0;
 const usdOn = () => !!ui.usd && fxRate() > 0;
 const fmt = n => usdOn() ? (n < 0 ? '-' : '') + 'US$ ' + (Math.abs(n) / fxRate() || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : (n < 0 ? '-' : '') + cur() + Math.round(Math.abs(n) || 0).toLocaleString('es-AR');
 async function fxLoad(force) {
@@ -80,15 +84,30 @@ async function fxLoad(force) {
   catch (e) { if (force) toast('No pude traer la cotización'); }
 }
 function fxModal() {
-  const T = ui.fxType || 'oficial', hh = fxData.t ? new Date(fxData.t) : null;
+  const T = fxT(), hh = fxData.t ? new Date(fxData.t) : null;
   openModal({
     title: '💵 Cotización del dólar',
-    body: `<p class="mut">${hh ? 'Actualizada ' + String(hh.getHours()).padStart(2, '0') + ':' + String(hh.getMinutes()).padStart(2, '0') : 'Todavía sin datos'}. Se actualiza sola al abrir la app. Uso el precio de venta.</p>` + fld('¿Cuál usar?', chips('t', Object.entries(FXT).map(([k, v]) => [k, `${v}${fxData.r[k] ? ' · $' + Math.round(fxData.r[k]).toLocaleString('es-AR') : ''}`]), T)) + fld('O tu propia cotización (opcional)', numInp('man', ui.fxMan || '', 'Ej: 1450'), 'Si la completás, se usa esa en vez de la de arriba.') +
+    body: `<p class="mut">${hh ? 'Actualizada ' + String(hh.getHours()).padStart(2, '0') + ':' + String(hh.getMinutes()).padStart(2, '0') : 'Todavía sin datos'}. Se actualiza sola al abrir la app. Uso el precio de venta.</p>` + fld('¿Cuál usar?', chips('t', Object.entries(FXT).map(([k, v]) => [k, `${v}${rateOf(k) ? ' · $' + Math.round(rateOf(k)).toLocaleString('es-AR') : ''}`]), T)) + fld('O tu propia cotización (opcional)', numInp('man', ui.fxMan || '', 'Ej: 1450'), 'Si la completás, se usa esa en vez de la de arriba.') +
       `<div class="hnt">Fuente: dolarapi.com (precios de mercado). Mercado Pago y Galicia no publican sus cotizaciones para otras apps; la “Oficial” es muy parecida pero puede diferir unos pesos. Los montos se cargan siempre en pesos.</div>`,
-    actions: [{ label: 'Actualizar ahora', cls: 'sec', fn: () => { fxLoad(true); return false; } }, { label: 'Listo', fn: el => { ui.fxType = gc(el, 't') || 'oficial'; ui.fxMan = num(gv(el, 'man')) || 0; setUI(); render(); } }]
+    actions: [{ label: 'Actualizar', cls: 'sec', fn: () => { fxLoad(true); return false; } }, { label: '📒 Cargar valor', cls: 'sec', fn: () => { setTimeout(fxAddModal, 60); } }, { label: 'Listo', fn: el => { ui.fxType = gc(el, 't') || fxT(); ui.fxMan = num(gv(el, 'man')) || 0; setUI(); render(); } }]
   });
 }
-const toggleUsd = async () => { if (!fxRate()) { await fxLoad(true); if (!fxRate()) { toast('Sin cotización: cargala a mano'); return fxModal(); } } ui.usd = !ui.usd; setUI(); render(); };
+function fxAddModal() {
+  if (!isAdmin()) return toast('Tu rol no permite esto');
+  const l = fxLogOf(), N = S().fxN || 4, avg = myAvg();
+  openModal({
+    title: '📒 Valor del dólar',
+    body: fld('¿A cuánto está hoy? (en pesos)', numInp('v', '', 'Ej: 1500')) + fld('Fecha', `<input type="date" name="d" value="${todayStr()}">`) + fld('Promediar las últimas', numInp('n', N, '4'), 'Cargadas. Con una por semana, 4 = el último mes.') +
+      (l.length ? `<div class="card sum"><div class="mut">Promedio actual</div><div class="big">$${Math.round(avg).toLocaleString('es-AR')}</div></div>` + l.slice(0, 12).map((x, i) => `<div class="mem"><span class="mm">${esc(dm(x.d))} · <b>$${Math.round(x.v).toLocaleString('es-AR')}</b>${i < N ? ' <small>cuenta</small>' : ''}</span><button class="x" data-fxdel="${esc(x.id)}">✕</button></div>`).join('') : '<p class="mut">Cargá el valor cada tanto (por ejemplo una vez por semana) y la app promedia. Después se usa en el botón de dólares.</p>'),
+    onOpen: el => el.addEventListener('click', e => { const b = e.target.closest('[data-fxdel]'); if (!b) return; S().fxLog = (S().fxLog || []).filter(x => x.id !== b.dataset.fxdel); backend.saveSettings(); render(); setTimeout(fxAddModal, 60); }),
+    actions: [{ label: 'Cerrar', cls: 'sec', fn: () => { } }, { label: 'Guardar valor', fn: el => { const v = num(gv(el, 'v')); if (!v) { toast('Poné el valor'); return false; } S().fxN = Math.max(1, Math.min(30, Math.round(num(gv(el, 'n'))) || 4)); S().fxLog = [...(S().fxLog || []), { id: uid(), d: gv(el, 'd') || todayStr(), v }].slice(-60); ui.fxType = 'mine'; ui.fxMan = 0; setUI(); backend.saveSettings(); render(); toast('Valor guardado'); } }]
+  });
+}
+let lpFired = false;
+document.addEventListener('pointerdown', e => { const b = e.target.closest('.curb'); if (!b || !usdOn()) return; clearTimeout(window.__lp); window.__lp = setTimeout(() => { lpFired = true; setTimeout(() => { lpFired = false; }, 900); fxAddModal(); }, 600); });
+['pointerup', 'pointercancel', 'pointerleave'].forEach(t => document.addEventListener(t, () => clearTimeout(window.__lp)));
+document.addEventListener('contextmenu', e => { if (e.target.closest('.curb')) e.preventDefault(); });
+const toggleUsd = async () => { if (lpFired) { lpFired = false; return; } if (!fxRate()) { await fxLoad(true); if (!fxRate()) { toast('Sin cotización: cargala a mano'); return fxModal(); } } ui.usd = !ui.usd; setUI(); render(); };
 const pc = n => (isFinite(n) ? (n * 100).toFixed(1).replace('.0', '') : '–') + '%';
 
 /* ================= cálculo ================= */
@@ -342,7 +361,7 @@ function render() {
   const view = ev ? { personas: vPersonas, gastos: vGastosEv, saldos: vSaldos, mas: vMas } : { resumen: vResumen, ingresos: vIngresos, gastos: vGastos, reportes: vReportes, mas: vMas };
   const ro = myRole();
   const fabOn = ro === 'viewer' ? false : ro === 'editor' ? (ev ? tabNow === 'gastos' && store.people.length > 0 : tabNow === 'gastos' && ui.gtab === 'vars') : ev ? ['personas', 'gastos'].includes(tabNow) && (tabNow === 'personas' || store.people.length) : ['ingresos', 'gastos'].includes(tabNow);
-  root.innerHTML = `${backend.demo ? '<div class="banner">Modo demo: datos solo en este navegador.</div>' : ''}${usdOn() ? `<div class="banner usd">Viendo en dólares · 1 US$ = $${Math.round(fxRate()).toLocaleString('es-AR')} (${ui.fxMan ? 'tu cotización' : FXT[ui.fxType || 'oficial']}) · <button class="lnk" data-act="m-fx">Cambiar</button></div>` : ''}${ev && isPast({ closed: S().closed, end: S().end }) ? '<div class="banner past">🏁 Evento terminado: está en el historial con todos sus datos.</div>' : ''}
+  root.innerHTML = `${backend.demo ? '<div class="banner">Modo demo: datos solo en este navegador.</div>' : ''}${usdOn() ? `<div class="banner usd">Viendo en dólares · 1 US$ = $${Math.round(fxRate()).toLocaleString('es-AR')} (${ui.fxMan ? 'tu cotización' : FXT[fxT()]}) · <button class="lnk" data-act="m-fx">Cambiar</button></div>` : ''}${ev && isPast({ closed: S().closed, end: S().end }) ? '<div class="banner past">🏁 Evento terminado: está en el historial con todos sus datos.</div>' : ''}
   <header class="top"><button class="ttl" data-act="profiles"><span class="emo">${esc(S().emoji)}</span><span class="tt">${esc(S().title)}</span>${backend.demo ? '' : '<span class="car">▾</span>'}</button>
   <button class="curb" data-act="cur" aria-label="Moneda" title="Ver en dólares">${usdOn() ? 'US$' : '$'}</button>
   <button class="wand" id="wand" data-act="tour" aria-label="Guía">🪄</button>
@@ -837,7 +856,7 @@ const TOUR_COUPLE = [
   { t: '👋 ¡Hola! Te muestro la app paso a paso. Soy tu guía y me adapto a lo que podés hacer vos.', te: '👋 ¡Hola! Tenés acceso de <b>colaborador</b>: cargás gastos y tickets. Te muestro cómo.', tv: '👋 ¡Hola! Tenés acceso de <b>solo ver</b>: mirás todo sin cambiar nada. Te muestro dónde.' },
   { s: '.top .ttl', t: 'Acá cambiás de perfil: tu hogar, un viaje, un evento. Los terminados quedan en el Historial.' },
   { s: '.mnav', t: 'Elegí el mes. Cada mes tiene sus ingresos y gastos.' },
-  { s: '.curb', t: '💵 Tocá el $ para ver todo en dólares. Usa la cotización del día y se actualiza sola.' },
+  { s: '.curb', t: '💵 Tocá el $ para ver todo en dólares (y otra vez para volver). En dólares, mantenelo apretado para cargar el valor del día y la fecha: la app promedia tus cargas.' },
   { tab: 'resumen', s: '.bal', r: ['owner', 'admin', 'viewer'], t: '🏠 Inicio: el balance del mes. Cuánto entra, cuánto sale y cuánto queda, comparado con el mes anterior.' },
   { tab: 'resumen', s: '.qa', r: ['owner', 'admin', 'viewer'], t: '⚡ Atajos: cargá un gasto, ingreso o fijo, mirá pagos, metas, deudas, mandá el resumen por WhatsApp o exportá a Excel.', tv: '⚡ Atajos: reportes, WhatsApp y exportar a Excel.' },
   { tab: 'ingresos', s: '[data-k=ingresos]', r: ['owner', 'admin', 'viewer'], t: '💵 Ingresos: lo que cobra cada uno. Marcalo “todos los meses” o “en cuotas”.', tv: '💵 Ingresos: lo que cobra cada uno. Acá solo mirás.' },
@@ -852,7 +871,7 @@ const TOUR_COUPLE = [
 const TOUR_EVENT = [
   { t: '👋 ¡Hola! Te muestro cómo armar un evento o viaje, paso a paso.', te: '👋 ¡Hola! Tenés acceso de <b>colaborador</b>: cargás gastos y tickets del evento.', tv: '👋 ¡Hola! Tenés acceso de <b>solo ver</b>: mirás gastos y saldos.' },
   { s: '.top .ttl', t: 'Acá cambiás de perfil o creás otro evento. Los terminados quedan en el Historial.' },
-  { s: '.curb', t: '💵 Tocá el $ para ver todo en dólares con la cotización del día.' },
+  { s: '.curb', t: '💵 Tocá el $ para ver todo en dólares. En dólares, mantenelo apretado para cargar el valor del día.' },
   { tab: 'personas', s: '[data-k=personas]', t: '👥 Personas: agregá a todos (no necesitan cuenta) y tildá qué días estuvo cada uno.', te: '👥 Personas: quiénes van y qué días.', tv: '👥 Personas: quiénes van y qué días.' },
   { tab: 'gastos', s: '[data-k=gastos]', t: '🧾 Gastos: cada compra, quién pagó, qué día y quiénes consumieron. Podés cargar en otra moneda (dólares) con su cotización y adjuntar el ticket.', te: '🧾 Gastos: cargá tus compras con ticket. Editás solo lo que cargaste vos.', tv: '🧾 Gastos: mirás las compras y tickets.' },
   { tab: 'saldos', s: '[data-k=saldos]', t: '⚖️ Saldos: quién le paga a quién. Marcá los pagos con comprobante y mandá el reporte por WhatsApp.', tv: '⚖️ Saldos: quién le paga a quién.' },
@@ -897,7 +916,7 @@ const ACT = {
   'gtab-go': () => { ui.tab = 'gastos'; ui.gtab = 'fijos'; setUI(); render(); },
   'm-close': () => { S().closed = true; backend.saveSettings(); toast('Guardado en el historial'); render(); }, 'm-reopen': () => { S().closed = false; backend.saveSettings(); render(); },
   'menu-reparto': () => methodModal(), 'm-reparto': () => methodModal(), 'menu-names': () => namesModal(), 'm-names': () => namesModal(),
-  'm-look': () => lookModal(), 'm-share': () => shareModal(), 'm-backup': () => backupModal(), 'm-help': () => startTour(), tour: () => startTour(), 'm-goals': () => goalsModal(), 'm-fx': () => fxModal(), cur: () => toggleUsd(), 'm-debts': () => debtsModal(), 'm-budgets': () => budgetsModal(), 'm-export': () => exportCSV(), 'm-log': () => logModal(), 'goal-edit': t => goalModal(t.dataset.id), 'debt-edit': t => debtModal(t.dataset.id), noop: () => { }, 'go-rep': () => { ui.tab = 'reportes'; setUI(); render(); }, 'm-out': () => backend.logout()
+  'm-look': () => lookModal(), 'm-share': () => shareModal(), 'm-backup': () => backupModal(), 'm-help': () => startTour(), tour: () => startTour(), 'm-goals': () => goalsModal(), 'm-fx': () => fxModal(), 'fx-add': () => fxAddModal(), cur: () => toggleUsd(), 'm-debts': () => debtsModal(), 'm-budgets': () => budgetsModal(), 'm-export': () => exportCSV(), 'm-log': () => logModal(), 'goal-edit': t => goalModal(t.dataset.id), 'debt-edit': t => debtModal(t.dataset.id), noop: () => { }, 'go-rep': () => { ui.tab = 'reportes'; setUI(); render(); }, 'm-out': () => backend.logout()
 };
 document.addEventListener('click', e => { if (modalEl && modalEl.contains(e.target)) return; const t = e.target.closest('[data-act]'); if (t && ACT[t.dataset.act]) ACT[t.dataset.act](t, e); });
 
