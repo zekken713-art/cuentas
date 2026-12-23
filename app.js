@@ -69,7 +69,8 @@ let session = { mode: 'boot', email: '', msg: '' };   // boot | login | nohome |
 const setUI = () => lsSet('cuentas-ui', ui);
 const S = () => store.settings;
 const EXTRA = () => S().extra || [];
-const PIDS = () => ['A', 'B', ...EXTRA().map(e => e.id)];
+const isSolo = () => store.type !== 'event' && (S() || {}).nPeople === '1' && !EXTRA().length;
+const PIDS = () => isSolo() ? ['A'] : ['A', 'B', ...EXTRA().map(e => e.id)];
 const nm = p => p === 'A' ? S().nameA : p === 'B' ? S().nameB : ((EXTRA().find(e => e.id === p) || {}).name || (p === 'C' ? 'Cuenta común' : 'Cuenta común'));
 const pch = () => PIDS().map(i => [i, esc(nm(i))]);
 const sumP = o => PIDS().reduce((q, i) => q + (o[i] || 0), 0);
@@ -393,6 +394,7 @@ function profilesModal() {
 }
 
 function render() {
+  document.body.classList.toggle('solo', typeof isSolo === 'function' && !!store && !!store.settings && isSolo());
   applyTheme();
   const root = $('root');
   if (session.mode === 'boot') { root.innerHTML = `<div class="center"><div class="logo">${esc(S().emoji)}</div><h1>${esc(S().title)}</h1><p class="mut">Cargando…</p></div>`; return; }
@@ -460,7 +462,7 @@ function qaTiles() {
   const ed = !!window.__qe, L = qaList();
   return `<div class="qa ${ed ? 'qedit' : ''}" data-qa>` + L.filter(x => !x.off).map(({ t }) => `<button class="qt" data-act="${t[0]}"><span>${t[1]}</span><small>${t[2]}</small>${ed ? `<i class="qx" data-qx="${t[0]}">✕</i>` : ''}</button>`).join('') + (ed ? `<button class="qt qadd" data-act="qa-add"><span>＋</span><small>Agregar</small></button><button class="qt qdone" data-act="qa-done"><span>✓</span><small>Listo</small></button>` : `<button class="qt cfgt" data-act="qa-edit" aria-label="Editar atajos"><span>✏️</span><small>Editar</small></button>`) + '</div>';
 }const PANELS = [['pone', 'Cada uno pone'], ['queda', 'Lo que le queda'], ['vars', 'Gastos variables comunes'], ['pagos', 'Próximos pagos'], ['metas', 'Metas'], ['ult', 'Últimos gastos'], ['priv', 'Mi espacio privado'], ['cats', 'Gastos por categoría'], ['deudas', 'Deudas'], ['anual', 'Balance del año']];
-function panelList() { const ord = ui.pnO || []; const rank = p => { const i = ord.indexOf(p[0]); return i < 0 ? 100 + PANELS.indexOf(p) : i; }; return [...PANELS].sort((x, y) => rank(x) - rank(y)).map(p => ({ p, off: (ui.pnH || []).includes(p[0]) })); }
+function panelList() { const ord = ui.pnO || []; const rank = p => { const i = ord.indexOf(p[0]); return i < 0 ? 100 + PANELS.indexOf(p) : i; }; return [...PANELS].filter(p => !(isSolo() && ['pone', 'deudas', 'priv'].includes(p[0]))).sort((x, y) => rank(x) - rank(y)).map(p => ({ p, off: (ui.pnH || []).includes(p[0]) })); }
 function privPanel(m) {
   const inc = incomesOf(m, mineOf('incomes')), fx = activeFixed(m, mineOf('fixed')), vs = mineOf('vars').filter(v => (v.date || '').slice(0, 7) === m), sm = l => l.reduce((s, x) => s + (x.amt || 0), 0);
   const ti = sm(inc), tg = sm(fx) + sm(vs), ac = mineOf('accts').reduce((s, x) => s + (x.bal || 0), 0), dl = mineOf('debts'), gl = mineOf('goals');
@@ -499,9 +501,9 @@ function budgetsCard(m) {
 }
 function vResumen() {
   const m = ui.month, c = compute(m), P = S(), ids = PIDS(), total = sumP(c.ap) || 1;
-  if (!store.incomes.length && !store.fixed.length) return `<div class="card hero"><h2>👋 Empecemos</h2><p>En 3 pasos sabés cuánto pone cada uno:</p>
-    <div class="steps"><button data-act="addinc"><b>1</b> Cargá lo que cobra cada uno</button><button data-act="addfix"><b>2</b> Cargá los gastos fijos (alquiler, servicios…)</button><button data-act="menu-names"><b>3</b> Poné sus nombres</button></div>
-    <p class="mut">Después acá aparece el reparto del mes.</p></div>`;
+  if (!store.incomes.length && !store.fixed.length) return `<div class="card hero"><h2>👋 Empecemos</h2><p>${isSolo() ? 'En 3 pasos ordenás tus gastos:' : 'En 3 pasos sabés cuánto pone cada uno:'}</p>
+    <div class="steps"><button data-act="addinc"><b>1</b> ${isSolo() ? 'Cargá lo que cobrás' : 'Cargá lo que cobra cada uno'}</button><button data-act="addfix"><b>2</b> Cargá los gastos fijos (alquiler, servicios…)</button><button data-act="menu-names"><b>3</b> ${isSolo() ? 'Poné tu nombre' : 'Poné sus nombres'}</button></div>
+    <p class="mut">${isSolo() ? 'Después acá ves cuánto te queda cada mes.' : 'Después acá aparece el reparto del mes.'}</p></div>`;
   const wi = ids.filter(i => c.tot[i] > 0), pctv = wi.map(i => c.leftBVPct[i]), hiP = wi.reduce((b, i) => c.leftBVPct[i] > c.leftBVPct[b] ? i : b, wi[0]), loP = wi.reduce((b, i) => c.leftBVPct[i] < c.leftBVPct[b] ? i : b, wi[0]), diff = wi.length > 1 ? Math.max(...pctv) - Math.min(...pctv) : 0;
   const bl = c.budget - c.spentCommonTot;
   const pend = activeFixed(m).filter(f => !payOf('fx', f.id, m));
@@ -514,26 +516,26 @@ function vResumen() {
   const ownr = isOwner() || (backend && backend.demo), planned = activeFixed(m).reduce((s, f) => s + f.amt, 0) + store.vars.filter(v => (v.date || '').slice(0, 7) === m).reduce((s, v) => s + v.amt, 0), toPay = Math.max(0, planned - paidTot), mine_ = ownr ? real : c.tot.B + c.jointIn - pd.B;
   const st = (l, v, cl) => `<div><span class="mut">${l}</span><b class="${cl || ''}">${fmt(v)}</b></div>`;
   const bal = `<div class="card bal"><h2>Balance de ${esc(mesLargo(m))}</h2><div class="big ${mine_ < 0 ? 'bad' : 'ok'}">${fmt(mine_)}</div><div class="mut">${ownr ? 'te queda este mes' : 'te queda a vos este mes'}</div>
-  <div class="bsec">Ingresos</div><div class="trio t3">${(ownr ? ids : ['B']).map(i => st(personName(i), c.tot[i])).join('')}${c.jointIn ? st('Conjuntos', c.jointIn) : ''}</div>
+  <div class="bsec">Ingresos</div><div class="trio t3">${(ownr ? ids : [ids[ids.length - 1]]).map(i => st(personName(i), c.tot[i])).join('')}${c.jointIn ? st('Conjuntos', c.jointIn) : ''}</div>
   ${ownr && accum(m) ? `<div class="mut sm" style="margin-top:8px">Acumulado desde ${esc(monthLabel(S().start.m))}: ${ids.map(i => personName(i) + ' <b>' + fmt(accum(m)[i]) + '</b>').join(' · ')}</div>` : ''}
   <div class="bsec">Gastos</div><div class="trio t3">${st('Pagado', paidTot)}${st('Por pagar', toPay)}${st('Total', planned)}</div>
   ${qaTiles()}</div>${budgetAlerts(m)}`;
   const goalsC = store.goals.length ? `<div class="card"><div class="ch"><h2>Metas</h2><button class="chp" data-act="m-goals">Ver todas</button></div>${store.goals.filter(g => (g.saved || 0) < (g.target || 1)).slice(0, 3).map(g => `<div class="goal">${li('goal-edit', g.id, g.emoji || '🎯', esc(g.name), pc((g.saved || 0) / (g.target || 1)) + ' de ' + gFmt(g.target, g), gFmt(g.saved || 0, g))}<div class="bar thin"><i style="width:${Math.min(100, (g.saved || 0) / (g.target || 1) * 100)}%;background:var(--accent)"></i></div></div>`).join('') || '<p class="mut">Todas las metas alcanzadas 🎉</p>'}</div>` : '';
   const nextPays = pend.length ? `<div class="card"><h2>Próximos pagos</h2>${[...pend].sort((a, b) => (a.due || 99) - (b.due || 99)).slice(0, 4).map(f => li('fx-pay', f.id, '🔔', esc(f.desc), kindTxt(f) + dueTxt(f, m), fmt(f.amt), dueSoon(f, m) ? 'warn' : '')).join('')}${pend.length > 4 ? `<button class="lnk" data-act="gtab-go">Ver los ${pend.length}</button>` : ''}</div>` : '';
   const lastVars = recent.length ? `<div class="card"><h2>Últimos gastos</h2>${recent.map(v => li('vr-edit', v.id, '🧾', esc(v.desc), esc((v.date || '').slice(8, 10) + '/' + (v.date || '').slice(5, 7)) + ' · ' + esc(v.cat || 'Sin categoría'), fmt(v.amt))).join('')}</div>` : '';
-  const head = `${bal}${c.tot.A === 0 || c.tot.B === 0 ? note('inc', `Falta el ingreso de <b>${personName(c.tot.A === 0 ? 'A' : 'B')}</b> en ${esc(mesLargo(m))}. <button class="lnk" data-act="addinc">➕ Cargarlo</button>`) : ''}`;
+  const noInc = ids.find(i => c.tot[i] === 0), head = `${bal}${noInc ? note('inc', `Falta el ingreso de <b>${personName(noInc)}</b> en ${esc(mesLargo(m))}. <button class="lnk" data-act="addinc">➕ Cargarlo</button>`) : ''}`;
   const pn = {};
   pn.pone = `<div class="card hero"><div class="ch"><h2>Este mes cada uno pone</h2><span class="hb">${waBtn}<button class="info" data-act="help" data-k="reparto">ⓘ</button></span></div>
   <div class="duo">${ids.map(p => { const ap = rs[p]; return `<div class="tile">${dot(p)}<span class="who">${personName(p)}</span><div class="big">${fmt(ap)}</div><div class="mut">${pc(ap / total)} del total · ${pc(c.tot[p] > 0 ? ap / c.tot[p] : NaN)} de su ingreso</div></div>`; }).join('')}</div>
   <div class="bar">${ids.map((i, k) => `<i style="width:${c.ap[i] / total * 100}%;background:rgba(255,255,255,${Math.max(.2, 1 - k * .25)})"></i>`).join('')}</div>
   <div class="row2"><span>Total común: <b>${fmt(sumP(c.ap))}</b>${Math.abs(rdiff) >= 1 ? `<small class="mut"> · redondeado, ajuste ${fmt(Math.abs(rdiff))} el mes que viene</small>` : ''}</span>${isAdmin() ? `<button class="gear" data-act="menu-reparto" aria-label="Configurar reparto" title="Configurar reparto">⚙️</button>` : `<span class="mut sm">${esc(METHODS[P.method])}</span>`}</div></div>`;
-  pn.queda = `<div class="card"><div class="ch"><h2>Lo que le queda a cada uno</h2><button class="info" data-act="help" data-k="quedan">ⓘ</button></div>
-  <div class="duo">${ids.map(p => { const cc = pd.C * fr[p], sd = c.tot[p] - pd[p] - cc; return `<div class="tile">${dot(p)}<span class="who">${personName(p)}</span><div class="big ${sd < 0 ? 'bad' : 'ok'}">${fmt(sd)}</div><div class="mut">cobra ${fmt(c.tot[p])} · pagó ${fmt(pd[p])}${cc > 0 ? ' · cuenta común ' + fmt(cc) : ''}</div><div class="mut sm">de lo común pagó ${fmt(pd['c' + p])} · le toca ${fmt(Math.round(share[p] / stp) * stp)}</div></div>`; }).join('')}</div>
+  pn.queda = `<div class="card"><div class="ch"><h2>${isSolo() ? 'Lo que me queda' : 'Lo que le queda a cada uno'}</h2><button class="info" data-act="help" data-k="quedan">ⓘ</button></div>
+  <div class="duo">${ids.map(p => { const cc = pd.C * fr[p], sd = c.tot[p] - pd[p] - cc; return `<div class="tile">${dot(p)}<span class="who">${personName(p)}</span><div class="big ${sd < 0 ? 'bad' : 'ok'}">${fmt(sd)}</div><div class="mut">cobra ${fmt(c.tot[p])} · pagó ${fmt(pd[p])}${cc > 0 ? ' · cuenta común ' + fmt(cc) : ''}</div>${isSolo() ? '' : `<div class="mut sm">de lo común pagó ${fmt(pd['c' + p])} · le toca ${fmt(Math.round(share[p] / stp) * stp)}</div>`}</div>`; }).join('')}</div>
   <div class="hnt">Se actualiza solo al marcar pagos y gastos, según quién pagó. Verde: sobra. Rojo: falta.</div>
   ${diff > 0.03 && wi.length > 1 ? note('pts', `Después de pagar lo común, a ${personName(hiP)} le sobra el ${pc(c.leftBVPct[hiP])} de su ingreso y a ${personName(loP)} el ${pc(c.leftBVPct[loP])}.${isAdmin() ? ' <button class="lnk" data-act="menu-reparto">⚙️ Cambiar reparto</button>' : ''}`) : ''}
   <button class="lnk" data-act="detail">🧮 Ver cuentas paso a paso</button></div>`;
   pn.vars = `<div class="card"><h2>Gastos variables comunes</h2>
-  ${c.budget > 0 ? `<div class="bar thin"><i style="width:${Math.min(100, c.spentCommonTot / c.budget * 100)}%;background:${bl < 0 ? 'var(--bad)' : 'var(--ok)'}"></i></div><div>Gastado ${fmt(c.spentCommonTot)} de ${fmt(c.budget)} · <b class="${bl < 0 ? 'bad' : 'ok'}">${bl < 0 ? 'te pasaste ' + fmt(-bl) : 'quedan ' + fmt(bl)}</b></div>` : `<div>Gastado: <b>${fmt(c.spentCommonTot)}</b></div><div class="mut">Podés fijar un presupuesto mensual en Más → Cómo repartimos.</div>`}
+  ${c.budget > 0 ? `<div class="bar thin"><i style="width:${Math.min(100, c.spentCommonTot / c.budget * 100)}%;background:${bl < 0 ? 'var(--bad)' : 'var(--ok)'}"></i></div><div>Gastado ${fmt(c.spentCommonTot)} de ${fmt(c.budget)} · <b class="${bl < 0 ? 'bad' : 'ok'}">${bl < 0 ? 'te pasaste ' + fmt(-bl) : 'quedan ' + fmt(bl)}</b></div>` : `<div>Gastado: <b>${fmt(c.spentCommonTot)}</b></div><div class="mut">Podés fijar un presupuesto mensual en Más → Este perfil.</div>`}
   ${ids.some(i => c.spentCommon[i]) ? note('dev', `A devolver desde la cuenta común: ${ids.filter(i => c.spentCommon[i]).map(i => personName(i) + ' ' + fmt(c.spentCommon[i])).join(' · ')}`) : ''}
   ${c.vc.slice(0, 5).map(v => li('vr-edit', v.id, '🧾', esc(v.desc) + (v.pd === false ? ' · sin pagar' : ''), esc(dm(v.date)) + ' · pagó ' + personName(v.paidBy), fmt(v.amt))).join('')}${c.vc.length > 5 ? `<button class="lnk" data-act="gtab-vars">Ver los ${c.vc.length}</button>` : ''}</div>`;
   pn.cats = c.vs.length ? `<div class="card"><h2>Gastos por categoría</h2>${catChart(c.vs)}</div>` : '';
@@ -583,7 +585,7 @@ function incomeModal(id) {
 }
 
 /* ---------- Pareja: Gastos ---------- */
-const kindTxt = f => f.kind === 'comun' ? 'De los dos' : (f.kind === 'deuda' ? 'Deuda de ' : 'De ') + personName(f.p);
+const kindTxt = f => f.kind === 'comun' ? (isSolo() ? 'Gasto fijo' : 'De los dos') : (f.kind === 'deuda' ? 'Deuda de ' : 'De ') + personName(f.p);
 function vGastos() {
   const m = ui.month, P = S(), seg = `<div class="seg"><button class="${ui.gtab !== 'vars' ? 'on' : ''}" data-act="gtab" data-k="fijos">Fijos</button><button class="${ui.gtab === 'vars' ? 'on' : ''}" data-act="gtab" data-k="vars">Variables</button></div>`;
   if (ui.gtab === 'vars') {
@@ -715,7 +717,7 @@ function methodModal() {
   const card = (k, pcts, fixeds) => { const c = prev(k, pcts, fixeds); return `<button type="button" class="mc ${sel === k ? 'on' : ''}" data-k="${k}"><b>${esc(METHODS[k])}</b><small>${M_HELP[k]}</small><span class="mr">${ids.map(i => `<span style="color:${pColor(i)}">${personName(i)} ${fmt(c.ap[i])}</span>`).join(' · ')}</span></button>`; };
   const hint = ids.length > 2 ? 'Dejá en blanco a quien paga lo que queda (se reparte según ingresos).' : 'Dejá en blanco a quien paga lo que queda.';
   openModal({
-    title: 'Cómo repartimos', body: `<p class="mut">Tocá un método y mirá cuánto pone cada uno en ${esc(mesLargo(ui.month))}.</p><div id="mcs"></div><div data-sec="pct" class="hid">${ids.map(i => fld('% que paga ' + nm(i), numInp('pct_' + i, pc0[i], 'resto'))).join('')}<p class="mut sm">${hint}</p></div><div data-sec="fixed" class="hid">${ids.map(i => fld('Monto fijo que pone ' + nm(i), numInp('fix_' + i, fx0[i], 'resto'))).join('')}<p class="mut sm">${hint}</p></div>
+    title: isSolo() ? 'Presupuesto y ahorro' : 'Cómo repartimos', body: `<p class="mut">Tocá un método y mirá cuánto pone cada uno en ${esc(mesLargo(ui.month))}.</p><div id="mcs"></div><div data-sec="pct" class="hid">${ids.map(i => fld('% que paga ' + nm(i), numInp('pct_' + i, pc0[i], 'resto'))).join('')}<p class="mut sm">${hint}</p></div><div data-sec="fixed" class="hid">${ids.map(i => fld('Monto fijo que pone ' + nm(i), numInp('fix_' + i, fx0[i], 'resto'))).join('')}<p class="mut sm">${hint}</p></div>
     <h3 class="sub">Variables y ahorro</h3>${fld('Presupuesto mensual de gastos variables comunes', numInp('varBudget', P.varBudget || '', '0'), 'Opcional. Súper, salidas, etc. entre todos.')}${fld('Aporte mensual a ahorro / fondo común', numInp('fund', P.fund || '', '0'))}${sw('ownSel', P.ownSel !== false, 'Elegir de quién es cada gasto (o si es conjunto)') + fld('¿Cómo se reparte el presupuesto variable?', chips('varMethod', [['same', 'Igual que los fijos'], ['half', 'En partes iguales'], ['prop', 'Según ingresos']], P.varMethod))}`,
     onOpen: el => {
       const rd = (pre, mx) => { const o = {}; ids.forEach(i => { const f = el.querySelector(`[name=${pre}${i}]`); if (f && String(f.value).trim() !== '') o[i] = Math.min(mx, Math.max(0, num(f.value))); }); return o; };
@@ -741,7 +743,7 @@ function vMas() {
   const view = ad || ro === 'viewer';
   return `<div class="card acc"><span class="lf">${esc(S().emoji)}</span><span class="lt"><b>${esc(S().title)}</b><small>${backend.demo ? 'Modo demo' : esc(session.email)}</small></span><span class="role">${ow ? '👑 ' : ''}${ROLES[ro]}</span></div>
   <div class="menu">
-  ${ad ? sec('Este perfil', [ev ? '' : row('reparto', '🧮', 'Cómo repartimos', esc(METHODS[S().method])), row('names', '✏️', 'Nombres y textos', ev ? 'Título, fechas, categorías' : 'Título, nombres, colores, categorías'), ev ? (S().closed ? row('reopen', '♻️', 'Reabrir evento', 'Vuelve a los perfiles activos') : row('close', '🏁', 'Terminar y guardar en historial', 'Queda con todos sus datos')) : '']) : ''}
+  ${ad ? sec('Este perfil', [ev ? '' : row('reparto', '🧮', isSolo() ? 'Presupuesto y ahorro' : 'Cómo repartimos', isSolo() ? 'Gastos variables y fondo' : esc(METHODS[S().method])), row('names', '✏️', 'Nombres y textos', ev ? 'Título, fechas, categorías' : 'Título, nombres, colores, categorías'), ev ? (S().closed ? row('reopen', '♻️', 'Reabrir evento', 'Vuelve a los perfiles activos') : row('close', '🏁', 'Terminar y guardar en historial', 'Queda con todos sus datos')) : '']) : ''}
   ${!ev && view ? sec('Plata', [row('goals', '🎯', 'Metas de ahorro', 'Cuánto falta y cuánto por mes'), row('debts', '🤝', 'Deudas entre ustedes', 'Quién prestó y cuánto falta'), ro !== 'viewer' ? row('accts', '🏦', 'Cuentas y ahorros', 'Saldo anotado a mano, privado si querés') : '', ow ? row('start', '🏁', 'Saldo inicial y reinicio', S().start ? 'Desde ' + monthLabel(S().start.m) : 'Empezar a contar de cero') : '', ow ? row('priv', '🔒', 'Privacidad total', S().privOn ? 'Activada: cada uno ve solo lo suyo' : 'Apagada: vos ves lo de la otra persona') : '', ad ? row('budgets', '📏', 'Presupuesto por categoría', 'Aviso cuando te pasás') : '']) : ''}
   ${!backend.demo && ow ? sec('Personas y accesos', [row('share', '👥', 'Compartir y permisos', 'Quién entra y qué puede hacer')]) : ''}
   ${sec('Datos', [row('export', '📤', 'Exportar a Excel', 'Archivo CSV con todos los movimientos'), ad ? row('log', '🕵️', 'Actividad', 'Quién cargó, editó o borró qué') : '', ad ? row('backup', '💾', 'Respaldo', 'Copiar o importar tus datos') : ''])}
@@ -778,13 +780,14 @@ function namesModal(draft) {
     title: 'Nombres y textos',
     body: `<div class="nhead"><button type="button" class="emb" data-emoji>${esc(v('emoji', P.emoji))}</button><input type="hidden" name="emoji" value="${esc(v('emoji', P.emoji))}">${fld('Nombre', inp('title', v('title', P.title)))}${fld('Moneda', `<select name="currency">${opts.map(o => `<option value="${esc(o[0])}" ${o[0] === cur ? 'selected' : ''}>${esc(o[1])}</option>`).join('')}</select>`)}</div>` +
       (ev ? `<div class="two">${fld('Desde', `<input type="date" name="start" value="${esc(P.start || '')}">`)}${fld('Hasta', `<input type="date" name="end" value="${esc(P.end || '')}">`)}</div>` + fld('Días del evento (separados por coma)', inp('days', (P.days || []).join(', ')), 'Si cambiás las fechas, los días se arman solos. Podés escribirlos a mano también.') :
-        `<h3 class="sub">Personas</h3>${person('A', v('nameA', P.nameA), v('colorA', P.colorA))}${person('B', v('nameB', P.nameB), v('colorB', P.colorB))}${xs.map(personX).join('')}<button type="button" class="addp" data-addp>＋ Agregar persona</button>`) +
+        `<h3 class="sub">Personas</h3>${person('A', v('nameA', P.nameA), v('colorA', P.colorA))}${isSolo() ? '' : person('B', v('nameB', P.nameB), v('colorB', P.colorB))}${xs.map(personX).join('')}<button type="button" class="addp" data-addp>＋ Agregar persona</button>`) +
       `<details class="mini"><summary>Categorías de gasto</summary>${fld('Una por coma', inp('cats', v('cats', (P.categories || []).join(', '))), 'Sirven para ordenar los gastos y armar presupuestos y reportes. Es opcional.')}</details>` +
       `<details class="mini"><summary>Nombre de las pestañas</summary><div class="two">${tabs.map(k => fld(esc(defLabels()[k]), inp('lbl_' + k, tabLabel(k)))).join('')}</div></details>`,
     onOpen: el => el.addEventListener('click', e => {
       const snap = () => { const dr = {}; ['title', 'emoji', 'currency', 'nameA', 'nameB', 'colorA', 'colorB', 'cats'].forEach(k => { const f = el.querySelector(`[name=${k}]`); if (f) dr[k] = f.value; }); dr.extra = [...el.querySelectorAll('[name^=xname_]')].map(i => { const id = i.name.slice(6); return { id, name: i.value, color: el.querySelector(`[name=xcolor_${id}]`).value, mail: (el.querySelector(`[name=xmail_${id}]`) || {}).value || '' }; }); return dr; };
       const rm = e.target.closest('[data-xrm]');
       if (rm) { const id = rm.dataset.xrm, used = [...store.incomes, ...store.fixed, ...store.vars].some(x => x.p === id || x.paidBy === id) || store.debts.some(x => x.from === id || x.to === id); if (used) return toast('Esa persona tiene movimientos cargados: cambialos antes de quitarla'); const dr = snap(); dr.extra = dr.extra.filter(x => x.id !== id); closeModal(); setTimeout(() => namesModal(dr), 60); return; }
+      if (e.target.closest('[data-addp]') && isSolo()) { const dr = snap(); P.nPeople = '2'; P.nameA = dr.nameA || P.nameA; backend.saveSettings(); closeModal(); render(); setTimeout(() => namesModal(), 60); return; }
       if (e.target.closest('[data-addp]')) { const dr = snap(), used = new Set(dr.extra.map(x => x.id)), id = 'DEFGHIJKLMNOPQRSTUVWXYZ'.split('').find(x => !used.has(x)), cols = ['#10b981', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6', '#f97316']; if (!id) return; dr.extra.push({ id, name: 'Persona ' + (dr.extra.length + 3), color: cols[dr.extra.length % cols.length] }); closeModal(); setTimeout(() => namesModal(dr), 60); return; }
       if (e.target.closest('[data-emoji]')) { const dr = snap(); emojiPick('', em => { dr.emoji = em || P.emoji; setTimeout(() => namesModal(dr), 60); }); }
     }),
@@ -792,7 +795,7 @@ function namesModal(draft) {
       label: 'Guardar', fn: el => {
         P.title = gv(el, 'title').trim() || P.title; P.emoji = gv(el, 'emoji').trim() || P.emoji; P.currency = gv(el, 'currency') || '$';
         P.categories = gv(el, 'cats').split(',').map(s => s.trim()).filter(Boolean);
-        if (ev) { const st = gv(el, 'start'), en = gv(el, 'end'), chg = st !== (P.start || '') || en !== (P.end || ''); P.start = st; P.end = en; let d = gv(el, 'days').split(',').map(s => s.trim()).filter(Boolean); if (chg && st && en && en >= st) d = daysFromRange(st, en); P.days = d.length ? d : ['Día 1']; } else { P.nameA = gv(el, 'nameA').trim() || 'Persona 1'; P.nameB = gv(el, 'nameB').trim() || 'Persona 2'; P.colorA = gv(el, 'colorA'); P.colorB = gv(el, 'colorB'); P.extra = [...el.querySelectorAll('[name^=xname_]')].map(i => { const id = i.name.slice(6); return { id, name: i.value.trim() || 'Persona', color: el.querySelector(`[name=xcolor_${id}]`).value, mail: ((el.querySelector(`[name=xmail_${id}]`) || {}).value || '').trim().toLowerCase() }; }); }
+        if (ev) { const st = gv(el, 'start'), en = gv(el, 'end'), chg = st !== (P.start || '') || en !== (P.end || ''); P.start = st; P.end = en; let d = gv(el, 'days').split(',').map(s => s.trim()).filter(Boolean); if (chg && st && en && en >= st) d = daysFromRange(st, en); P.days = d.length ? d : ['Día 1']; } else { P.nameA = gv(el, 'nameA').trim() || 'Persona 1'; if (!isSolo()) { P.nameB = gv(el, 'nameB').trim() || 'Persona 2'; P.colorB = gv(el, 'colorB'); } P.colorA = gv(el, 'colorA'); P.extra = [...el.querySelectorAll('[name^=xname_]')].map(i => { const id = i.name.slice(6); return { id, name: i.value.trim() || 'Persona', color: el.querySelector(`[name=xcolor_${id}]`).value, mail: ((el.querySelector(`[name=xmail_${id}]`) || {}).value || '').trim().toLowerCase() }; }); }
         tabs.forEach(k => { P.labels[k] = gv(el, 'lbl_' + k).trim() || defLabels()[k]; });
         backend.saveSettings(); render();
       }
@@ -1269,7 +1272,7 @@ async function firebaseBackend(cfg) {
       const ref = fsM.doc(fsM.collection(db, 'households'));
       const settings = defaultSettings(type); if (type === 'event') { settings.title = name; if (extra && extra.start && extra.end && extra.end >= extra.start) { settings.start = extra.start; settings.end = extra.end; settings.days = daysFromRange(extra.start, extra.end); } }
       lsSet('cuentas-active', ref.id);
-      const sh = extra && extra.share; settings.nPeople = (extra && extra.npe) || '2';
+      const sh = extra && extra.share; settings.nPeople = (extra && extra.npe) || '2'; if (settings.nPeople === '1' && type !== 'event') settings.nameA = 'Yo';
       try { await fsM.setDoc(ref, { name, type, members: sh ? [session.email, sh.mail] : [session.email], roles: sh ? { [sh.mail]: sh.role } : {}, owner: session.email, settings, end: settings.end || '', closed: false, createdAt: Date.now() }); }
       catch (e) { session.msg = 'No se pudo crear: ' + (e.code || e.message); render(); }
     },

@@ -280,3 +280,10 @@ details.mini{margin:0 0 12px}details.mini>summary{font-size:12px;color:var(--mut
 
 .mailr{padding-left:56px;margin:-4px 0 10px}.mailr input{font-size:13px}
 .wzd{display:flex;gap:6px;justify-content:center;margin-top:10px}.wzd i{width:8px;height:8px;border-radius:50%;background:var(--line)}.wzd i.on{background:var(--pri,#0f766e);width:22px;border-radius:6px;transition:.2s}
+
+.solo [data-act=menu-reparto],.solo [data-act=m-priv],.solo #mcs,.solo #mcs+*,.solo [data-act=detail],.solo [data-act=m-debts],.solo .gear{display:none!important}
+.solo .fld:has(.chips[data-name=who]),.solo .fld:has(.chips[data-name=p]),.solo [data-sec=com],.solo [data-sec=per]{display:none!important}
+input,select,textarea{font-size:16px}
+html{-webkit-text-size-adjust:100%}
+.li,.qt,.mc{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.top{padding-top:calc(8px + env(safe-area-inset-top))}
