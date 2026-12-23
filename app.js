@@ -68,7 +68,11 @@ let backend = null;          // {upsert, remove, saveSettings, ...}
 let session = { mode: 'boot', email: '', msg: '' };   // boot | login | nohome | app
 const setUI = () => lsSet('cuentas-ui', ui);
 const S = () => store.settings;
-const nm = p => p === 'A' ? S().nameA : p === 'B' ? S().nameB : 'Cuenta común';
+const EXTRA = () => S().extra || [];
+const PIDS = () => ['A', 'B', ...EXTRA().map(e => e.id)];
+const nm = p => p === 'A' ? S().nameA : p === 'B' ? S().nameB : ((EXTRA().find(e => e.id === p) || {}).name || (p === 'C' ? 'Cuenta común' : 'Cuenta común'));
+const pch = () => PIDS().map(i => [i, esc(nm(i))]);
+const sumP = o => PIDS().reduce((q, i) => q + (o[i] || 0), 0);
 const cur = () => S().currency || '$';
 const FXT = { mine: '📒 Mi promedio', oficial: 'Oficial', blue: 'Blue', bolsa: 'MEP', contadoconliqui: 'CCL', tarjeta: 'Tarjeta', mayorista: 'Mayorista' };
 let fxData = lsGet('cuentas-fx', { t: 0, r: {} });
@@ -115,53 +119,54 @@ const pc = n => (isFinite(n) ? (n * 100).toFixed(1).replace('.0', '') : '–') +
 const fxAmt = (f, m) => (!f.aum || !f.next || m < f.next) ? f.amt : Math.round(f.amt * Math.pow(1 + (f.apct || 0) / 100, Math.floor(mdiff(f.next, m) / f.aum) + 1));
 function activeFixed(m, src) { return (src || store.fixed).filter(f => (!f.from || f.from <= m) && (!f.to || f.to >= m)).map(f => ({ ...f, amt: fxAmt(f, m) })); }
 export function compute(m, method) {
-  const P = S(); method = method || P.method;
+  const P = S(); method = method || P.method; const ids = PIDS(), n = ids.length, Z = () => Object.fromEntries(ids.map(i => [i, 0]));
   const inc = incomesOf(m);
-  const g = { A: 0, B: 0 }, tot = { A: 0, B: 0 }, priv = { A: 0, B: 0 };
+  const g = Z(), tot = Z(), priv = Z();
   let jointIn = 0;
-  inc.forEach(i => { if (i.p === 'C') jointIn += i.amt; else if (!i.counts) priv[i.p] += i.amt; else { tot[i.p] += i.amt; g[i.p] += i.amt; } });
+  inc.forEach(i => { if (i.p === 'C') jointIn += i.amt; else if (!ids.includes(i.p)) return; else if (!i.counts) priv[i.p] += i.amt; else { tot[i.p] += i.amt; g[i.p] += i.amt; } });
   const act = activeFixed(m);
-  const pers = { A: 0, B: 0 }, persD = { A: 0, B: 0 };
-  act.filter(f => f.kind !== 'comun').forEach(f => { pers[f.p] += f.amt; if (f.ded !== false) persD[f.p] += f.amt; });
+  const pers = Z(), persD = Z();
+  act.filter(f => f.kind !== 'comun').forEach(f => { const p = ids.includes(f.p) ? f.p : 'A'; pers[p] += f.amt; if (f.ded !== false) persD[p] += f.amt; });
   const common = act.filter(f => f.kind === 'comun');
   const fundAmt = P.fund || 0, budget = P.varBudget || 0;
   const vs = store.vars.filter(v => (v.date || '').slice(0, 7) === m);
   const vc = vs.filter(v => v.kind === 'comun');
-  const spentCommon = { A: 0, B: 0, C: 0 }; vc.forEach(v => spentCommon[v.paidBy] += v.amt);
-  const spentCommonTot = spentCommon.A + spentCommon.B + spentCommon.C;
+  const spentCommon = { ...Z(), C: 0 }; vc.forEach(v => { const k = ids.includes(v.paidBy) ? v.paidBy : 'C'; spentCommon[k] += v.amt; });
+  const spentCommonTot = Object.values(spentCommon).reduce((q, x) => q + x, 0);
   const varAmt = budget > 0 ? Math.max(budget, spentCommonTot) : spentCommonTot;
-  const Cfixed = common.reduce((s, f) => s + f.amt, 0);
+  const Cfixed = common.reduce((q, f) => q + f.amt, 0);
   const C = Cfixed + fundAmt;
   const Cx = C + (P.varMethod === 'same' ? varAmt : 0);
-  const base = { A: Math.max(g.A - persD.A, 0), B: Math.max(g.B - persD.B, 0) };
+  const base = Object.fromEntries(ids.map(i => [i, Math.max(g[i] - persD[i], 0)]));
   const clamp = x => Math.min(1, Math.max(0, x));
-  function fracA(mt) {
-    if (mt === 'half') return .5;
-    if (mt === 'pct') return clamp((P.pctA || 0) / 100);
-    if (mt === 'fixed') return Cx > 0 ? clamp(P.fixedA / Cx) : .5;
+  const equal = () => Object.fromEntries(ids.map(i => [i, 1 / n]));
+  const nrm = o => { const t = ids.reduce((q, i) => q + o[i], 0); return t > 0 ? Object.fromEntries(ids.map(i => [i, o[i] / t])) : equal(); };
+  const restF = fa => { const others = ids.filter(i => i !== 'A'), sb = others.reduce((q, i) => q + base[i], 0), o = { A: fa }; others.forEach(i => { o[i] = (1 - fa) * (sb > 0 ? base[i] / sb : 1 / others.length); }); return o; };
+  function fracs(mt) {
+    if (mt === 'half') return equal();
+    if (mt === 'pct') return restF(clamp((P.pctA || 0) / 100));
+    if (mt === 'fixed') return restF(Cx > 0 ? clamp(P.fixedA / Cx) : 1 / n);
     if (mt === 'eq') {
-      if (Cx <= 0 || g.A + g.B <= 0) return .5;
-      const sA = g.A * (Cx + persD.A + persD.B) / (g.A + g.B) - persD.A;
-      return clamp(sA / Cx);
+      const G = ids.reduce((q, i) => q + g[i], 0), PD = ids.reduce((q, i) => q + persD[i], 0); if (Cx <= 0 || G <= 0) return equal();
+      return nrm(Object.fromEntries(ids.map(i => [i, Math.max(0, g[i] * (Cx + PD) / G - persD[i])])));
     }
-    return base.A + base.B > 0 ? base.A / (base.A + base.B) : .5;
+    return nrm(base);
   }
-  const fMain = fracA(method);
-  let shA = 0;
-  common.forEach(f => { const mt = (f.ov && f.ov !== 'def') ? f.ov : method; shA += f.amt * (mt === 'custom' ? clamp((f.pctA ?? 50) / 100) : (mt === method ? fMain : fracA(mt))); });
-  shA += fundAmt * fMain;
-  const shB = C - shA;
-  const fVar = P.varMethod === 'same' ? fMain : fracA(P.varMethod);
-  const budA = varAmt * fVar, budB = varAmt - budA;
+  const fMain = fracs(method);
+  const sh = Z();
+  common.forEach(f => { const mt = (f.ov && f.ov !== 'def') ? f.ov : method, fr = mt === 'custom' ? restF(clamp((f.pctA ?? 50) / 100)) : (mt === method ? fMain : fracs(mt)); ids.forEach(i => { sh[i] += f.amt * fr[i]; }); });
+  ids.forEach(i => { sh[i] += fundAmt * fMain[i]; });
+  const fVar = P.varMethod === 'same' ? fMain : fracs(P.varMethod);
+  const bud = Object.fromEntries(ids.map(i => [i, varAmt * fVar[i]]));
   const pot = C + varAmt, kk = pot > 0 ? Math.max(0, pot - jointIn) / pot : 1;
-  const apA = (shA + budA) * kk, apB = (shB + budB) * kk;
-  const persVar = { A: 0, B: 0 }; vs.filter(v => v.kind === 'personal').forEach(v => persVar[v.p] += v.amt);
-  const left = { A: tot.A - pers.A - apA - persVar.A, B: tot.B - pers.B - apB - persVar.B };
-  const leftBV = { A: tot.A - pers.A - apA, B: tot.B - pers.B - apB };
+  const ap = Object.fromEntries(ids.map(i => [i, (sh[i] + bud[i]) * kk]));
+  const persVar = Z(); vs.filter(v => v.kind === 'personal').forEach(v => { persVar[ids.includes(v.p) ? v.p : 'A'] += v.amt; });
+  const left = Object.fromEntries(ids.map(i => [i, tot[i] - pers[i] - ap[i] - persVar[i]]));
+  const leftBV = Object.fromEntries(ids.map(i => [i, tot[i] - pers[i] - ap[i]]));
   return {
-    inc, g, tot, priv, jointIn, varAmt, pers, act, common, C, Cfixed, fundAmt, budget, fMain, fVar, shA, shB, budA, budB, apA, apB, vs, vc, spentCommon, spentCommonTot, persVar, left, leftBV,
-    leftPct: { A: tot.A > 0 ? left.A / tot.A : NaN, B: tot.B > 0 ? left.B / tot.B : NaN },
-    leftBVPct: { A: tot.A > 0 ? leftBV.A / tot.A : NaN, B: tot.B > 0 ? leftBV.B / tot.B : NaN }, base
+    inc, g, tot, priv, jointIn, varAmt, pers, act, common, C, Cfixed, fundAmt, budget, fMain: fMain.A, fVar: fVar.A, fm: fMain, fv: fVar, sh, bud, ap, shA: sh.A, shB: sh.B, budA: bud.A, budB: bud.B, apA: ap.A, apB: ap.B, vs, vc, spentCommon, spentCommonTot, persVar, left, leftBV,
+    leftPct: Object.fromEntries(ids.map(i => [i, tot[i] > 0 ? left[i] / tot[i] : NaN])),
+    leftBVPct: Object.fromEntries(ids.map(i => [i, tot[i] > 0 ? leftBV[i] / tot[i] : NaN])), base
   };
 }
 
@@ -213,7 +218,7 @@ function shade(hex, amt) { // amt negativo oscurece hacia casi negro
 }
 
 /* ================= UI: ayudas ================= */
-const pColor = p => p === 'A' ? 'var(--a)' : p === 'B' ? 'var(--b)' : 'var(--mut)';
+const pColor = p => p === 'A' ? 'var(--a)' : p === 'B' ? 'var(--b)' : ((EXTRA().find(e => e.id === p) || {}).color || 'var(--mut)');
 const dot = p => `<i class="dot" style="background:${pColor(p)}"></i>`;
 const chips = (name, opts, val, multi) => `<div class="chips" data-name="${name}" ${multi ? 'data-multi="1"' : ''}>${opts.map(([v, l]) => `<button type="button" class="chip ${(multi ? (val || []).map(String).includes(String(v)) : String(val) === String(v)) ? 'on' : ''}" data-v="${esc(v)}">${l}</button>`).join('')}</div>`;
 const fld = (label, inner, hint) => `<div class="fld"><label>${label}${hint ? ' <button type="button" class="ii" data-tip aria-label="Más info">i</button>' : ''}</label>${hint ? `<div class="hnt tip hid">${hint}</div>` : ''}${inner}</div>`;
@@ -226,7 +231,7 @@ const gv = (el, n) => (el.querySelector(`[name="${n}"]`) || {}).value ?? '';
 const gb = (el, n) => !!(el.querySelector(`[name="${n}"]`) || {}).checked;
 const gc = (el, n) => { const g = el.querySelector(`.chips[data-name="${n}"]`); if (!g) return ''; const on = [...g.querySelectorAll('.chip.on')].map(c => c.dataset.v); return g.dataset.multi ? on : (on[0] ?? ''); };
 const nA = () => esc(S().nameA), nB = () => esc(S().nameB);
-const personName = p => esc(p === 'A' ? S().nameA : p === 'B' ? S().nameB : 'Cuenta común');
+const personName = p => esc(nm(p));
 function toast(msg) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2200); }
 
 const addM = (m, k) => { let [y, mo] = m.split('-').map(Number); mo += k; y += Math.floor((mo - 1) / 12); mo = (((mo - 1) % 12) + 12) % 12 + 1; return y + '-' + String(mo).padStart(2, '0'); };
@@ -362,11 +367,11 @@ document.addEventListener('focusout', () => { if (renderPending) setTimeout(() =
 function createFormHTML(has) {
   return fld('¿Cuántas personas lo van a administrar?', chips('npe', [['1', '🙋 Solo yo'], ['2', '👫 Dos'], ['3', '👥 Más de dos']], '2'), 'Podés compartirlo ahora o después, y cambiar permisos cuando quieras.') +
     `<div data-sec="shr" class="">${fld('Compartir con (mail de Google, opcional)', `<input type="text" inputmode="email" name="smail" placeholder="nombre@gmail.com">`)}${fld('¿Qué puede hacer?', chips('srole', [['admin', '🛡 Admin'], ['editor', '✍️ Solo cargar'], ['viewer', '👁 Solo ver']], 'admin'))}</div>` +
-    fld('¿Qué querés armar?', chips('ptype', [['couple', '💞 Pareja<small>reparto mensual</small>'], ['event', '👥 Grupo, evento o viaje<small>varias personas</small>']], 'couple')) +
+    fld('¿Qué querés armar?', chips('ptype', [['couple', '💞 Pareja o grupo fijo<small>reparto mensual, podés sumar personas</small>'], ['event', '🎉 Evento o viaje<small>por días</small>']], 'couple')) +
     fld('Nombre', inp('pname', '', `placeholder="${has ? 'Ej: Viaje a Bariloche' : 'Nuestro hogar'}"`)) +
     `<div data-sec="evd" class="hid"><div class="two">${fld('Desde (opcional)', '<input type="date" name="start">')}${fld('Hasta (opcional)', '<input type="date" name="end">')}</div><div class="hnt">Cuando pasa la fecha final, el evento se guarda solo en el historial con todos sus datos.</div></div>`;
 }
-const toggleCreate = el => { if (gc(el, 'npe') === '3' && gc(el, 'ptype') !== 'event') { const b = el.querySelector('.chips[data-name=ptype] [data-v=event]'); if (b) b.click(); } el.querySelector('[data-sec=evd]').classList.toggle('hid', gc(el, 'ptype') !== 'event'); const n = gc(el, 'npe'); el.querySelector('[data-sec=shr]').classList.toggle('hid', n === '1'); };
+const toggleCreate = el => { el.querySelector('[data-sec=evd]').classList.toggle('hid', gc(el, 'ptype') !== 'event'); const n = gc(el, 'npe'); el.querySelector('[data-sec=shr]').classList.toggle('hid', n === '1'); };
 const doCreate = el => { const type = gc(el, 'ptype') || 'couple'; const sm = gv(el, 'smail').trim().toLowerCase(), npe = gc(el, 'npe') || '2'; backend.createHome(gv(el, 'pname').trim() || (type === 'event' ? 'Mi evento' : 'Nuestro hogar'), type, { start: gv(el, 'start'), end: gv(el, 'end'), npe, share: npe !== '1' && /^\S+@\S+\.\S+$/.test(sm) ? { mail: sm, role: gc(el, 'srole') || 'admin' } : null }); };
 function newProfileModal() { openModal({ title: 'Nuevo perfil', body: createFormHTML(true), onOpen: el => { el.addEventListener('chip', () => toggleCreate(el)); toggleCreate(el); }, actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, { label: 'Crear', fn: doCreate }] }); }
 function profilesModal() {
@@ -422,16 +427,16 @@ const empty = (icon, title, text, btn) => `<div class="empty"><div class="ei">${
 const li = (act, id, left, title, sub, right, cls) => `<button class="li ${cls || ''}" data-act="${act}" data-id="${esc(id)}">${left ? `<span class="lf">${left}</span>` : ''}<span class="lt"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span><span class="lr">${right || ''}</span></button>`;
 
 /* ---------- Pareja: Inicio ---------- */
-const accum = m => { const st = S().start; if (!st || !st.m || m < st.m) return null; const o = { A: +st.A || 0, B: +st.B || 0 }; let x = st.m, n = 0; while (x <= m && n++ < 60) { const k = compute(x); o.A += k.left.A; o.B += k.left.B; x = addM(x, 1); } return o; };
+const accum = m => { const st = S().start; if (!st || !st.m || m < st.m) return null; const o = Object.fromEntries(PIDS().map(i => [i, +st[i] || 0])); let x = st.m, n = 0; while (x <= m && n++ < 60) { const k = compute(x); PIDS().forEach(i => { o[i] += k.left[i]; }); x = addM(x, 1); } return o; };
 function startModal() {
   const st = S().start || { m: curMonth(), A: '', B: '' };
-  openModal({ title: '🏁 Saldo inicial y reinicio', body: fld('Empezar a contar desde', `<input type="month" name="m" value="${esc(st.m)}">`, 'No se borra nada: los meses anteriores quedan guardados y se ven en Reportes. Desde este mes se suma lo que sobra de cada mes al saldo inicial de cada uno.') + fld('Saldo inicial de ' + personName('A'), numInp('a', st.A, '0')) + fld('Saldo inicial de ' + personName('B'), numInp('b', st.B, '0')),
-    actions: [S().start && { label: 'Quitar', cls: 'danger', fn: () => { delete S().start; backend.saveSettings(); render(); } }, { label: 'Cancelar', cls: 'sec', fn: () => { } }, { label: 'Guardar', fn: el => { S().start = { m: gv(el, 'm') || curMonth(), A: num(gv(el, 'a')), B: num(gv(el, 'b')) }; backend.saveSettings(); render(); } }].filter(Boolean) });
+  openModal({ title: '🏁 Saldo inicial y reinicio', body: fld('Empezar a contar desde', `<input type="month" name="m" value="${esc(st.m)}">`, 'No se borra nada: los meses anteriores quedan guardados y se ven en Reportes. Desde este mes se suma lo que sobra de cada mes al saldo inicial de cada uno.') + PIDS().map(i => fld('Saldo inicial de ' + personName(i), numInp('s_' + i, st[i], '0'))).join(''),
+    actions: [S().start && { label: 'Quitar', cls: 'danger', fn: () => { delete S().start; backend.saveSettings(); render(); } }, { label: 'Cancelar', cls: 'sec', fn: () => { } }, { label: 'Guardar', fn: el => { S().start = { m: gv(el, 'm') || curMonth(), ...Object.fromEntries(PIDS().map(i => [i, num(gv(el, 's_' + i))])) }; backend.saveSettings(); render(); } }].filter(Boolean) });
 }
 function paidOf(m) {
-  const o = { A: 0, B: 0, C: 0, cA: 0, cB: 0 };
-  activeFixed(m).forEach(f => { const py = payOf('fx', f.id, m); if (!py) return; const w = py.by === 'B' ? 'B' : py.by === 'C' ? 'C' : 'A'; o[w] += f.amt; if (f.kind === 'comun' && w !== 'C') o['c' + w] += f.amt; });
-  store.vars.filter(v => (v.date || '').slice(0, 7) === m && v.pd !== false).forEach(v => { const w = v.kind === 'comun' ? (v.paidBy === 'B' ? 'B' : v.paidBy === 'C' ? 'C' : 'A') : (v.p === 'B' ? 'B' : 'A'); o[w] += v.amt; if (v.kind === 'comun' && w !== 'C') o['c' + w] += v.amt; });
+  const ids = PIDS(), o = { C: 0 }; ids.forEach(i => { o[i] = 0; o['c' + i] = 0; });
+  activeFixed(m).forEach(f => { const py = payOf('fx', f.id, m); if (!py) return; const w = ids.includes(py.by) ? py.by : py.by === 'C' ? 'C' : 'A'; o[w] += f.amt; if (f.kind === 'comun' && w !== 'C') o['c' + w] += f.amt; });
+  store.vars.filter(v => (v.date || '').slice(0, 7) === m && v.pd !== false).forEach(v => { const w = v.kind === 'comun' ? (ids.includes(v.paidBy) ? v.paidBy : v.paidBy === 'C' ? 'C' : 'A') : (ids.includes(v.p) ? v.p : 'A'); o[w] += v.amt; if (v.kind === 'comun' && w !== 'C') o['c' + w] += v.amt; });
   return o;
 }
 const dis = k => (ui.dis || {})[k + '|' + ui.month];
@@ -484,23 +489,24 @@ function budgetsCard(m) {
   return `<div class="card"><div class="ch"><h2>📏 Presupuestos</h2>${isAdmin() ? '<button class="lnk" data-act="m-budgets">Editar</button>' : ''}</div>${ks.map(k => { const p = (sp[k] || 0) / B[k]; return `<div class="cat"><div class="row2"><span>${esc(k)}</span><b class="${p >= 1 ? 'bad' : ''}">${fmt(sp[k] || 0)} de ${fmt(B[k])}</b></div><div class="bar thin"><i style="width:${Math.min(100, p * 100)}%;background:${p >= 1 ? 'var(--bad)' : p >= .8 ? 'var(--gold)' : 'var(--ok)'}"></i></div></div>`; }).join('')}</div>`;
 }
 function vResumen() {
-  const m = ui.month, c = compute(m), P = S(), total = c.apA + c.apB || 1;
+  const m = ui.month, c = compute(m), P = S(), ids = PIDS(), total = sumP(c.ap) || 1;
   if (!store.incomes.length && !store.fixed.length) return `<div class="card hero"><h2>👋 Empecemos</h2><p>En 3 pasos sabés cuánto pone cada uno:</p>
     <div class="steps"><button data-act="addinc"><b>1</b> Cargá lo que cobra cada uno</button><button data-act="addfix"><b>2</b> Cargá los gastos fijos (alquiler, servicios…)</button><button data-act="menu-names"><b>3</b> Poné sus nombres</button></div>
     <p class="mut">Después acá aparece el reparto del mes.</p></div>`;
-  const diff = Math.abs((c.leftBVPct.A || 0) - (c.leftBVPct.B || 0));
+  const wi = ids.filter(i => c.tot[i] > 0), pctv = wi.map(i => c.leftBVPct[i]), hiP = wi.reduce((b, i) => c.leftBVPct[i] > c.leftBVPct[b] ? i : b, wi[0]), loP = wi.reduce((b, i) => c.leftBVPct[i] < c.leftBVPct[b] ? i : b, wi[0]), diff = wi.length > 1 ? Math.max(...pctv) - Math.min(...pctv) : 0;
   const bl = c.budget - c.spentCommonTot;
   const pend = activeFixed(m).filter(f => !payOf('fx', f.id, m));
-  const outOf = x => x.tot.A + x.tot.B - x.left.A - x.left.B, inTot = c.tot.A + c.tot.B + c.jointIn, out = outOf(c), q = c.left.A + c.left.B, pm = compute(prevMonth(m)), pout = outOf(pm), dlt = pout > 0 ? (out - pout) / pout : NaN;
-  const pd = paidOf(m), paidTot = pd.A + pd.B + pd.C, real = inTot - paidTot, shareA = c.shA - c.fundAmt * c.fMain + c.spentCommonTot * c.fVar, share = { A: shareA, B: c.Cfixed + c.spentCommonTot - shareA };
-  const stp = total >= 100000 ? 5000 : 1000, kp = compute(prevMonth(m)), carry = (kp.apA + kp.apB) > 0 ? kp.apA - Math.round(kp.apA / stp) * stp : 0;
-  const rsA = Math.min(c.apA + c.apB, Math.max(0, Math.round((c.apA + carry) / stp) * stp)), rs = { A: rsA, B: c.apA + c.apB - rsA }, rdiff = c.apA - rsA, fr = { A: rs.A / total, B: rs.B / total };
+  const outOf = x => sumP(x.tot) - sumP(x.left), inTot = sumP(c.tot) + c.jointIn, out = outOf(c), q = sumP(c.left), pm = compute(prevMonth(m)), pout = outOf(pm), dlt = pout > 0 ? (out - pout) / pout : NaN;
+  const pd = paidOf(m), paidTot = sumP(pd) + pd.C, real = inTot - paidTot, share = Object.fromEntries(ids.map(i => [i, c.sh[i] - c.fundAmt * c.fm[i] + c.spentCommonTot * c.fv[i]]));
+  const stp = total >= 100000 ? 5000 : 1000, kp = compute(prevMonth(m)), kpT = sumP(kp.ap), carry = Object.fromEntries(ids.map(i => [i, kpT > 0 ? kp.ap[i] - Math.round(kp.ap[i] / stp) * stp : 0]));
+  const rs = {}; let racc = 0; ids.forEach((i, k) => { if (k < ids.length - 1) { rs[i] = Math.max(0, Math.round((c.ap[i] + carry[i]) / stp) * stp); racc += rs[i]; } }); rs[ids[ids.length - 1]] = Math.max(0, sumP(c.ap) - racc);
+  const rdiff = c.ap.A - rs.A, fr = Object.fromEntries(ids.map(i => [i, rs[i] / total]));
   const recent = [...store.vars].sort((a, b) => (a.date || '') < (b.date || '') ? 1 : -1).slice(0, 4), rol = myRole();
   const ownr = isOwner() || (backend && backend.demo), planned = activeFixed(m).reduce((s, f) => s + f.amt, 0) + store.vars.filter(v => (v.date || '').slice(0, 7) === m).reduce((s, v) => s + v.amt, 0), toPay = Math.max(0, planned - paidTot), mine_ = ownr ? real : c.tot.B + c.jointIn - pd.B;
   const st = (l, v, cl) => `<div><span class="mut">${l}</span><b class="${cl || ''}">${fmt(v)}</b></div>`;
   const bal = `<div class="card bal"><h2>Balance de ${esc(mesLargo(m))}</h2><div class="big ${mine_ < 0 ? 'bad' : 'ok'}">${fmt(mine_)}</div><div class="mut">${ownr ? 'te queda este mes' : 'te queda a vos este mes'}</div>
-  <div class="bsec">Ingresos</div><div class="trio t3">${ownr ? st(personName('A'), c.tot.A) : ''}${st(personName('B'), c.tot.B)}${c.jointIn ? st('Conjuntos', c.jointIn) : ''}</div>
-  ${ownr && accum(m) ? `<div class="mut sm" style="margin-top:8px">Acumulado desde ${esc(monthLabel(S().start.m))}: ${personName('A')} <b>${fmt(accum(m).A)}</b> · ${personName('B')} <b>${fmt(accum(m).B)}</b></div>` : ''}
+  <div class="bsec">Ingresos</div><div class="trio t3">${(ownr ? ids : ['B']).map(i => st(personName(i), c.tot[i])).join('')}${c.jointIn ? st('Conjuntos', c.jointIn) : ''}</div>
+  ${ownr && accum(m) ? `<div class="mut sm" style="margin-top:8px">Acumulado desde ${esc(monthLabel(S().start.m))}: ${ids.map(i => personName(i) + ' <b>' + fmt(accum(m)[i]) + '</b>').join(' · ')}</div>` : ''}
   <div class="bsec">Gastos</div><div class="trio t3">${st('Pagado', paidTot)}${st('Por pagar', toPay)}${st('Total', planned)}</div>
   ${qaTiles()}</div>${budgetAlerts(m)}`;
   const goalsC = store.goals.length ? `<div class="card"><div class="ch"><h2>Metas</h2><button class="chp" data-act="m-goals">Ver todas</button></div>${store.goals.filter(g => (g.saved || 0) < (g.target || 1)).slice(0, 3).map(g => `<div class="goal">${li('goal-edit', g.id, g.emoji || '🎯', esc(g.name), pc((g.saved || 0) / (g.target || 1)) + ' de ' + gFmt(g.target, g), gFmt(g.saved || 0, g))}<div class="bar thin"><i style="width:${Math.min(100, (g.saved || 0) / (g.target || 1) * 100)}%;background:var(--accent)"></i></div></div>`).join('') || '<p class="mut">Todas las metas alcanzadas 🎉</p>'}</div>` : '';
@@ -509,17 +515,17 @@ function vResumen() {
   const head = `${bal}${c.tot.A === 0 || c.tot.B === 0 ? note('inc', `Falta el ingreso de <b>${personName(c.tot.A === 0 ? 'A' : 'B')}</b> en ${esc(mesLargo(m))}. <button class="lnk" data-act="addinc">➕ Cargarlo</button>`) : ''}`;
   const pn = {};
   pn.pone = `<div class="card hero"><div class="ch"><h2>Este mes cada uno pone</h2><span class="hb">${waBtn}<button class="info" data-act="help" data-k="reparto">ⓘ</button></span></div>
-  <div class="duo">${['A', 'B'].map(p => { const ap = rs[p]; return `<div class="tile">${dot(p)}<span class="who">${personName(p)}</span><div class="big">${fmt(ap)}</div><div class="mut">${pc(ap / total)} del total · ${pc(c.tot[p] > 0 ? ap / c.tot[p] : NaN)} de su ingreso</div></div>`; }).join('')}</div>
-  <div class="bar"><i style="width:${c.apA / total * 100}%;background:#fff"></i><i style="width:${c.apB / total * 100}%;background:rgba(255,255,255,.4)"></i></div>
-  <div class="row2"><span>Total común: <b>${fmt(c.apA + c.apB)}</b>${Math.abs(rdiff) >= 1 ? `<small class="mut"> · redondeado, ajuste ${fmt(Math.abs(rdiff))} el mes que viene</small>` : ''}</span>${isAdmin() ? `<button class="gear" data-act="menu-reparto" aria-label="Configurar reparto" title="Configurar reparto">⚙️</button>` : `<span class="mut sm">${esc(METHODS[P.method])}</span>`}</div></div>`;
+  <div class="duo">${ids.map(p => { const ap = rs[p]; return `<div class="tile">${dot(p)}<span class="who">${personName(p)}</span><div class="big">${fmt(ap)}</div><div class="mut">${pc(ap / total)} del total · ${pc(c.tot[p] > 0 ? ap / c.tot[p] : NaN)} de su ingreso</div></div>`; }).join('')}</div>
+  <div class="bar">${ids.map((i, k) => `<i style="width:${c.ap[i] / total * 100}%;background:rgba(255,255,255,${Math.max(.2, 1 - k * .25)})"></i>`).join('')}</div>
+  <div class="row2"><span>Total común: <b>${fmt(sumP(c.ap))}</b>${Math.abs(rdiff) >= 1 ? `<small class="mut"> · redondeado, ajuste ${fmt(Math.abs(rdiff))} el mes que viene</small>` : ''}</span>${isAdmin() ? `<button class="gear" data-act="menu-reparto" aria-label="Configurar reparto" title="Configurar reparto">⚙️</button>` : `<span class="mut sm">${esc(METHODS[P.method])}</span>`}</div></div>`;
   pn.queda = `<div class="card"><div class="ch"><h2>Lo que le queda a cada uno</h2><button class="info" data-act="help" data-k="quedan">ⓘ</button></div>
-  <div class="duo">${['A', 'B'].map(p => { const cc = pd.C * fr[p], sd = c.tot[p] - pd[p] - cc; return `<div class="tile">${dot(p)}<span class="who">${personName(p)}</span><div class="big ${sd < 0 ? 'bad' : 'ok'}">${fmt(sd)}</div><div class="mut">cobra ${fmt(c.tot[p])} · pagó ${fmt(pd[p])}${cc > 0 ? ' · cuenta común ' + fmt(cc) : ''}</div><div class="mut sm">de lo común pagó ${fmt(pd['c' + p])} · le toca ${fmt(Math.round(share[p] / stp) * stp)}</div></div>`; }).join('')}</div>
+  <div class="duo">${ids.map(p => { const cc = pd.C * fr[p], sd = c.tot[p] - pd[p] - cc; return `<div class="tile">${dot(p)}<span class="who">${personName(p)}</span><div class="big ${sd < 0 ? 'bad' : 'ok'}">${fmt(sd)}</div><div class="mut">cobra ${fmt(c.tot[p])} · pagó ${fmt(pd[p])}${cc > 0 ? ' · cuenta común ' + fmt(cc) : ''}</div><div class="mut sm">de lo común pagó ${fmt(pd['c' + p])} · le toca ${fmt(Math.round(share[p] / stp) * stp)}</div></div>`; }).join('')}</div>
   <div class="hnt">Se actualiza solo al marcar pagos y gastos, según quién pagó. Verde: sobra. Rojo: falta.</div>
-  ${diff > 0.03 && c.tot.A > 0 && c.tot.B > 0 ? note('pts', `Después de pagar lo común, a ${personName(c.leftBVPct.A > c.leftBVPct.B ? 'A' : 'B')} le sobra el ${pc(Math.max(c.leftBVPct.A, c.leftBVPct.B))} de su ingreso y a ${personName(c.leftBVPct.A > c.leftBVPct.B ? 'B' : 'A')} el ${pc(Math.min(c.leftBVPct.A, c.leftBVPct.B))}.${isAdmin() ? ' <button class="lnk" data-act="menu-reparto">⚙️ Cambiar reparto</button>' : ''}`) : ''}
+  ${diff > 0.03 && wi.length > 1 ? note('pts', `Después de pagar lo común, a ${personName(hiP)} le sobra el ${pc(c.leftBVPct[hiP])} de su ingreso y a ${personName(loP)} el ${pc(c.leftBVPct[loP])}.${isAdmin() ? ' <button class="lnk" data-act="menu-reparto">⚙️ Cambiar reparto</button>' : ''}`) : ''}
   <button class="lnk" data-act="detail">🧮 Ver cuentas paso a paso</button></div>`;
   pn.vars = `<div class="card"><h2>Gastos variables comunes</h2>
   ${c.budget > 0 ? `<div class="bar thin"><i style="width:${Math.min(100, c.spentCommonTot / c.budget * 100)}%;background:${bl < 0 ? 'var(--bad)' : 'var(--ok)'}"></i></div><div>Gastado ${fmt(c.spentCommonTot)} de ${fmt(c.budget)} · <b class="${bl < 0 ? 'bad' : 'ok'}">${bl < 0 ? 'te pasaste ' + fmt(-bl) : 'quedan ' + fmt(bl)}</b></div>` : `<div>Gastado: <b>${fmt(c.spentCommonTot)}</b></div><div class="mut">Podés fijar un presupuesto mensual en Más → Cómo repartimos.</div>`}
-  ${c.spentCommon.A || c.spentCommon.B ? note('dev', `A devolver desde la cuenta común: ${c.spentCommon.A ? `${personName('A')} ${fmt(c.spentCommon.A)}` : ''} ${c.spentCommon.B ? `${personName('B')} ${fmt(c.spentCommon.B)}` : ''}`) : ''}
+  ${ids.some(i => c.spentCommon[i]) ? note('dev', `A devolver desde la cuenta común: ${ids.filter(i => c.spentCommon[i]).map(i => personName(i) + ' ' + fmt(c.spentCommon[i])).join(' · ')}`) : ''}
   ${c.vc.slice(0, 5).map(v => li('vr-edit', v.id, '🧾', esc(v.desc) + (v.pd === false ? ' · sin pagar' : ''), esc(dm(v.date)) + ' · pagó ' + personName(v.paidBy), fmt(v.amt))).join('')}${c.vc.length > 5 ? `<button class="lnk" data-act="gtab-vars">Ver los ${c.vc.length}</button>` : ''}</div>`;
   pn.cats = c.vs.length ? `<div class="card"><h2>Gastos por categoría</h2>${catChart(c.vs)}</div>` : '';
   const dopen = store.debts.filter(d => (d.amt || 0) - (d.paid || 0) > 0);
@@ -530,15 +536,15 @@ function vResumen() {
 }
 function detailModal() {
   const c = compute(ui.month);
-  const blk = p => `<div class="card"><h2>${dot(p)} ${personName(p)}</h2>${kv('Ingresos', fmt(c.tot[p]))}${kv('− Gastos personales y deudas', fmt(c.pers[p]))}${kv('− Aporte a lo común', fmt(p === 'A' ? c.apA : c.apB))}${kv('= Sobra', fmt(c.leftBV[p]) + ' · ' + pc(c.leftBVPct[p]), 'sep')}${kv('− Personales variables', fmt(c.persVar[p]))}${kv('= Queda', fmt(c.left[p]) + ' · ' + pc(c.leftPct[p]), 'tot')}</div>`;
-  openModal({ title: 'Cuentas del mes', body: blk('A') + blk('B') + `<p class="mut">Común: fijos ${fmt(c.Cfixed)} · ahorro/fondo ${fmt(c.fundAmt)} · variables ${fmt(c.budget)}</p>`, actions: [{ label: 'Cerrar', fn: () => { } }] });
+  const blk = p => `<div class="card"><h2>${dot(p)} ${personName(p)}</h2>${kv('Ingresos', fmt(c.tot[p]))}${kv('− Gastos personales y deudas', fmt(c.pers[p]))}${kv('− Aporte a lo común', fmt(c.ap[p]))}${kv('= Sobra', fmt(c.leftBV[p]) + ' · ' + pc(c.leftBVPct[p]), 'sep')}${kv('− Personales variables', fmt(c.persVar[p]))}${kv('= Queda', fmt(c.left[p]) + ' · ' + pc(c.leftPct[p]), 'tot')}</div>`;
+  openModal({ title: 'Cuentas del mes', body: PIDS().map(blk).join('') + `<p class="mut">Común: fijos ${fmt(c.Cfixed)} · ahorro/fondo ${fmt(c.fundAmt)} · variables ${fmt(c.budget)}</p>`, actions: [{ label: 'Cerrar', fn: () => { } }] });
 }
 
 /* ---------- Pareja: Ingresos ---------- */
 function vIngresos() {
   const m = ui.month, list = ordRows('incomes', incomesOf(m)), c = compute(m);
   const prevHas = store.incomes.some(i => i.m === prevMonth(m) && i.rep !== 'monthly');
-  return `${list.length ? `<div class="card sum"><div class="duo">${['A', 'B'].map(p => `<div>${dot(p)}<span class="who">${personName(p)}</span><div class="big">${fmt(c.tot[p])}</div></div>`).join('')}</div></div>` : ''}
+  return `${list.length ? `<div class="card sum"><div class="duo">${PIDS().map(p => `<div>${dot(p)}<span class="who">${personName(p)}</span><div class="big">${fmt(c.tot[p])}</div></div>`).join('')}</div></div>` : ''}
   ${list.map(i => li('inc-edit', i.id, dot(i.p), esc(i.desc), `${personName(i.p)}${i.rep === 'monthly' ? ' · todos los meses' : ''}${i.counts ? '' : ' · no cuenta para repartir'}`, fmt(i.amt))).join('') ||
     empty('💵', 'Sin ingresos en ' + esc(mesLargo(m)), 'Cargá lo que cobra cada uno para calcular el reparto.', `<button class="btn" data-act="addinc">Agregar ingreso</button>`)}
   ${prevHas && !list.length ? `<button class="btn sec wide" data-act="inc-copy">Copiar los de ${esc(mesLargo(prevMonth(m)))}</button>` : ''}`;
@@ -548,7 +554,7 @@ function incomeModal(id) {
   const rep0 = it.rep || 'once';
   openModal({
     title: old ? 'Editar ingreso' : 'Nuevo ingreso',
-    body: fld('¿De quién?', chips('p', [['A', nA()], ['B', nB()], ['C', '🏦 Conjunto']], it.p)) + fld('Concepto', inp('desc', it.desc, 'placeholder="Sueldo, aguinaldo, bono…"')) + fld('Monto', numInp('amt', it.amt, '0')) +
+    body: fld('¿De quién?', chips('p', [...pch(), ['C', '🏦 Conjunto']], it.p)) + fld('Concepto', inp('desc', it.desc, 'placeholder="Sueldo, aguinaldo, bono…"')) + fld('Monto', numInp('amt', it.amt, '0')) +
       freqHTML(rep0, 0, old ? [['once', 'Una vez'], ['monthly', '🔁 Todos los meses']] : [['once', 'Una vez'], ['monthly', '🔁 Todos los meses'], ['cuotas', '🧩 En cuotas']], `<div data-sec="mo" class="${rep0 === 'monthly' ? '' : 'hid'}"><details class="mini"${it.to ? ' open' : ''}><summary>Hasta cuándo</summary>${fld('Último mes', `<input type="month" name="to" value="${esc(it.to || '')}">`, 'Vacío = sigue todos los meses. Si te aumentan, poné “Hasta” a este y cargá uno nuevo.')}</details></div>`) +
       sw('pv', pvOn(old), PVL) + fld('Mes (primero o único)', `<input type="month" name="m" value="${esc(it.m)}">`) + sw('counts', it.counts !== false, 'Cuenta para repartir los gastos') + `<div class="hnt">Apagalo en ingresos únicos (aguinaldo, bono) si no querés que cambien el reparto.</div>`,
     onOpen: freqBind,
@@ -587,7 +593,7 @@ function fixedModal(id) {
     title: old ? 'Editar gasto fijo' : 'Nuevo gasto fijo',
     body: fld('Concepto', inp('desc', it.desc, 'placeholder="Alquiler, internet, gimnasio…"')) + fld('Monto (por mes o por cuota)', numInp('amt', it.amt, '0')) +
       freqHTML(it.n ? 'cuotas' : 'monthly', it.n, [['monthly', '🔁 Todos los meses'], ['cuotas', '🧩 En cuotas']]) +
-      fld('¿Quién lo paga?', chips('who', [['C', '👫 Los dos'], ['A', nA()], ['B', nB()]], who0)) +
+      fld('¿Quién lo paga?', chips('who', [['C', '👫 Todos'], ...pch()], who0)) +
       `<div data-sec="com" class="${who0 === 'C' ? '' : 'hid'}">${fld('¿Cómo se reparte?', chips('ov', [['def', 'Como el resto'], ['prop', 'Según ingresos'], ['half', '50 y 50'], ['custom', 'Otro %']], it.ov || 'def'))}<div data-sec="pct" class="${it.ov === 'custom' ? '' : 'hid'}">${fld('% que paga ' + nA(), numInp('pctA', it.pctA ?? 50, '50'), 'El resto lo paga ' + nB() + '.')}</div></div>
       <div data-sec="per" class="${who0 === 'C' ? 'hid' : ''}">${sw('ded', it.ded !== false, 'Descontarlo de su ingreso antes de repartir')}<div class="hnt">Si es una deuda o gasto propio, se resta de lo que cobra antes de calcular cuánto aporta a lo común.</div></div>
       ${fld('Vence el día del mes (opcional)', numInp('due', it.due || '', 'Ej: 10'), 'Te marco en Inicio cuando falten 3 días o menos.')}
@@ -615,7 +621,7 @@ function varModal(id) {
       fld('Categoría (escribí la que quieras)', inp('cat', it.cat, 'placeholder="Comida"') + sugs('cat', cats)) +
       fld('Fecha', `<input type="date" name="date" value="${esc(it.date)}">`) + fileFld('file', it.fid) +
       sw('pv', pvOn(old), PVL) + `<div class="${S().ownSel === false ? 'hid' : ''}">${fld('¿De quién es?', chips('kind', [['comun', '👫 Conjunto'], ['personal', '👤 De una persona']], S().ownSel === false ? 'comun' : it.kind))}</div>` +
-      fld('¿Quién lo pagó?', chips('who', [['A', nA()], ['B', nB()], ['C', '🏦 Cuenta común']], who0)) + sw('paid', it.pd !== false, 'Ya está pagado') + `<div class="hnt" data-h="c">Si lo pagó uno con su plata, queda “a devolver” desde la cuenta común.</div>`,
+      fld('¿Quién lo pagó?', chips('who', [...pch(), ['C', '🏦 Cuenta común']], who0)) + sw('paid', it.pd !== false, 'Ya está pagado') + `<div class="hnt" data-h="c">Si lo pagó uno con su plata, queda “a devolver” desde la cuenta común.</div>`,
     onOpen: el => { const sync = () => { const per = gc(el, 'kind') === 'personal'; const c = el.querySelector('.chips[data-name=who] .chip[data-v=C]'); c.classList.toggle('hid', per); if (per && c.classList.contains('on')) { c.classList.remove('on'); el.querySelector('.chips[data-name=who] .chip[data-v=A]').classList.add('on'); } el.querySelector('[data-h=c]').classList.toggle('hid', per); }; sync(); freqBind(el); el.addEventListener('chip', sync); },
     actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(it.desc, () => rmItem('vars', it.id)) }, delGrp('vars', it), {
       label: 'Guardar', fn: async el => {
@@ -623,8 +629,8 @@ function varModal(id) {
         const kind = gc(el, 'kind') || 'comun', w = gc(el, 'who') || 'A', date = gv(el, 'date') || it.date;
         const fid = await saveFile(el, 'file', it.fid);
         ui.month = date.slice(0, 7); setUI();
-        if (!old && gc(el, 'rep') === 'cuotas') { const q = readCuotas(el, amt), g = uid(), dd = date.slice(8, 10); const dsc = gv(el, 'desc').trim() || 'Gasto'; for (let k = 0; k < q.n; k++) saveItem('vars', { ...it, id: uid(), grp: g, fid: k ? '' : fid, desc: `${dsc} (${k + 1}/${q.n})`, cat: gv(el, 'cat').trim(), amt: q.per, date: addM(date.slice(0, 7), k) + '-' + String(Math.min(+dd, 28)).padStart(2, '0'), kind, pd: gb(el, 'paid'), paidBy: kind === 'comun' ? w : 'A', p: kind === 'comun' ? (it.p || 'A') : (w === 'B' ? 'B' : 'A') }); return; }
-        saveItem('vars', { ...it, fid, desc: gv(el, 'desc').trim() || 'Gasto', cat: gv(el, 'cat').trim(), amt, date, kind, pd: gb(el, 'paid'), paidBy: kind === 'comun' ? w : 'A', p: kind === 'comun' ? (it.p || 'A') : (w === 'B' ? 'B' : 'A') });
+        if (!old && gc(el, 'rep') === 'cuotas') { const q = readCuotas(el, amt), g = uid(), dd = date.slice(8, 10); const dsc = gv(el, 'desc').trim() || 'Gasto'; for (let k = 0; k < q.n; k++) saveItem('vars', { ...it, id: uid(), grp: g, fid: k ? '' : fid, desc: `${dsc} (${k + 1}/${q.n})`, cat: gv(el, 'cat').trim(), amt: q.per, date: addM(date.slice(0, 7), k) + '-' + String(Math.min(+dd, 28)).padStart(2, '0'), kind, pd: gb(el, 'paid'), paidBy: kind === 'comun' ? w : 'A', p: kind === 'comun' ? (it.p || 'A') : (PIDS().includes(w) ? w : 'A') }); return; }
+        saveItem('vars', { ...it, fid, desc: gv(el, 'desc').trim() || 'Gasto', cat: gv(el, 'cat').trim(), amt, date, kind, pd: gb(el, 'paid'), paidBy: kind === 'comun' ? w : 'A', p: kind === 'comun' ? (it.p || 'A') : (PIDS().includes(w) ? w : 'A') });
       }
     }].filter(Boolean)
   });
@@ -635,7 +641,7 @@ function fxPayModal(id) {
   const f = store.fixed.find(x => x.id === id); if (!f) return; const m = ui.month, py = payOf('fx', id, m);
   openModal({
     title: esc(f.desc) + ' · ' + esc(mesLargo(m)),
-    body: `<p class="mut">Monto: <b>${fmt(fxAmt(f, m))}</b> · ${kindTxt(f)}</p>` + fld('¿Quién lo pagó?', chips('by', [['A', nA()], ['B', nB()], ['C', '🏦 Cuenta común']], py ? py.by : (f.kind === 'comun' ? 'A' : f.p))) +
+    body: `<p class="mut">Monto: <b>${fmt(fxAmt(f, m))}</b> · ${kindTxt(f)}</p>` + fld('¿Quién lo pagó?', chips('by', [...pch(), ['C', '🏦 Cuenta común']], py ? py.by : (f.kind === 'comun' ? 'A' : f.p))) +
       fld('Fecha de pago', `<input type="date" name="date" value="${esc(py ? py.date : todayStr())}">`) + fileFld('file', py && py.fid) + fld('Nota (opcional)', inp('note', py ? py.note : '', 'placeholder="Ej: pagado por Mercado Pago"')),
     actions: [py && { label: 'Quitar pago', cls: 'danger', fn: () => { if (py.fid) backend.delFile(py.fid); backend.remove('pays', py.id); } }, {
       label: 'Guardar', fn: async el => { const fid = await saveFile(el, 'file', py && py.fid); backend.upsert('pays', { ...(py || { id: uid(), kind: 'fx', ref: id, m }), by: gc(el, 'by') || 'A', date: gv(el, 'date'), note: gv(el, 'note').trim(), fid, amt: fxAmt(f, m) }); }
@@ -644,8 +650,8 @@ function fxPayModal(id) {
 }
 function coupleReport() {
   const m = ui.month, c = compute(m), P = S(), fx = activeFixed(m), ok = fx.filter(f => payOf('fx', f.id, m)), pend = fx.filter(f => !payOf('fx', f.id, m));
-  return `*${P.title} · ${mesLargo(m)}*\n\n*Cada uno pone*\n• ${P.nameA}: ${fmt(c.apA)}\n• ${P.nameB}: ${fmt(c.apB)}\nTotal común: ${fmt(c.apA + c.apB)}\n\n*Les queda*\n• ${P.nameA}: ${fmt(c.left.A)} (${pc(c.leftPct.A)})\n• ${P.nameB}: ${fmt(c.left.B)} (${pc(c.leftPct.B)})` +
-    (ok.length ? `\n\n*Pagado ✅*\n` + ok.map(f => { const y = payOf('fx', f.id, m); return `• ${f.desc}: ${fmt(f.amt)} (${y.by === 'A' ? P.nameA : y.by === 'B' ? P.nameB : 'cuenta común'})`; }).join('\n') : '') +
+  return `*${P.title} · ${mesLargo(m)}*\n\n*Cada uno pone*\n${PIDS().map(i => '• ' + nm(i) + ': ' + fmt(c.ap[i])).join('\n')}\nTotal común: ${fmt(sumP(c.ap))}\n\n*Les queda*\n${PIDS().map(i => '• ' + nm(i) + ': ' + fmt(c.left[i]) + ' (' + pc(c.leftPct[i]) + ')').join('\n')}` +
+    (ok.length ? `\n\n*Pagado ✅*\n` + ok.map(f => { const y = payOf('fx', f.id, m); return `• ${f.desc}: ${fmt(f.amt)} (${PIDS().includes(y.by) ? nm(y.by) : 'cuenta común'})`; }).join('\n') : '') +
     (pend.length ? `\n\n*Falta pagar ⏳*\n` + pend.map(f => `• ${f.desc}: ${fmt(f.amt)}`).join('\n') : '');
 }
 
@@ -658,18 +664,18 @@ function catChart(vs) {
   return `<div class="dnt"><svg viewBox="0 0 120 120" width="120" height="120" role="img" aria-label="Gastos por categoría">${arcs}<text x="60" y="64" text-anchor="middle" font-size="12" font-weight="700" fill="var(--ink)">${E.length}</text></svg><div class="lg">${E.map(([k, v], i) => `<div><i style="background:${PAL[i % PAL.length]}"></i>${esc(k)} <b>${fmt(v)}</b> <small>${pc(v / T)}</small></div>`).join('')}</div></div>`;
 }
 function personChart(c) {
-  const rows = ['A', 'B'].map(p => { const i = c.tot[p], g = c.pers[p] + (p === 'A' ? c.apA : c.apB) + c.persVar[p]; return { p, i, g }; }), mx = Math.max(1, ...rows.flatMap(r => [r.i, r.g]));
+  const rows = PIDS().map(p => { const i = c.tot[p], g = c.pers[p] + c.ap[p] + c.persVar[p]; return { p, i, g }; }), mx = Math.max(1, ...rows.flatMap(r => [r.i, r.g]));
   return rows.map(r => `<div class="pc"><div class="row2"><span>${dot(r.p)} ${personName(r.p)}</span><small class="mut">queda ${fmt(r.i - r.g)}</small></div><div class="bar thin"><i style="width:${r.i / mx * 100}%;background:var(--ok)"></i></div><div class="bar thin"><i style="width:${r.g / mx * 100}%;background:var(--bad)"></i></div></div>`).join('') + '<div class="mut sm"><span class="ok">■</span> ingresos <span class="bad">■</span> gastos</div>';
 }
 function yearCard(m) {
   const y = m.slice(0, 4), ms = Array.from({ length: 12 }, (_, i) => y + '-' + String(i + 1).padStart(2, '0')), K = ms.map(x => compute(x));
-  const T = { iA: 0, iB: 0, gA: 0, gB: 0, j: 0 }; const inc = [], gas = [];
-  K.forEach(k => { const iv = k.tot.A + k.tot.B + k.jointIn, gv_ = k.pers.A + k.pers.B + k.apA + k.apB + k.persVar.A + k.persVar.B; inc.push(iv); gas.push(gv_); T.iA += k.tot.A; T.iB += k.tot.B; T.j += k.jointIn; T.gA += k.pers.A + k.apA + k.persVar.A; T.gB += k.pers.B + k.apB + k.persVar.B; });
+  const T = { i: {}, g: {}, j: 0 }; const inc = [], gas = [];
+  K.forEach(k => { const iv = sumP(k.tot) + k.jointIn, gv_ = sumP(k.pers) + sumP(k.ap) + sumP(k.persVar); inc.push(iv); gas.push(gv_); PIDS().forEach(p => { T.i[p] = (T.i[p] || 0) + k.tot[p]; T.g[p] = (T.g[p] || 0) + k.pers[p] + k.ap[p] + k.persVar[p]; }); T.j += k.jointIn; });
   const mx = Math.max(1, ...inc, ...gas), W = 320, H = 120, bw = W / 12;
   const bars = ms.map((x, i) => `<rect x="${i * bw + 3}" y="${H - inc[i] / mx * H}" width="${bw / 2 - 3}" height="${inc[i] / mx * H}" rx="3" fill="var(--ok)"/><rect x="${i * bw + bw / 2}" y="${H - gas[i] / mx * H}" width="${bw / 2 - 3}" height="${gas[i] / mx * H}" rx="3" fill="var(--bad)"/><text x="${i * bw + bw / 2}" y="${H + 12}" font-size="9" text-anchor="middle" fill="var(--mut)">${x.slice(5)}</text>`).join('');
   const rate = fxRate() || 0, usd = n => rate ? ' · US$ ' + Math.round(n / rate).toLocaleString('es-AR') : '';
   const row = (p, i, g) => `<div class="kv"><span>${dot(p)} ${personName(p)}</span><b>ganó ${fmt(i)} · gastó ${fmt(g)} · ahorró ${pc(i > 0 ? (i - g) / i : NaN)}</b></div>`;
-  return `<div class="card"><h2>📈 Balance de ${y}</h2><svg viewBox="0 0 ${W} ${H + 16}" width="100%" role="img" aria-label="Ingresos y gastos por mes">${bars}</svg><div class="mut sm"><span class="ok">■</span> ingresos <span class="bad">■</span> gastos</div>${row('A', T.iA, T.gA)}${row('B', T.iB, T.gB)}<div class="kv"><span>Conjuntos</span><b>${fmt(T.j)}</b></div><div class="mut sm">Total del año: ganaron ${fmt(T.iA + T.iB + T.j)}${usd(T.iA + T.iB + T.j)} · gastaron ${fmt(T.gA + T.gB)}${usd(T.gA + T.gB)}</div></div>`;
+  return `<div class="card"><h2>📈 Balance de ${y}</h2><svg viewBox="0 0 ${W} ${H + 16}" width="100%" role="img" aria-label="Ingresos y gastos por mes">${bars}</svg><div class="mut sm"><span class="ok">■</span> ingresos <span class="bad">■</span> gastos</div>${PIDS().map(p => row(p, T.i[p] || 0, T.g[p] || 0)).join('')}<div class="kv"><span>Conjuntos</span><b>${fmt(T.j)}</b></div><div class="mut sm">Total del año: ganaron ${fmt(sumP(T.i) + T.j)}${usd(sumP(T.i) + T.j)} · gastaron ${fmt(sumP(T.g))}${usd(sumP(T.g))}</div></div>`;
 }
 function vReportes() {
   const m = ui.month, P = S(), c = compute(m);
@@ -677,15 +683,14 @@ function vReportes() {
   const cats = {};
   c.vs.forEach(v => { const k = v.cat || 'Sin categoría'; cats[k] = (cats[k] || 0) + v.amt; });
   const catTot = Object.values(cats).reduce((a, b) => a + b, 0) || 1;
-  const fairA = c.spentCommonTot * c.fVar, fairB = c.spentCommonTot - fairA;
+  const fair = Object.fromEntries(PIDS().map(i => [i, c.spentCommonTot * c.fv[i]]));
   const hist = []; let mm = m; for (let i = 0; i < 6; i++) { hist.unshift(mm); mm = prevMonth(mm); }
   const H = hist.map(x => ({ m: x, c: compute(x) }));
-  const dA = c.spentCommon.A - fairA, dB = c.spentCommon.B - fairB;
   return `${yearCard(m)}<div class="card"><h2>Este mes por persona</h2>${personChart(c)}</div>${budgetsCard(m)}<div class="card"><h2>Gastos variables por categoría</h2>${c.vs.length ? catChart(c.vs) : '<div class="mut">Sin gastos este mes.</div>'}</div>
   <div class="card"><h2>¿Quién gastó de más?</h2>
-  <div class="duo">${['A', 'B'].map(p => `<div class="tile">${dot(p)}<span class="who">${personName(p)}</span><div class="big">${fmt(c.spentCommon[p])}</div><div class="mut">pagó de lo común · le tocaba ${fmt(p === 'A' ? fairA : fairB)}</div></div>`).join('')}</div>
-  <div class="mut">Gastos personales variables: ${personName('A')} ${fmt(c.persVar.A)} · ${personName('B')} ${fmt(c.persVar.B)}</div></div>
-  <div class="card"><h2>Últimos 6 meses</h2>${H.slice().reverse().map(({ m: x, c: k }) => `<div class="mo"><b>${esc(monthLabel(x))}</b><div class="mut">Aporta ${nA()} ${fmt(k.apA)} · ${nB()} ${fmt(k.apB)}</div><div class="mut">Queda ${nA()} ${pc(k.leftPct.A)} · ${nB()} ${pc(k.leftPct.B)}</div></div>`).join('')}</div>`;
+  <div class="duo">${PIDS().map(p => `<div class="tile">${dot(p)}<span class="who">${personName(p)}</span><div class="big">${fmt(c.spentCommon[p])}</div><div class="mut">pagó de lo común · le tocaba ${fmt(fair[p])}</div></div>`).join('')}</div>
+  <div class="mut">Gastos personales variables: ${PIDS().map(p => personName(p) + ' ' + fmt(c.persVar[p])).join(' · ')}</div></div>
+  <div class="card"><h2>Últimos 6 meses</h2>${H.slice().reverse().map(({ m: x, c: k }) => `<div class="mo"><b>${esc(monthLabel(x))}</b><div class="mut">Aporta ${PIDS().map(p => personName(p) + ' ' + fmt(k.ap[p])).join(' · ')}</div><div class="mut">Queda ${PIDS().map(p => personName(p) + ' ' + pc(k.leftPct[p])).join(' · ')}</div></div>`).join('')}</div>`;
 }
 
 /* ---------- Pareja: cómo repartimos ---------- */
@@ -750,23 +755,27 @@ const CURS_NAME = [['$', 'Peso argentino ($)'], ['US$', 'Dólar (US$)'], ['€',
 function namesModal(draft) {
   const P = S(), ev = store.type === 'event', tabs = (ev ? EVENT_TABS : COUPLE_TABS).map(t => t[0]), v = (k, def) => draft && draft[k] !== undefined ? draft[k] : def;
   const cur = v('currency', P.currency || '$'), opts = CURS_NAME.some(c => c[0] === cur) ? CURS_NAME : [[cur, cur], ...CURS_NAME];
+  const xs = v('extra', EXTRA()), personX = e => `<div class="prs"><label class="avt" style="background:${esc(e.color)}"><span>👤</span><input type="color" name="xcolor_${e.id}" value="${esc(e.color)}" aria-label="Color"></label>${inp('xname_' + e.id, e.name, 'placeholder="Nombre"')}<button type="button" class="x" data-xrm="${e.id}" aria-label="Quitar">✕</button></div>`;
   const person = (k, n, col) => `<div class="prs"><label class="avt" style="background:${esc(col)}"><span>👤</span><input type="color" name="color${k}" value="${esc(col)}" aria-label="Color"></label>${inp('name' + k, n, 'placeholder="Nombre"')}</div>`;
   openModal({
     title: 'Nombres y textos',
     body: `<div class="nhead"><button type="button" class="emb" data-emoji>${esc(v('emoji', P.emoji))}</button><input type="hidden" name="emoji" value="${esc(v('emoji', P.emoji))}">${fld('Nombre', inp('title', v('title', P.title)))}${fld('Moneda', `<select name="currency">${opts.map(o => `<option value="${esc(o[0])}" ${o[0] === cur ? 'selected' : ''}>${esc(o[1])}</option>`).join('')}</select>`)}</div>` +
       (ev ? `<div class="two">${fld('Desde', `<input type="date" name="start" value="${esc(P.start || '')}">`)}${fld('Hasta', `<input type="date" name="end" value="${esc(P.end || '')}">`)}</div>` + fld('Días del evento (separados por coma)', inp('days', (P.days || []).join(', ')), 'Si cambiás las fechas, los días se arman solos. Podés escribirlos a mano también.') :
-        `<h3 class="sub">Personas</h3>${person('A', v('nameA', P.nameA), v('colorA', P.colorA))}${person('B', v('nameB', P.nameB), v('colorB', P.colorB))}<button type="button" class="addp" data-addp>＋ Agregar persona</button>`) +
+        `<h3 class="sub">Personas</h3>${person('A', v('nameA', P.nameA), v('colorA', P.colorA))}${person('B', v('nameB', P.nameB), v('colorB', P.colorB))}${xs.map(personX).join('')}<button type="button" class="addp" data-addp>＋ Agregar persona</button>`) +
       `<details class="mini"><summary>Categorías de gasto</summary>${fld('Una por coma', inp('cats', v('cats', (P.categories || []).join(', '))), 'Sirven para ordenar los gastos y armar presupuestos y reportes. Es opcional.')}</details>` +
       `<details class="mini"><summary>Nombre de las pestañas</summary><div class="two">${tabs.map(k => fld(esc(defLabels()[k]), inp('lbl_' + k, tabLabel(k)))).join('')}</div></details>`,
     onOpen: el => el.addEventListener('click', e => {
-      if (e.target.closest('[data-addp]')) { closeModal(); setTimeout(newProfileModal, 60); toast('Para 3 o más: creá un perfil Grupo (reparte entre todos)'); return; }
-      if (e.target.closest('[data-emoji]')) { const dr = {}; ['title', 'emoji', 'currency', 'nameA', 'nameB', 'colorA', 'colorB', 'cats'].forEach(k => { const f = el.querySelector(`[name=${k}]`); if (f) dr[k] = f.value; }); emojiPick('', em => { dr.emoji = em || P.emoji; setTimeout(() => namesModal(dr), 60); }); }
+      const snap = () => { const dr = {}; ['title', 'emoji', 'currency', 'nameA', 'nameB', 'colorA', 'colorB', 'cats'].forEach(k => { const f = el.querySelector(`[name=${k}]`); if (f) dr[k] = f.value; }); dr.extra = [...el.querySelectorAll('[name^=xname_]')].map(i => { const id = i.name.slice(6); return { id, name: i.value, color: el.querySelector(`[name=xcolor_${id}]`).value }; }); return dr; };
+      const rm = e.target.closest('[data-xrm]');
+      if (rm) { const id = rm.dataset.xrm, used = [...store.incomes, ...store.fixed, ...store.vars].some(x => x.p === id || x.paidBy === id) || store.debts.some(x => x.from === id || x.to === id); if (used) return toast('Esa persona tiene movimientos cargados: cambialos antes de quitarla'); const dr = snap(); dr.extra = dr.extra.filter(x => x.id !== id); closeModal(); setTimeout(() => namesModal(dr), 60); return; }
+      if (e.target.closest('[data-addp]')) { const dr = snap(), used = new Set(dr.extra.map(x => x.id)), id = 'DEFGHIJKLMNOPQRSTUVWXYZ'.split('').find(x => !used.has(x)), cols = ['#10b981', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6', '#f97316']; if (!id) return; dr.extra.push({ id, name: 'Persona ' + (dr.extra.length + 3), color: cols[dr.extra.length % cols.length] }); closeModal(); setTimeout(() => namesModal(dr), 60); return; }
+      if (e.target.closest('[data-emoji]')) { const dr = snap(); emojiPick('', em => { dr.emoji = em || P.emoji; setTimeout(() => namesModal(dr), 60); }); }
     }),
     actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, {
       label: 'Guardar', fn: el => {
         P.title = gv(el, 'title').trim() || P.title; P.emoji = gv(el, 'emoji').trim() || P.emoji; P.currency = gv(el, 'currency') || '$';
         P.categories = gv(el, 'cats').split(',').map(s => s.trim()).filter(Boolean);
-        if (ev) { const st = gv(el, 'start'), en = gv(el, 'end'), chg = st !== (P.start || '') || en !== (P.end || ''); P.start = st; P.end = en; let d = gv(el, 'days').split(',').map(s => s.trim()).filter(Boolean); if (chg && st && en && en >= st) d = daysFromRange(st, en); P.days = d.length ? d : ['Día 1']; } else { P.nameA = gv(el, 'nameA').trim() || 'Persona 1'; P.nameB = gv(el, 'nameB').trim() || 'Persona 2'; P.colorA = gv(el, 'colorA'); P.colorB = gv(el, 'colorB'); }
+        if (ev) { const st = gv(el, 'start'), en = gv(el, 'end'), chg = st !== (P.start || '') || en !== (P.end || ''); P.start = st; P.end = en; let d = gv(el, 'days').split(',').map(s => s.trim()).filter(Boolean); if (chg && st && en && en >= st) d = daysFromRange(st, en); P.days = d.length ? d : ['Día 1']; } else { P.nameA = gv(el, 'nameA').trim() || 'Persona 1'; P.nameB = gv(el, 'nameB').trim() || 'Persona 2'; P.colorA = gv(el, 'colorA'); P.colorB = gv(el, 'colorB'); P.extra = [...el.querySelectorAll('[name^=xname_]')].map(i => { const id = i.name.slice(6); return { id, name: i.value.trim() || 'Persona', color: el.querySelector(`[name=xcolor_${id}]`).value }; }); }
         tabs.forEach(k => { P.labels[k] = gv(el, 'lbl_' + k).trim() || defLabels()[k]; });
         backend.saveSettings(); render();
       }
@@ -968,11 +977,11 @@ function budgetsModal() {
 const CURS = { ARS: '$', USD: 'US$', EUR: '€', BRL: 'R$' };
 const gCur = g => g.cur || 'ARS', gRate = g => gCur(g) === 'ARS' ? 1 : (num(g.rate) || (gCur(g) === 'USD' ? (rateOf(fxT()) || 0) : 0));
 const gFmt = (v, g) => gCur(g) === 'ARS' ? fmt(v) : `${CURS[gCur(g)] || gCur(g)} ${Math.round(v).toLocaleString('es-AR')}`;
-function savCap() { const cur = curMonth(), xs = []; for (let k = 1; k <= 3; k++) { const m = addM(cur, -k), c = compute(m); if (c.tot.A + c.tot.B > 0) xs.push(c.left.A + c.left.B); } return xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : null; }
+function savCap() { const cur = curMonth(), xs = []; for (let k = 1; k <= 3; k++) { const m = addM(cur, -k), c = compute(m); if (sumP(c.tot) > 0) xs.push(sumP(c.left)); } return xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : null; }
 function goalPlan(g) {
   const left = Math.max(0, (g.target || 0) - (g.saved || 0)); if (!left || !g.due) return '';
-  const mo = Math.max(1, mdiff(curMonth(), g.due)), per = left / mo, c = compute(curMonth()), tt = c.tot.A + c.tot.B, fa = tt > 0 && c.tot.A > 0 && c.tot.B > 0 ? c.tot.A / tt : .5, r = gRate(g);
-  let t = `${gFmt(per, g)} por mes hasta ${esc(monthLabel(g.due))} (${mo} ${mo === 1 ? 'mes' : 'meses'}, faltan ${gFmt(left, g)})<br>${personName('A')} ${gFmt(per * fa, g)} (${pc(fa)}) · ${personName('B')} ${gFmt(per * (1 - fa), g)} (${pc(1 - fa)}) · proporcional a lo que cobra cada uno`;
+  const mo = Math.max(1, mdiff(curMonth(), g.due)), per = left / mo, c = compute(curMonth()), tt = sumP(c.tot), fs = Object.fromEntries(PIDS().map(i => [i, tt > 0 ? c.tot[i] / tt : 1 / PIDS().length])), r = gRate(g);
+  let t = `${gFmt(per, g)} por mes hasta ${esc(monthLabel(g.due))} (${mo} ${mo === 1 ? 'mes' : 'meses'}, faltan ${gFmt(left, g)})<br>${PIDS().map(i => personName(i) + ' ' + gFmt(per * fs[i], g) + ' (' + pc(fs[i]) + ')').join(' · ')} · proporcional a lo que cobra cada uno`;
   const cap = savCap(); if (cap != null && r) { const need = per * r; t += need <= cap ? `<br><b class="ok">Con lo que sobra en promedio (${fmt(cap)}) llegan.</b>` : `<br><b class="bad">Sobran ${fmt(Math.max(0, cap))} por mes en promedio: faltan ${fmt(need - Math.max(0, cap))} por mes de ahorro extra.</b>`; }
   return t;
 }
@@ -1004,10 +1013,10 @@ function goalModal(id) {
 }
 function debtsModal() {
   const ad = isAdmin() || has('deuda'), dl = store.debts.filter(d => !d.priv || isAdmin() || d.cb === session.email), open = dl.filter(d => (d.paid || 0) < d.amt);
-  const net = open.reduce((s, d) => s + (d.from === 'A' ? 1 : -1) * (d.amt - (d.paid || 0)), 0);
+  const nets = Object.fromEntries(PIDS().map(i => [i, 0])); open.forEach(d => { const r = d.amt - (d.paid || 0), ot = PIDS().filter(i => i !== d.from), to = d.to && d.to !== d.from && PIDS().includes(d.to) ? [d.to] : ot; if (nets[d.from] !== undefined) nets[d.from] += r; to.forEach(i => { nets[i] -= r / to.length; }); }); const net = Object.values(nets).some(x => Math.abs(x) > 0.5) ? 1 : 0;
   openModal({
     title: '🤝 Deudas entre ustedes',
-    body: (open.length ? `<div class="card sum"><div class="mut">Saldo neto</div><div class="big">${net === 0 ? 'Están a mano' : fmt(Math.abs(net))}</div>${net === 0 ? '' : `<div class="mut">${personName(net > 0 ? 'B' : 'A')} le debe a ${personName(net > 0 ? 'A' : 'B')}</div>`}</div>` : '') +
+    body: (open.length ? `<div class="card sum"><div class="mut">Saldo neto</div><div class="big">${net === 0 ? 'Están a mano' : ''}</div>${net === 0 ? '' : PIDS().filter(i => Math.abs(nets[i]) > 0.5).map(i => `<div class="mut">${dot(i)} ${personName(i)}: ${nets[i] > 0 ? 'le deben ' : 'debe '}<b>${fmt(Math.abs(nets[i]))}</b></div>`).join('')}</div>` : '') +
       (dl.map(d => li(ad ? 'debt-edit' : 'noop', d.id, (d.paid || 0) >= d.amt ? '✅' : (d.priv ? '🔒' : '🤝'), esc(d.desc || 'Préstamo'), `${personName(d.from)} prestó · devuelto ${fmt(d.paid || 0)} de ${fmt(d.amt)}${d.date ? ' · ' + esc(dm(d.date)) : ''}`, fmt(Math.max(0, d.amt - (d.paid || 0))))).join('') || empty('🤝', 'Sin deudas', 'Anotá lo que se prestan para no perder la cuenta.')),
     actions: [{ label: 'Cerrar', cls: 'sec', fn: () => { } }, ad && { label: '＋ Nueva', fn: () => { setTimeout(() => debtModal(), 60); } }].filter(Boolean)
   });
@@ -1016,8 +1025,8 @@ function debtModal(id) {
   const old = findIt('debts', id), d = old || { id: uid(), from: 'A', amt: '', desc: '', date: todayStr(), paid: 0 };
   openModal({
     title: old ? 'Editar deuda' : 'Nueva deuda',
-    body: fld('¿Quién prestó?', chips('from', [['A', nA()], ['B', nB()]], d.from)) + fld('Concepto', inp('desc', d.desc, 'placeholder="Préstamo, adelanto, cuota que pagó…"')) + fld('Monto', numInp('amt', d.amt, '0')) + fld('Ya devolvió', numInp('paid', d.paid || '', '0')) + fld('Fecha', `<input type="date" name="date" value="${esc(d.date || '')}">`) + sw('pv', pvOn(old), PVL),
-    actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(d.desc, () => rmItem('debts', d.id)) }, old && { label: 'Saldada', cls: 'sec', fn: () => { saveItem('debts', { ...d, paid: d.amt }); setTimeout(debtsModal, 80); } }, { label: 'Guardar', fn: el => { const a = num(gv(el, 'amt')); if (!a) { toast('Poné un monto'); return false; } saveItem('debts', { ...d, from: gc(el, 'from') || 'A', desc: gv(el, 'desc').trim() || 'Préstamo', amt: a, paid: Math.min(a, num(gv(el, 'paid'))), date: gv(el, 'date') }); setTimeout(debtsModal, 80); } }].filter(Boolean)
+    body: fld('¿Quién prestó?', chips('from', pch(), d.from)) + (PIDS().length > 2 ? fld('¿A quién?', chips('to', [['', 'A todos'], ...pch()], d.to || '')) : '') + fld('Concepto', inp('desc', d.desc, 'placeholder="Préstamo, adelanto, cuota que pagó…"')) + fld('Monto', numInp('amt', d.amt, '0')) + fld('Ya devolvió', numInp('paid', d.paid || '', '0')) + fld('Fecha', `<input type="date" name="date" value="${esc(d.date || '')}">`) + sw('pv', pvOn(old), PVL),
+    actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(d.desc, () => rmItem('debts', d.id)) }, old && { label: 'Saldada', cls: 'sec', fn: () => { saveItem('debts', { ...d, paid: d.amt }); setTimeout(debtsModal, 80); } }, { label: 'Guardar', fn: el => { const a = num(gv(el, 'amt')); if (!a) { toast('Poné un monto'); return false; } saveItem('debts', { ...d, from: gc(el, 'from') || 'A', to: gc(el, 'to') || '', desc: gv(el, 'desc').trim() || 'Préstamo', amt: a, paid: Math.min(a, num(gv(el, 'paid'))), date: gv(el, 'date') }); setTimeout(debtsModal, 80); } }].filter(Boolean)
   });
 }
 function acctsModal() {
