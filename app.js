@@ -214,7 +214,8 @@ function shade(hex, amt) { // amt negativo oscurece hacia casi negro
 const pColor = p => p === 'A' ? 'var(--a)' : p === 'B' ? 'var(--b)' : 'var(--mut)';
 const dot = p => `<i class="dot" style="background:${pColor(p)}"></i>`;
 const chips = (name, opts, val, multi) => `<div class="chips" data-name="${name}" ${multi ? 'data-multi="1"' : ''}>${opts.map(([v, l]) => `<button type="button" class="chip ${(multi ? (val || []).map(String).includes(String(v)) : String(val) === String(v)) ? 'on' : ''}" data-v="${esc(v)}">${l}</button>`).join('')}</div>`;
-const fld = (label, inner, hint) => `<div class="fld"><label>${label}</label>${inner}${hint ? `<div class="hnt">${hint}</div>` : ''}</div>`;
+const fld = (label, inner, hint) => `<div class="fld"><label>${label}${hint ? ' <button type="button" class="ii" data-tip aria-label="Más info">i</button>' : ''}</label>${hint ? `<div class="hnt tip hid">${hint}</div>` : ''}${inner}</div>`;
+document.addEventListener('click', e => { const b = e.target.closest('[data-tip]'); if (!b) return; e.preventDefault(); const h = b.closest('.fld').querySelector('.tip'); if (h) h.classList.toggle('hid'); });
 const inp = (name, val, extra) => `<input type="text" name="${name}" value="${esc(val ?? '')}" ${extra || ''}>`;
 const numInp = (name, val, ph) => `<input type="text" inputmode="decimal" name="${name}" value="${val === '' || val == null ? '' : esc(val)}" placeholder="${esc(ph || '')}">`;
 const sw = (name, on, label) => `<label class="sw"><input type="checkbox" name="${name}" ${on ? 'checked' : ''}><span class="knob"></span><span>${label}</span></label>`;
@@ -271,10 +272,13 @@ function shareWA(text) { window.open('https://wa.me/?text=' + encodeURIComponent
 
 let modalEl = null;
 function closeModal() { if (modalEl) { modalEl.remove(); modalEl = null; } document.body.classList.remove('noscroll'); }
+const tipify = root => root.querySelectorAll('.hnt:not(.tip)').forEach(h => { const b = document.createElement('button'); b.type = 'button'; b.className = 'ii'; b.textContent = 'i'; b.setAttribute('data-tip2', ''); b.setAttribute('aria-label', 'Más info'); h.classList.add('tip', 'hid'); h.before(b); });
+document.addEventListener('click', e => { const b = e.target.closest('[data-tip2]'); if (b) { e.preventDefault(); b.nextElementSibling.classList.toggle('hid'); } });
 function openModal({ title, body, actions = [], onOpen }) {
   closeModal();
   const el = document.createElement('div'); el.className = 'ov';
   el.innerHTML = `<div class="sheet" role="dialog"><div class="sh-h"><h2>${title}</h2><button class="x" data-close aria-label="Cerrar">✕</button></div><div class="sh-b">${body}</div>${actions.length ? `<div class="sh-f">${actions.map((a, i) => `<button type="button" class="btn ${a.cls || ''}" data-ai="${i}">${a.label}</button>`).join('')}</div>` : ''}</div>`;
+  tipify(el);
   el.addEventListener('click', e => {
     if (e.target === el || e.target.closest('[data-close]')) return closeModal();
     const ch = e.target.closest('.chip');
@@ -463,8 +467,8 @@ function incomeModal(id) {
   const rep0 = it.rep || 'once';
   openModal({
     title: old ? 'Editar ingreso' : 'Nuevo ingreso',
-    body: fld('¿De quién?', chips('p', [['A', nA()], ['B', nB()], ['C', '🏦 Conjunto']], it.p)) + fld('Concepto', inp('desc', it.desc, 'placeholder="Sueldo, aguinaldo, bono…"') + sugs('desc', ['Sueldo', 'Aguinaldo', 'Bono', 'Extra'])) + fld('Monto', numInp('amt', it.amt, '0')) +
-      freqHTML(rep0, 0, old ? [['once', 'Una vez'], ['monthly', '🔁 Todos los meses']] : [['once', 'Una vez'], ['monthly', '🔁 Todos los meses'], ['cuotas', '🧩 En cuotas']], `<div data-sec="mo" class="${rep0 === 'monthly' ? '' : 'hid'}">${fld('Hasta (opcional)', `<input type="month" name="to" value="${esc(it.to || '')}">`, 'Vacío = sigue todos los meses. Si te aumentan, poné “Hasta” a este y cargá uno nuevo.')}</div>`) +
+    body: fld('¿De quién?', chips('p', [['A', nA()], ['B', nB()], ['C', '🏦 Conjunto']], it.p)) + fld('Concepto', inp('desc', it.desc, 'placeholder="Sueldo, aguinaldo, bono…"')) + fld('Monto', numInp('amt', it.amt, '0')) +
+      freqHTML(rep0, 0, old ? [['once', 'Una vez'], ['monthly', '🔁 Todos los meses']] : [['once', 'Una vez'], ['monthly', '🔁 Todos los meses'], ['cuotas', '🧩 En cuotas']], `<div data-sec="mo" class="${rep0 === 'monthly' ? '' : 'hid'}"><details class="mini"${it.to ? ' open' : ''}><summary>Hasta cuándo</summary>${fld('Último mes', `<input type="month" name="to" value="${esc(it.to || '')}">`, 'Vacío = sigue todos los meses. Si te aumentan, poné “Hasta” a este y cargá uno nuevo.')}</details></div>`) +
       fld('Mes (primero o único)', `<input type="month" name="m" value="${esc(it.m)}">`) + sw('counts', it.counts !== false, 'Cuenta para repartir los gastos') + `<div class="hnt">Apagalo en ingresos únicos (aguinaldo, bono) si no querés que cambien el reparto.</div>`,
     onOpen: freqBind,
     actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(it.desc, () => backend.remove('incomes', it.id)) }, delGrp('incomes', it), {
@@ -507,7 +511,7 @@ function fixedModal(id) {
       <div data-sec="per" class="${who0 === 'C' ? 'hid' : ''}">${sw('ded', it.ded !== false, 'Descontarlo de su ingreso antes de repartir')}<div class="hnt">Si es una deuda o gasto propio, se resta de lo que cobra antes de calcular cuánto aporta a lo común.</div></div>
       ${fld('Vence el día del mes (opcional)', numInp('due', it.due || '', 'Ej: 10'), 'Te marco en Inicio cuando falten 3 días o menos.')}
       <div data-sec="aum" class="${it.n ? 'hid' : ''}">${fld('Aumenta cada (meses)', numInp('aum', it.aum || '', 'Ej: 4'), 'Para contratos de alquiler. Vacío = no aumenta.')}<div class="two">${fld('Próximo aumento (mes)', `<input type="month" name="next" value="${esc(it.next || '')}">`)}${fld('Aumento %', numInp('apct', it.apct || '', 'Ej: 12'))}</div><div class="hnt">Ponés el mes en que toca el PRÓXIMO aumento (aunque falten 2 meses) y de ahí se repite cada X meses. Antes de esa fecha rige el monto de arriba. Si el % cambia, editá el monto y la fecha.</div></div>
-      <div class="two">${fld('Desde (1ª cuota o inicio)', `<input type="month" name="from" value="${esc(it.from || '')}">`)}${fld('Hasta (opcional)', `<input type="month" name="to" value="${esc(it.to || '')}">`)}</div><div class="hnt">En cuotas, “Hasta” se calcula solo. Si el alquiler sube: poné “Hasta” al viejo y creá uno nuevo con “Desde”. Las cuotas terminan en “Hasta”.</div>`,
+      ${fld('Desde (1ª cuota o inicio)', `<input type="month" name="from" value="${esc(it.from || '')}">`)}<details class="mini"${it.to ? ' open' : ''}><summary>Hasta cuándo</summary>${fld('Último mes', `<input type="month" name="to" value="${esc(it.to || '')}">`, 'En cuotas se calcula solo. Si el alquiler sube: poné “Hasta” al viejo y creá uno nuevo con “Desde”.')}</details>`,
     onOpen: el => { freqBind(el); el.addEventListener('chip', () => { const w = gc(el, 'who'), o = gc(el, 'ov'); el.querySelector('[data-sec=com]').classList.toggle('hid', w !== 'C'); el.querySelector('[data-sec=per]').classList.toggle('hid', w === 'C'); el.querySelector('[data-sec=pct]').classList.toggle('hid', o !== 'custom'); }); },
     actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(it.desc, () => backend.remove('fixed', it.id)) }, {
       label: 'Guardar', fn: el => {
