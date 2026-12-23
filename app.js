@@ -73,7 +73,8 @@ const fmt = n => (n < 0 ? '-' : '') + cur() + Math.round(Math.abs(n) || 0).toLoc
 const pc = n => (isFinite(n) ? (n * 100).toFixed(1).replace('.0', '') : '–') + '%';
 
 /* ================= cálculo ================= */
-function activeFixed(m) { return store.fixed.filter(f => (!f.from || f.from <= m) && (!f.to || f.to >= m)); }
+const fxAmt = (f, m) => (!f.aum || !f.next || m < f.next) ? f.amt : Math.round(f.amt * Math.pow(1 + (f.apct || 0) / 100, Math.floor(mdiff(f.next, m) / f.aum) + 1));
+function activeFixed(m) { return store.fixed.filter(f => (!f.from || f.from <= m) && (!f.to || f.to >= m)).map(f => ({ ...f, amt: fxAmt(f, m) })); }
 export function compute(m, method) {
   const P = S(); method = method || P.method;
   const inc = incomesOf(m);
@@ -189,7 +190,7 @@ const mdiff = (a, b) => { const [y1, m1] = a.split('-').map(Number), [y2, m2] = 
 const occurs = (it, m) => (it.rep === 'monthly') ? (it.m <= m && (!it.to || it.to >= m)) : it.m === m;
 function incomesOf(m) { return store.incomes.filter(i => occurs(i, m)); }
 const freqHTML = (rep0, n0, opts, extra) => fld('¿Cada cuánto?', chips('rep', opts, rep0)) + `<div data-sec="cu" class="${rep0 === 'cuotas' ? '' : 'hid'}"><div class="two">${fld('Cantidad de cuotas', numInp('n', n0 || '', '3'))}${fld('El monto de arriba es…', chips('mode', [['per', 'Por cuota'], ['total', 'El total']], 'per'))}</div></div>` + (extra || '');
-const freqBind = el => el.addEventListener('chip', e => { if (e.target.dataset.name !== 'rep') return; const r = gc(el, 'rep'); el.querySelector('[data-sec=cu]').classList.toggle('hid', r !== 'cuotas'); const mo = el.querySelector('[data-sec=mo]'); if (mo) mo.classList.toggle('hid', r !== 'monthly'); });
+const freqBind = el => el.addEventListener('chip', e => { if (e.target.dataset.name !== 'rep') return; const r = gc(el, 'rep'); const au = el.querySelector('[data-sec=aum]'); if (au) au.classList.toggle('hid', r === 'cuotas'); el.querySelector('[data-sec=cu]').classList.toggle('hid', r !== 'cuotas'); const mo = el.querySelector('[data-sec=mo]'); if (mo) mo.classList.toggle('hid', r !== 'monthly'); });
 const readCuotas = (el, amt) => { const n = Math.max(2, Math.min(60, Math.round(num(gv(el, 'n'))) || 2)); return { n, per: gc(el, 'mode') === 'total' ? Math.round(amt / n * 100) / 100 : amt }; };
 const delGrp = (col, it) => it.grp ? { label: 'Borrar todas las cuotas', cls: 'danger', fn: () => askDel('todas las cuotas', () => store[col].filter(x => x.grp === it.grp).forEach(x => backend.remove(col, x.id))) } : null;
 const todayStr = () => new Date().toISOString().slice(0, 10);
@@ -403,7 +404,7 @@ function vGastos() {
   const act = new Set(activeFixed(m).map(f => f.id)), list = [...store.fixed].sort((a, b) => (act.has(b.id) - act.has(a.id)) || (a.kind === 'comun' ? -1 : 1) - (b.kind === 'comun' ? -1 : 1));
   const common = activeFixed(m).filter(f => f.kind === 'comun').reduce((s, f) => s + f.amt, 0);
   return seg + (list.length ? `<div class="card sum"><div class="mut">Fijos comunes de ${esc(mesLargo(m))}</div><div class="big">${fmt(common)}</div></div>` : '') +
-    (list.map(f => { const py = payOf('fx', f.id, m); return `<div class="lw">${li('fx-edit', f.id, f.kind === 'comun' ? '🏠' : dot(f.p), esc(f.desc), `${kindTxt(f)}${f.n ? (act.has(f.id) ? ' · cuota ' + (mdiff(f.from, m) + 1) + '/' + f.n : ' · ' + f.n + ' cuotas desde ' + esc(monthLabel(f.from))) : ' · todos los meses' + (f.from ? ' desde ' + esc(monthLabel(f.from)) : '') + (f.to ? ' hasta ' + esc(monthLabel(f.to)) : '')}${act.has(f.id) ? '' : ' · no corre este mes'}`, fmt(f.amt), act.has(f.id) ? '' : 'off')}${act.has(f.id) ? `<button class="payrow ${py ? 'done' : ''}" data-act="fx-pay" data-id="${f.id}">${py ? '✓ Pagado por ' + personName(py.by) + (py.date ? ' · ' + dm(py.date) : '') + (py.fid ? ' · 📎 comprobante' : '') : '○ Marcar como pagado'}</button>` : ''}</div>`; }).join('') ||
+    (list.map(f => { const py = payOf('fx', f.id, m); return `<div class="lw">${li('fx-edit', f.id, f.kind === 'comun' ? '🏠' : dot(f.p), esc(f.desc), `${kindTxt(f)}${f.n ? (act.has(f.id) ? ' · cuota ' + (mdiff(f.from, m) + 1) + '/' + f.n : ' · ' + f.n + ' cuotas desde ' + esc(monthLabel(f.from))) : ' · todos los meses' + (f.from ? ' desde ' + esc(monthLabel(f.from)) : '') + (f.to ? ' hasta ' + esc(monthLabel(f.to)) : '')}${f.aum && f.next ? ' · sube ' + (f.apct || 0) + '% cada ' + f.aum + ' m (próx. ' + esc(monthLabel(f.next)) + ')' : ''}${act.has(f.id) ? '' : ' · no corre este mes'}`, fmt(fxAmt(f, m)), act.has(f.id) ? '' : 'off')}${act.has(f.id) ? `<button class="payrow ${py ? 'done' : ''}" data-act="fx-pay" data-id="${f.id}">${py ? '✓ Pagado por ' + personName(py.by) + (py.date ? ' · ' + dm(py.date) : '') + (py.fid ? ' · 📎 comprobante' : '') : '○ Marcar como pagado'}</button>` : ''}</div>`; }).join('') ||
       empty('🏠', 'Sin gastos fijos', 'Alquiler, internet, gimnasio, cuotas… lo que se repite cada mes.', `<button class="btn" data-act="addfix">Agregar gasto fijo</button>`));
 }
 function fixedModal(id) {
@@ -416,6 +417,7 @@ function fixedModal(id) {
       fld('¿Quién lo paga?', chips('who', [['C', '👫 Los dos'], ['A', nA()], ['B', nB()]], who0)) +
       `<div data-sec="com" class="${who0 === 'C' ? '' : 'hid'}">${fld('¿Cómo se reparte?', chips('ov', [['def', 'Como el resto'], ['prop', 'Según ingresos'], ['half', '50 y 50'], ['custom', 'Otro %']], it.ov || 'def'))}<div data-sec="pct" class="${it.ov === 'custom' ? '' : 'hid'}">${fld('% que paga ' + nA(), numInp('pctA', it.pctA ?? 50, '50'), 'El resto lo paga ' + nB() + '.')}</div></div>
       <div data-sec="per" class="${who0 === 'C' ? 'hid' : ''}">${sw('ded', it.ded !== false, 'Descontarlo de su ingreso antes de repartir')}<div class="hnt">Si es una deuda o gasto propio, se resta de lo que cobra antes de calcular cuánto aporta a lo común.</div></div>
+      <div data-sec="aum" class="${it.n ? 'hid' : ''}">${fld('Aumenta cada (meses)', numInp('aum', it.aum || '', 'Ej: 4'), 'Para contratos de alquiler. Vacío = no aumenta.')}<div class="two">${fld('Próximo aumento (mes)', `<input type="month" name="next" value="${esc(it.next || '')}">`)}${fld('Aumento %', numInp('apct', it.apct || '', 'Ej: 12'))}</div><div class="hnt">Ponés el mes en que toca el PRÓXIMO aumento (aunque falten 2 meses) y de ahí se repite cada X meses. Antes de esa fecha rige el monto de arriba. Si el % cambia, editá el monto y la fecha.</div></div>
       <div class="two">${fld('Desde (1ª cuota o inicio)', `<input type="month" name="from" value="${esc(it.from || '')}">`)}${fld('Hasta (opcional)', `<input type="month" name="to" value="${esc(it.to || '')}">`)}</div><div class="hnt">En cuotas, “Hasta” se calcula solo. Si el alquiler sube: poné “Hasta” al viejo y creá uno nuevo con “Desde”. Las cuotas terminan en “Hasta”.</div>`,
     onOpen: el => { freqBind(el); el.addEventListener('chip', () => { const w = gc(el, 'who'), o = gc(el, 'ov'); el.querySelector('[data-sec=com]').classList.toggle('hid', w !== 'C'); el.querySelector('[data-sec=per]').classList.toggle('hid', w === 'C'); el.querySelector('[data-sec=pct]').classList.toggle('hid', o !== 'custom'); }); },
     actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(it.desc, () => backend.remove('fixed', it.id)) }, {
@@ -423,7 +425,7 @@ function fixedModal(id) {
         const amt = num(gv(el, 'amt')); if (!amt) { toast('Poné un monto'); return false; }
         const w = gc(el, 'who') || 'C', common = w === 'C', cu = gc(el, 'rep') === 'cuotas';
         let from = gv(el, 'from'), to = gv(el, 'to'), amt2 = amt, n; if (cu) { const q = readCuotas(el, amt); n = q.n; amt2 = q.per; from = from || ui.month; to = addM(from, n - 1); }
-        backend.upsert('fixed', { ...it, n, desc: gv(el, 'desc').trim() || 'Gasto', amt: amt2, kind: common ? 'comun' : (it.kind === 'deuda' ? 'deuda' : 'personal'), p: common ? (it.p || 'A') : w, ov: common ? (gc(el, 'ov') || 'def') : 'def', pctA: Math.min(100, Math.max(0, num(gv(el, 'pctA')))), ded: common ? true : gb(el, 'ded'), from, to });
+        backend.upsert('fixed', { ...it, n, desc: gv(el, 'desc').trim() || 'Gasto', amt: amt2, kind: common ? 'comun' : (it.kind === 'deuda' ? 'deuda' : 'personal'), p: common ? (it.p || 'A') : w, ov: common ? (gc(el, 'ov') || 'def') : 'def', pctA: Math.min(100, Math.max(0, num(gv(el, 'pctA')))), ded: common ? true : gb(el, 'ded'), from, to, aum: cu ? 0 : Math.round(num(gv(el, 'aum'))) || 0, next: cu ? '' : gv(el, 'next'), apct: num(gv(el, 'apct')) || 0 });
       }
     }].filter(Boolean)
   });
@@ -459,10 +461,10 @@ function fxPayModal(id) {
   const f = store.fixed.find(x => x.id === id); if (!f) return; const m = ui.month, py = payOf('fx', id, m);
   openModal({
     title: esc(f.desc) + ' · ' + esc(mesLargo(m)),
-    body: `<p class="mut">Monto: <b>${fmt(f.amt)}</b> · ${kindTxt(f)}</p>` + fld('¿Quién lo pagó?', chips('by', [['A', nA()], ['B', nB()], ['C', '🏦 Cuenta común']], py ? py.by : (f.kind === 'comun' ? 'A' : f.p))) +
+    body: `<p class="mut">Monto: <b>${fmt(fxAmt(f, m))}</b> · ${kindTxt(f)}</p>` + fld('¿Quién lo pagó?', chips('by', [['A', nA()], ['B', nB()], ['C', '🏦 Cuenta común']], py ? py.by : (f.kind === 'comun' ? 'A' : f.p))) +
       fld('Fecha de pago', `<input type="date" name="date" value="${esc(py ? py.date : todayStr())}">`) + fileFld('file', py && py.fid) + fld('Nota (opcional)', inp('note', py ? py.note : '', 'placeholder="Ej: pagado por Mercado Pago"')),
     actions: [py && { label: 'Quitar pago', cls: 'danger', fn: () => { if (py.fid) backend.delFile(py.fid); backend.remove('pays', py.id); } }, {
-      label: 'Guardar', fn: async el => { const fid = await saveFile(el, 'file', py && py.fid); backend.upsert('pays', { ...(py || { id: uid(), kind: 'fx', ref: id, m }), by: gc(el, 'by') || 'A', date: gv(el, 'date'), note: gv(el, 'note').trim(), fid, amt: f.amt }); }
+      label: 'Guardar', fn: async el => { const fid = await saveFile(el, 'file', py && py.fid); backend.upsert('pays', { ...(py || { id: uid(), kind: 'fx', ref: id, m }), by: gc(el, 'by') || 'A', date: gv(el, 'date'), note: gv(el, 'note').trim(), fid, amt: fxAmt(f, m) }); }
     }].filter(Boolean)
   });
 }
