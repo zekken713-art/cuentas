@@ -25,7 +25,7 @@ const DEF_LABELS = { resumen: 'Inicio', ingresos: 'Ingresos', gastos: 'Gastos', 
 const DEFAULT_SETTINGS = {
   title: 'Cuentas de a dos', emoji: '💸',
   labels: { ...DEF_LABELS },
-  nameA: 'Persona 1', nameB: 'Persona 2', colorA: '#3b82f6', colorB: '#ff5c9d',
+  nameA: 'Persona 1', nameB: 'Persona 2', colorA: '#2563eb', colorB: '#f59e0b',
   currency: '$',
   method: 'prop', pctA: 50, fixedA: 0, varMethod: 'same', fund: 0, varBudget: 0,
   categories: ['Comida', 'Súper', 'Transporte', 'Salidas', 'Salud', 'Casa', 'Otros']
@@ -56,7 +56,7 @@ const FONTS = {
   mono: ['Monoespaciada', 'ui-monospace,Menlo,Consolas,monospace'],
   hand: ['Manuscrita', '"Segoe Print","Bradley Hand","Comic Sans MS",cursive']
 };
-const DEFAULT_THEME = { mode: 'light', accent: '#6c5ce7', bg: '#f3f1fb', pattern: 'doodles', patEmojis: '🍕 ❤️ 🏠', patOpacity: 0.18, patSize: 70, font: 'system' };
+const DEFAULT_THEME = { mode: 'light', accent: '#0d9488', bg: '#edf3f2', pattern: 'doodles', patEmojis: '🍕 ❤️ 🏠', patOpacity: 0.18, patSize: 70, font: 'system' };
 
 /* ================= estado ================= */
 const store = { type: 'couple', settings: structuredClone(DEFAULT_SETTINGS), incomes: [], fixed: [], vars: [], people: [], items: [], pays: [], members: [], hhName: '', profiles: [], activeId: '' };
@@ -76,7 +76,7 @@ const pc = n => (isFinite(n) ? (n * 100).toFixed(1).replace('.0', '') : '–') +
 function activeFixed(m) { return store.fixed.filter(f => (!f.from || f.from <= m) && (!f.to || f.to >= m)); }
 export function compute(m, method) {
   const P = S(); method = method || P.method;
-  const inc = store.incomes.filter(i => i.m === m);
+  const inc = incomesOf(m);
   const g = { A: 0, B: 0 }, tot = { A: 0, B: 0 };
   inc.forEach(i => { tot[i.p] += i.amt; if (i.counts) g[i.p] += i.amt; });
   const act = activeFixed(m);
@@ -184,6 +184,14 @@ const nA = () => esc(S().nameA), nB = () => esc(S().nameB);
 const personName = p => esc(p === 'A' ? S().nameA : p === 'B' ? S().nameB : 'Cuenta común');
 function toast(msg) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2200); }
 
+const addM = (m, k) => { let [y, mo] = m.split('-').map(Number); mo += k; y += Math.floor((mo - 1) / 12); mo = (((mo - 1) % 12) + 12) % 12 + 1; return y + '-' + String(mo).padStart(2, '0'); };
+const mdiff = (a, b) => { const [y1, m1] = a.split('-').map(Number), [y2, m2] = b.split('-').map(Number); return (y2 - y1) * 12 + m2 - m1; };
+const occurs = (it, m) => (it.rep === 'monthly') ? (it.m <= m && (!it.to || it.to >= m)) : it.m === m;
+function incomesOf(m) { return store.incomes.filter(i => occurs(i, m)); }
+const freqHTML = (rep0, n0, opts, extra) => fld('¿Cada cuánto?', chips('rep', opts, rep0)) + `<div data-sec="cu" class="${rep0 === 'cuotas' ? '' : 'hid'}"><div class="two">${fld('Cantidad de cuotas', numInp('n', n0 || '', '3'))}${fld('El monto de arriba es…', chips('mode', [['per', 'Por cuota'], ['total', 'El total']], 'per'))}</div></div>` + (extra || '');
+const freqBind = el => el.addEventListener('chip', e => { if (e.target.dataset.name !== 'rep') return; const r = gc(el, 'rep'); el.querySelector('[data-sec=cu]').classList.toggle('hid', r !== 'cuotas'); const mo = el.querySelector('[data-sec=mo]'); if (mo) mo.classList.toggle('hid', r !== 'monthly'); });
+const readCuotas = (el, amt) => { const n = Math.max(2, Math.min(60, Math.round(num(gv(el, 'n'))) || 2)); return { n, per: gc(el, 'mode') === 'total' ? Math.round(amt / n * 100) / 100 : amt }; };
+const delGrp = (col, it) => it.grp ? { label: 'Borrar todas las cuotas', cls: 'danger', fn: () => askDel('todas las cuotas', () => store[col].filter(x => x.grp === it.grp).forEach(x => backend.remove(col, x.id))) } : null;
 const todayStr = () => new Date().toISOString().slice(0, 10);
 const dm = d => d ? d.slice(8, 10) + '/' + d.slice(5, 7) : '';
 const isPast = p => !!p.closed || (!!p.end && p.end < todayStr());
@@ -309,13 +317,17 @@ function render() {
   const fabOn = ev ? ['personas', 'gastos'].includes(tabNow) && (tabNow === 'personas' || store.people.length) : ['ingresos', 'gastos'].includes(tabNow);
   root.innerHTML = `${backend.demo ? '<div class="banner">Modo demo: datos solo en este navegador.</div>' : ''}${ev && isPast({ closed: S().closed, end: S().end }) ? '<div class="banner past">🏁 Evento terminado: está en el historial con todos sus datos.</div>' : ''}
   <header class="top"><button class="ttl" data-act="profiles"><span class="emo">${esc(S().emoji)}</span><span class="tt">${esc(S().title)}</span>${backend.demo ? '' : '<span class="car">▾</span>'}</button>
+  <button class="wand" id="wand" data-act="tour" aria-label="Guía">🪄</button>
   ${ev ? '' : `<div class="mnav"><button data-act="mprev" aria-label="Mes anterior">‹</button><button class="ml" data-act="mnow">${esc(mesLargo(ui.month))}</button><button data-act="mnext" aria-label="Mes siguiente">›</button></div>`}</header>
   <main id="app" class="pg">${view[tabNow]()}</main>
   ${fabOn ? '<button class="fab" data-act="fab" aria-label="Agregar">＋</button>' : ''}
   <nav class="tabbar">${tabs.map(([k, i]) => `<button class="tab ${tabNow === k ? 'on' : ''}" data-act="tab" data-k="${k}"><span class="ti">${i}</span><span class="tl">${esc(tabLabel(k))}</span></button>`).join('')}</nav>`;
   ui._tab = tabNow;
+  if (!tour && !lsGet('cuentas-tour-' + store.type, false)) { lsSet('cuentas-tour-' + store.type, true); startTour(); } else if (tour) tourApply();
 }
 
+const WA_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12.04 2a9.9 9.9 0 0 0-8.4 15.1L2 22l5-1.6A9.9 9.9 0 1 0 12.04 2zm0 1.8a8.1 8.1 0 1 1-4.3 15l-.3-.2-2.9.9.9-2.8-.2-.3a8.1 8.1 0 0 1 6.8-12.6zM8.6 7.4c-.2 0-.5.1-.7.4-.3.3-1 1-1 2.4s1 2.8 1.2 3c.1.2 2 3.2 5 4.4 2.5 1 3 .8 3.5.7.6-.1 1.8-.7 2-1.4.3-.7.3-1.3.2-1.4l-.5-.3-1.8-.9c-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1-.3-.1-1.1-.4-2.1-1.3-.8-.7-1.3-1.5-1.5-1.8-.1-.3 0-.4.1-.5l.4-.5.3-.4c.1-.2.1-.3 0-.5l-.8-2c-.2-.5-.4-.5-.6-.5z"/></svg>';
+const waBtn = '<button class="wa-sm" data-act="wa" aria-label="Enviar por WhatsApp" title="Enviar por WhatsApp">' + WA_ICON + '<span>Enviar</span></button>';
 const kv = (l, r, cls) => `<div class="kv ${cls || ''}"><span>${l}</span><b>${r}</b></div>`;
 const empty = (icon, title, text, btn) => `<div class="empty"><div class="ei">${icon}</div><h3>${title}</h3><p>${text}</p>${btn || ''}</div>`;
 const li = (act, id, left, title, sub, right, cls) => `<button class="li ${cls || ''}" data-act="${act}" data-id="${esc(id)}">${left ? `<span class="lf">${left}</span>` : ''}<span class="lt"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span><span class="lr">${right || ''}</span></button>`;
@@ -330,7 +342,7 @@ function vResumen() {
   const bl = c.budget - c.spentCommonTot;
   const pend = activeFixed(m).filter(f => !payOf('fx', f.id, m));
   return `${pend.length ? `<div class="note">Faltan pagar ${pend.length} gasto${pend.length > 1 ? 's' : ''} fijo${pend.length > 1 ? 's' : ''}: ${pend.slice(0, 3).map(f => esc(f.desc)).join(', ')}${pend.length > 3 ? '…' : ''}. <button class="lnk" data-act="gtab-go">Ver</button></div>` : ''}${c.tot.A === 0 || c.tot.B === 0 ? `<div class="note">Falta el ingreso de <b>${personName(c.tot.A === 0 ? 'A' : 'B')}</b> en ${esc(mesLargo(m))}. <button class="lnk" data-act="addinc">Cargarlo</button></div>` : ''}
-  <div class="card hero"><div class="ch"><h2>Este mes cada uno pone</h2><button class="info" data-act="help" data-k="reparto">ⓘ</button></div>
+  <div class="card hero"><div class="ch"><h2>Este mes cada uno pone</h2><span class="hb">${waBtn}<button class="info" data-act="help" data-k="reparto">ⓘ</button></span></div>
   <div class="duo">${['A', 'B'].map(p => { const ap = p === 'A' ? c.apA : c.apB; return `<div class="tile">${dot(p)}<span class="who">${personName(p)}</span><div class="big">${fmt(ap)}</div><div class="mut">${pc(ap / total)} del total · ${pc(c.tot[p] > 0 ? ap / c.tot[p] : NaN)} de su ingreso</div></div>`; }).join('')}</div>
   <div class="bar"><i style="width:${c.apA / total * 100}%;background:#fff"></i><i style="width:${c.apB / total * 100}%;background:rgba(255,255,255,.4)"></i></div>
   <div class="row2"><span>Total común: <b>${fmt(c.apA + c.apB)}</b></span><button class="lnk" data-act="menu-reparto">${esc(METHODS[P.method])} · cambiar</button></div></div>
@@ -338,7 +350,6 @@ function vResumen() {
   <div class="duo">${['A', 'B'].map(p => `<div class="tile">${dot(p)}<span class="who">${personName(p)}</span><div class="big ${c.left[p] < 0 ? 'bad' : ''}">${fmt(c.left[p])}</div><div class="mut">${pc(c.leftPct[p])} de su ingreso</div></div>`).join('')}</div>
   ${diff > 0.03 && c.tot.A > 0 && c.tot.B > 0 ? `<div class="note">A uno le sobra ${(diff * 100).toFixed(0)} puntos más que al otro. <button class="lnk" data-act="menu-reparto">Probar otro reparto</button></div>` : ''}
   <button class="lnk" data-act="detail">Ver cuentas paso a paso</button></div>
-  <button class="btn wa wide" data-act="wa">📲 Mandar resumen por WhatsApp</button>
   <div class="card"><h2>Gastos variables comunes</h2>
   ${c.budget > 0 ? `<div class="bar thin"><i style="width:${Math.min(100, c.spentCommonTot / c.budget * 100)}%;background:${bl < 0 ? 'var(--bad)' : 'var(--ok)'}"></i></div><div>Gastado ${fmt(c.spentCommonTot)} de ${fmt(c.budget)} · <b class="${bl < 0 ? 'bad' : 'ok'}">${bl < 0 ? 'te pasaste ' + fmt(-bl) : 'quedan ' + fmt(bl)}</b></div>` : `<div>Gastado: <b>${fmt(c.spentCommonTot)}</b></div><div class="mut">Podés fijar un presupuesto mensual en Más → Cómo repartimos.</div>`}
   ${c.spentCommon.A || c.spentCommon.B ? `<div class="note">A devolver desde la cuenta común: ${c.spentCommon.A ? `${personName('A')} ${fmt(c.spentCommon.A)}` : ''} ${c.spentCommon.B ? `${personName('B')} ${fmt(c.spentCommon.B)}` : ''}</div>` : ''}</div>`;
@@ -351,20 +362,30 @@ function detailModal() {
 
 /* ---------- Pareja: Ingresos ---------- */
 function vIngresos() {
-  const m = ui.month, list = store.incomes.filter(i => i.m === m), c = compute(m);
-  const prevHas = store.incomes.some(i => i.m === prevMonth(m));
+  const m = ui.month, list = incomesOf(m), c = compute(m);
+  const prevHas = store.incomes.some(i => i.m === prevMonth(m) && i.rep !== 'monthly');
   return `${list.length ? `<div class="card sum"><div class="duo">${['A', 'B'].map(p => `<div>${dot(p)}<span class="who">${personName(p)}</span><div class="big">${fmt(c.tot[p])}</div></div>`).join('')}</div></div>` : ''}
-  ${list.map(i => li('inc-edit', i.id, dot(i.p), esc(i.desc), `${personName(i.p)}${i.counts ? '' : ' · no cuenta para repartir'}`, fmt(i.amt))).join('') ||
+  ${list.map(i => li('inc-edit', i.id, dot(i.p), esc(i.desc), `${personName(i.p)}${i.rep === 'monthly' ? ' · todos los meses' : ''}${i.counts ? '' : ' · no cuenta para repartir'}`, fmt(i.amt))).join('') ||
     empty('💵', 'Sin ingresos en ' + esc(mesLargo(m)), 'Cargá lo que cobra cada uno para calcular el reparto.', `<button class="btn" data-act="addinc">Agregar ingreso</button>`)}
   ${prevHas && !list.length ? `<button class="btn sec wide" data-act="inc-copy">Copiar los de ${esc(mesLargo(prevMonth(m)))}</button>` : ''}`;
 }
 function incomeModal(id) {
-  const old = store.incomes.find(x => x.id === id), it = old || { id: uid(), m: ui.month, p: 'A', desc: '', amt: '', counts: true };
+  const old = store.incomes.find(x => x.id === id), it = old || { id: uid(), m: ui.month, p: 'A', desc: '', amt: '', counts: true, rep: 'once' };
+  const rep0 = it.rep || 'once';
   openModal({
     title: old ? 'Editar ingreso' : 'Nuevo ingreso',
     body: fld('¿De quién?', chips('p', [['A', nA()], ['B', nB()]], it.p)) + fld('Concepto', inp('desc', it.desc, 'placeholder="Sueldo, aguinaldo, bono…"') + sugs('desc', ['Sueldo', 'Aguinaldo', 'Bono', 'Extra'])) + fld('Monto', numInp('amt', it.amt, '0')) +
-      fld('Mes', `<input type="month" name="m" value="${esc(it.m)}">`) + sw('counts', it.counts !== false, 'Cuenta para repartir los gastos') + `<div class="hnt">Apagalo en ingresos únicos (aguinaldo, bono) si no querés que cambien el reparto.</div>`,
-    actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(it.desc, () => backend.remove('incomes', it.id)) }, { label: 'Guardar', fn: el => { const amt = num(gv(el, 'amt')); if (!amt) { toast('Poné un monto'); return false; } backend.upsert('incomes', { ...it, p: gc(el, 'p') || 'A', desc: gv(el, 'desc').trim() || 'Ingreso', amt, m: gv(el, 'm') || it.m, counts: gb(el, 'counts') }); } }].filter(Boolean)
+      freqHTML(rep0, 0, old ? [['once', 'Una vez'], ['monthly', '🔁 Todos los meses']] : [['once', 'Una vez'], ['monthly', '🔁 Todos los meses'], ['cuotas', '🧩 En cuotas']], `<div data-sec="mo" class="${rep0 === 'monthly' ? '' : 'hid'}">${fld('Hasta (opcional)', `<input type="month" name="to" value="${esc(it.to || '')}">`, 'Vacío = sigue todos los meses. Si te aumentan, poné “Hasta” a este y cargá uno nuevo.')}</div>`) +
+      fld('Mes (primero o único)', `<input type="month" name="m" value="${esc(it.m)}">`) + sw('counts', it.counts !== false, 'Cuenta para repartir los gastos') + `<div class="hnt">Apagalo en ingresos únicos (aguinaldo, bono) si no querés que cambien el reparto.</div>`,
+    onOpen: freqBind,
+    actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(it.desc, () => backend.remove('incomes', it.id)) }, delGrp('incomes', it), {
+      label: 'Guardar', fn: el => {
+        const amt = num(gv(el, 'amt')); if (!amt) { toast('Poné un monto'); return false; }
+        const rep = gc(el, 'rep') || 'once', desc = gv(el, 'desc').trim() || 'Ingreso', m0 = gv(el, 'm') || it.m, base = { ...it, p: gc(el, 'p') || 'A', counts: gb(el, 'counts') };
+        if (rep === 'cuotas' && !old) { const q = readCuotas(el, amt), g = uid(); for (let k = 0; k < q.n; k++) backend.upsert('incomes', { ...base, id: uid(), grp: g, rep: 'once', desc: `${desc} (${k + 1}/${q.n})`, amt: q.per, m: addM(m0, k) }); return; }
+        backend.upsert('incomes', { ...base, desc, amt, m: m0, rep, to: rep === 'monthly' ? gv(el, 'to') : '' });
+      }
+    }].filter(Boolean)
   });
 }
 
@@ -382,7 +403,7 @@ function vGastos() {
   const act = new Set(activeFixed(m).map(f => f.id)), list = [...store.fixed].sort((a, b) => (act.has(b.id) - act.has(a.id)) || (a.kind === 'comun' ? -1 : 1) - (b.kind === 'comun' ? -1 : 1));
   const common = activeFixed(m).filter(f => f.kind === 'comun').reduce((s, f) => s + f.amt, 0);
   return seg + (list.length ? `<div class="card sum"><div class="mut">Fijos comunes de ${esc(mesLargo(m))}</div><div class="big">${fmt(common)}</div></div>` : '') +
-    (list.map(f => { const py = payOf('fx', f.id, m); return `<div class="lw">${li('fx-edit', f.id, f.kind === 'comun' ? '🏠' : dot(f.p), esc(f.desc), `${kindTxt(f)}${f.from ? ' · desde ' + esc(monthLabel(f.from)) : ''}${f.to ? ' · hasta ' + esc(monthLabel(f.to)) : ''}${act.has(f.id) ? '' : ' · no corre este mes'}`, fmt(f.amt), act.has(f.id) ? '' : 'off')}${act.has(f.id) ? `<button class="payrow ${py ? 'done' : ''}" data-act="fx-pay" data-id="${f.id}">${py ? '✓ Pagado por ' + personName(py.by) + (py.date ? ' · ' + dm(py.date) : '') + (py.fid ? ' · 📎 comprobante' : '') : '○ Marcar como pagado'}</button>` : ''}</div>`; }).join('') ||
+    (list.map(f => { const py = payOf('fx', f.id, m); return `<div class="lw">${li('fx-edit', f.id, f.kind === 'comun' ? '🏠' : dot(f.p), esc(f.desc), `${kindTxt(f)}${f.n ? (act.has(f.id) ? ' · cuota ' + (mdiff(f.from, m) + 1) + '/' + f.n : ' · ' + f.n + ' cuotas desde ' + esc(monthLabel(f.from))) : ' · todos los meses' + (f.from ? ' desde ' + esc(monthLabel(f.from)) : '') + (f.to ? ' hasta ' + esc(monthLabel(f.to)) : '')}${act.has(f.id) ? '' : ' · no corre este mes'}`, fmt(f.amt), act.has(f.id) ? '' : 'off')}${act.has(f.id) ? `<button class="payrow ${py ? 'done' : ''}" data-act="fx-pay" data-id="${f.id}">${py ? '✓ Pagado por ' + personName(py.by) + (py.date ? ' · ' + dm(py.date) : '') + (py.fid ? ' · 📎 comprobante' : '') : '○ Marcar como pagado'}</button>` : ''}</div>`; }).join('') ||
       empty('🏠', 'Sin gastos fijos', 'Alquiler, internet, gimnasio, cuotas… lo que se repite cada mes.', `<button class="btn" data-act="addfix">Agregar gasto fijo</button>`));
 }
 function fixedModal(id) {
@@ -390,17 +411,19 @@ function fixedModal(id) {
   const who0 = it.kind === 'comun' ? 'C' : it.p;
   openModal({
     title: old ? 'Editar gasto fijo' : 'Nuevo gasto fijo',
-    body: fld('Concepto', inp('desc', it.desc, 'placeholder="Alquiler, internet, gimnasio…"')) + fld('Monto por mes', numInp('amt', it.amt, '0')) +
+    body: fld('Concepto', inp('desc', it.desc, 'placeholder="Alquiler, internet, gimnasio…"')) + fld('Monto (por mes o por cuota)', numInp('amt', it.amt, '0')) +
+      freqHTML(it.n ? 'cuotas' : 'monthly', it.n, [['monthly', '🔁 Todos los meses'], ['cuotas', '🧩 En cuotas']]) +
       fld('¿Quién lo paga?', chips('who', [['C', '👫 Los dos'], ['A', nA()], ['B', nB()]], who0)) +
       `<div data-sec="com" class="${who0 === 'C' ? '' : 'hid'}">${fld('¿Cómo se reparte?', chips('ov', [['def', 'Como el resto'], ['prop', 'Según ingresos'], ['half', '50 y 50'], ['custom', 'Otro %']], it.ov || 'def'))}<div data-sec="pct" class="${it.ov === 'custom' ? '' : 'hid'}">${fld('% que paga ' + nA(), numInp('pctA', it.pctA ?? 50, '50'), 'El resto lo paga ' + nB() + '.')}</div></div>
       <div data-sec="per" class="${who0 === 'C' ? 'hid' : ''}">${sw('ded', it.ded !== false, 'Descontarlo de su ingreso antes de repartir')}<div class="hnt">Si es una deuda o gasto propio, se resta de lo que cobra antes de calcular cuánto aporta a lo común.</div></div>
-      <div class="two">${fld('Desde (opcional)', `<input type="month" name="from" value="${esc(it.from || '')}">`)}${fld('Hasta (opcional)', `<input type="month" name="to" value="${esc(it.to || '')}">`)}</div><div class="hnt">Si el alquiler sube: poné “Hasta” al viejo y creá uno nuevo con “Desde”. Las cuotas terminan en “Hasta”.</div>`,
-    onOpen: el => el.addEventListener('chip', () => { const w = gc(el, 'who'), o = gc(el, 'ov'); el.querySelector('[data-sec=com]').classList.toggle('hid', w !== 'C'); el.querySelector('[data-sec=per]').classList.toggle('hid', w === 'C'); el.querySelector('[data-sec=pct]').classList.toggle('hid', o !== 'custom'); }),
+      <div class="two">${fld('Desde (1ª cuota o inicio)', `<input type="month" name="from" value="${esc(it.from || '')}">`)}${fld('Hasta (opcional)', `<input type="month" name="to" value="${esc(it.to || '')}">`)}</div><div class="hnt">En cuotas, “Hasta” se calcula solo. Si el alquiler sube: poné “Hasta” al viejo y creá uno nuevo con “Desde”. Las cuotas terminan en “Hasta”.</div>`,
+    onOpen: el => { freqBind(el); el.addEventListener('chip', () => { const w = gc(el, 'who'), o = gc(el, 'ov'); el.querySelector('[data-sec=com]').classList.toggle('hid', w !== 'C'); el.querySelector('[data-sec=per]').classList.toggle('hid', w === 'C'); el.querySelector('[data-sec=pct]').classList.toggle('hid', o !== 'custom'); }); },
     actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(it.desc, () => backend.remove('fixed', it.id)) }, {
       label: 'Guardar', fn: el => {
         const amt = num(gv(el, 'amt')); if (!amt) { toast('Poné un monto'); return false; }
-        const w = gc(el, 'who') || 'C', common = w === 'C';
-        backend.upsert('fixed', { ...it, desc: gv(el, 'desc').trim() || 'Gasto', amt, kind: common ? 'comun' : (it.kind === 'deuda' ? 'deuda' : 'personal'), p: common ? (it.p || 'A') : w, ov: common ? (gc(el, 'ov') || 'def') : 'def', pctA: Math.min(100, Math.max(0, num(gv(el, 'pctA')))), ded: common ? true : gb(el, 'ded'), from: gv(el, 'from'), to: gv(el, 'to') });
+        const w = gc(el, 'who') || 'C', common = w === 'C', cu = gc(el, 'rep') === 'cuotas';
+        let from = gv(el, 'from'), to = gv(el, 'to'), amt2 = amt, n; if (cu) { const q = readCuotas(el, amt); n = q.n; amt2 = q.per; from = from || ui.month; to = addM(from, n - 1); }
+        backend.upsert('fixed', { ...it, n, desc: gv(el, 'desc').trim() || 'Gasto', amt: amt2, kind: common ? 'comun' : (it.kind === 'deuda' ? 'deuda' : 'personal'), p: common ? (it.p || 'A') : w, ov: common ? (gc(el, 'ov') || 'def') : 'def', pctA: Math.min(100, Math.max(0, num(gv(el, 'pctA')))), ded: common ? true : gb(el, 'ded'), from, to });
       }
     }].filter(Boolean)
   });
@@ -412,18 +435,19 @@ function varModal(id) {
   const who0 = it.kind === 'comun' ? it.paidBy : it.p;
   openModal({
     title: old ? 'Editar gasto' : 'Nuevo gasto',
-    body: fld('Concepto', inp('desc', it.desc, 'placeholder="Súper, farmacia, salida…"')) + fld('Monto', numInp('amt', it.amt, '0')) +
+    body: fld('Concepto', inp('desc', it.desc, 'placeholder="Súper, farmacia, salida…"')) + fld('Monto', numInp('amt', it.amt, '0')) + (old ? '' : freqHTML('once', 0, [['once', 'Una vez'], ['cuotas', '🧩 En cuotas']])) +
       fld('Categoría (escribí la que quieras)', inp('cat', it.cat, 'placeholder="Comida"') + sugs('cat', cats)) +
       fld('Fecha', `<input type="date" name="date" value="${esc(it.date)}">`) + fileFld('file', it.fid) +
       fld('¿Es de los dos o personal?', chips('kind', [['comun', '👫 De los dos'], ['personal', '👤 Personal']], it.kind)) +
       fld('¿Quién lo pagó?', chips('who', [['A', nA()], ['B', nB()], ['C', '🏦 Cuenta común']], who0)) + `<div class="hnt" data-h="c">Si lo pagó uno con su plata, queda “a devolver” desde la cuenta común.</div>`,
-    onOpen: el => { const sync = () => { const per = gc(el, 'kind') === 'personal'; const c = el.querySelector('.chips[data-name=who] .chip[data-v=C]'); c.classList.toggle('hid', per); if (per && c.classList.contains('on')) { c.classList.remove('on'); el.querySelector('.chips[data-name=who] .chip[data-v=A]').classList.add('on'); } el.querySelector('[data-h=c]').classList.toggle('hid', per); }; sync(); el.addEventListener('chip', sync); },
-    actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(it.desc, () => backend.remove('vars', it.id)) }, {
+    onOpen: el => { const sync = () => { const per = gc(el, 'kind') === 'personal'; const c = el.querySelector('.chips[data-name=who] .chip[data-v=C]'); c.classList.toggle('hid', per); if (per && c.classList.contains('on')) { c.classList.remove('on'); el.querySelector('.chips[data-name=who] .chip[data-v=A]').classList.add('on'); } el.querySelector('[data-h=c]').classList.toggle('hid', per); }; sync(); freqBind(el); el.addEventListener('chip', sync); },
+    actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(it.desc, () => backend.remove('vars', it.id)) }, delGrp('vars', it), {
       label: 'Guardar', fn: async el => {
         const amt = num(gv(el, 'amt')); if (!amt) { toast('Poné un monto'); return false; }
         const kind = gc(el, 'kind') || 'comun', w = gc(el, 'who') || 'A', date = gv(el, 'date') || it.date;
         const fid = await saveFile(el, 'file', it.fid);
         ui.month = date.slice(0, 7); setUI();
+        if (!old && gc(el, 'rep') === 'cuotas') { const q = readCuotas(el, amt), g = uid(), dd = date.slice(8, 10); const dsc = gv(el, 'desc').trim() || 'Gasto'; for (let k = 0; k < q.n; k++) backend.upsert('vars', { ...it, id: uid(), grp: g, fid: k ? '' : fid, desc: `${dsc} (${k + 1}/${q.n})`, cat: gv(el, 'cat').trim(), amt: q.per, date: addM(date.slice(0, 7), k) + '-' + String(Math.min(+dd, 28)).padStart(2, '0'), kind, paidBy: kind === 'comun' ? w : 'A', p: kind === 'comun' ? (it.p || 'A') : (w === 'B' ? 'B' : 'A') }); return; }
         backend.upsert('vars', { ...it, fid, desc: gv(el, 'desc').trim() || 'Gasto', cat: gv(el, 'cat').trim(), amt, date, kind, paidBy: kind === 'comun' ? w : 'A', p: kind === 'comun' ? (it.p || 'A') : (w === 'B' ? 'B' : 'A') });
       }
     }].filter(Boolean)
@@ -669,7 +693,7 @@ function evReport() {
 function vSaldos() {
   if (!store.people.length || !store.items.length) return empty('⚖️', 'Todavía no hay saldos', 'Cargá personas y gastos y acá aparece quién le paga a quién.');
   const c = evCompute(), days = S().days || [], pays = store.pays.filter(y => y.kind === 'transfer');
-  return `<div class="card hero"><div class="mut">Total gastado</div><div class="big">${fmt(c.total)}</div><div class="mut">${store.items.length} gastos · ${store.people.length} personas</div><button class="btn wide" style="margin-top:10px" data-act="wa">📲 Mandar reporte por WhatsApp</button></div>
+  return `<div class="card hero"><div class="ch"><div class="mut">Total gastado</div>${waBtn}</div><div class="big">${fmt(c.total)}</div><div class="mut">${store.items.length} gastos · ${store.people.length} personas</div></div>
   ${c.unassigned ? `<div class="note">Hay ${fmt(c.unassigned)} en gastos que nadie consumió. Revisá los días o los consumidores.</div>` : ''}
   <div class="card"><h2>Quién le paga a quién</h2>${c.transfers.map(t => `<div class="pay"><span><b>${esc(pName(t.from))}</b> → <b>${esc(pName(t.to))}</b><br><b class="big">${fmt(t.amt)}</b></span><button class="btn sm" data-act="settle" data-from="${t.from}" data-to="${t.to}" data-amt="${Math.round(t.amt)}">Marcar pagado</button></div>`).join('') || '<div class="mut">Todo saldado 🎉</div>'}</div>
   ${pays.length ? `<div class="card"><h2>Pagos hechos</h2>${pays.map(y => li('pay-view', y.id, '✅', esc(pName(y.from)) + ' → ' + esc(pName(y.to)) + (y.fid ? ' 📎' : ''), esc((y.date ? dm(y.date) : '') + (y.note ? ' · ' + y.note : '')), fmt(num(y.amt)))).join('')}</div>` : ''}
@@ -694,6 +718,46 @@ function personDetail(id) {
   openModal({ title: esc(pName(id)), body: `<p>Consumió <b>${fmt(c.owed[id])}</b> · puso <b>${fmt(c.paid[id])}</b></p>${(c.detail[id] || []).map(d => kv(esc(d.it.desc) + ' <small class="mut">' + (dayOf(d.it) === 'all' ? 'Todos' : esc(dayName(dayOf(d.it)))) + '</small>', fmt(d.sh))).join('') || '<div class="mut">Nada.</div>'}`, actions: [{ label: 'Cerrar', fn: () => { } }] });
 }
 
+/* ---------- guía (wizard) ---------- */
+let tour = null;
+const TOUR_COUPLE = [
+  { t: '👋 ¡Hola! Te muestro la app en un minuto. Es una guía corta, paso a paso.' },
+  { s: '.top .ttl', t: 'Acá cambiás de perfil: tu hogar, un viaje, un evento. Los eventos terminados quedan en el Historial.' },
+  { s: '.mnav', t: 'Elegí el mes. Cada mes tiene sus ingresos y gastos.' },
+  { tab: 'ingresos', s: '[data-k=ingresos]', t: '💵 Ingresos: cargá lo que cobra cada uno. Podés marcarlo “todos los meses” o “en cuotas”.' },
+  { tab: 'gastos', s: '[data-k=gastos]', t: '🧾 Gastos: fijos (alquiler, luz) y variables (súper). También mensuales o en cuotas. Marcalos como pagados y adjuntá el comprobante.' },
+  { tab: 'resumen', s: '[data-k=resumen]', t: '🏠 Inicio: cuánto pone cada uno, cuánto le queda y un botón para mandar el resumen por WhatsApp.' },
+  { tab: 'reportes', s: '[data-k=reportes]', t: '📊 Reportes: gastos por categoría, quién gastó de más y los últimos meses.' },
+  { tab: 'mas', s: '[data-k=mas]', t: '⚙️ Más: cómo repartimos, nombres y colores, compartir con tu pareja, apariencia y respaldo.' },
+  { s: '#wand', t: '🪄 Esta varita te vuelve a mostrar la guía cuando quieras. ¡Listo!' }
+];
+const TOUR_EVENT = [
+  { t: '👋 ¡Hola! Te muestro cómo armar un evento o viaje, paso a paso.' },
+  { s: '.top .ttl', t: 'Acá cambiás de perfil o creás otro evento. Los terminados quedan en el Historial.' },
+  { tab: 'personas', s: '[data-k=personas]', t: '👥 Personas: agregá a todos (no necesitan cuenta) y tildá qué días estuvo cada uno.' },
+  { tab: 'gastos', s: '[data-k=gastos]', t: '🧾 Gastos: cargá cada compra, quién pagó, qué día y quiénes consumieron. Podés adjuntar el ticket.' },
+  { tab: 'saldos', s: '[data-k=saldos]', t: '⚖️ Saldos: quién le paga a quién. Marcá los pagos con comprobante y mandá el reporte por WhatsApp.' },
+  { tab: 'mas', s: '[data-k=mas]', t: '⚙️ Más: fechas, nombres, compartir, y “Terminar” para guardarlo en el historial.' },
+  { s: '#wand', t: '🪄 Esta varita te vuelve a mostrar la guía cuando quieras. ¡Listo!' }
+];
+function startTour() { closeModal(); tour = { i: 0, steps: store.type === 'event' ? TOUR_EVENT : TOUR_COUPLE }; document.body.classList.add('touring'); tourGo(0); }
+function tourEnd() { tour = null; document.body.classList.remove('touring'); document.querySelectorAll('.tour-hl').forEach(e => e.classList.remove('tour-hl')); const t = $('tour'); if (t) t.remove(); }
+function tourGo(i) {
+  if (i < 0) i = 0; if (i >= tour.steps.length) return tourEnd();
+  tour.i = i; const st = tour.steps[i];
+  if (st.tab) { if (store.type === 'event') ui.evTab = st.tab; else ui.tab = st.tab; setUI(); render(); window.scrollTo(0, 0); } else tourApply();
+}
+function tourApply() {
+  if (!tour) return; const st = tour.steps[tour.i], last = tour.i === tour.steps.length - 1;
+  document.querySelectorAll('.tour-hl').forEach(e => e.classList.remove('tour-hl'));
+  const tg = st.s ? document.querySelector(st.s) : null; if (tg) tg.classList.add('tour-hl');
+  let el = $('tour'); if (!el) { el = document.createElement('div'); el.id = 'tour'; document.body.appendChild(el); }
+  const top = tg && tg.getBoundingClientRect().top < 220;
+  el.className = tg ? '' : 'dim';
+  el.innerHTML = `<div class="tour-b ${top ? 'ontop' : ''}"><div class="tour-t">${st.t}</div><div class="tour-n"><span class="mut">${tour.i + 1}/${tour.steps.length}</span><span class="sp"></span>${last ? '' : '<button class="lnk" data-tour="skip">Saltar</button>'}${tour.i ? '<button class="btn sm sec" data-tour="prev">Atrás</button>' : ''}<button class="btn sm" data-tour="next">${last ? '¡Listo!' : 'Siguiente'}</button></div></div>`;
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-tour]'); if (!b || !tour) return; const k = b.dataset.tour; if (k === 'skip') tourEnd(); else if (k === 'next') tourGo(tour.i + 1); else tourGo(tour.i - 1); });
+
 /* ---------- acciones ---------- */
 const ACT = {
   tab: t => { if (store.type === 'event') ui.evTab = t.dataset.k; else ui.tab = t.dataset.k; setUI(); render(); window.scrollTo(0, 0); },
@@ -705,14 +769,14 @@ const ACT = {
   fab: () => { const ev = store.type === 'event', t = ui._tab; if (ev) return t === 'personas' ? personModal() : itemModal(); if (t === 'ingresos') incomeModal(); else ui.gtab === 'vars' ? varModal() : fixedModal(); },
   addinc: () => incomeModal(), addfix: () => fixedModal(), addvar: () => varModal(), addpe: () => personModal(), addit: () => itemModal(),
   'inc-edit': t => incomeModal(t.dataset.id), 'fx-edit': t => fixedModal(t.dataset.id), 'vr-edit': t => varModal(t.dataset.id), 'pe-edit': t => personModal(t.dataset.id), 'it-edit': t => itemModal(t.dataset.id), 'pe-det': t => personDetail(t.dataset.id),
-  'inc-copy': () => store.incomes.filter(i => i.m === prevMonth(ui.month) && i.counts).forEach(i => backend.upsert('incomes', { ...i, id: uid(), m: ui.month })),
+  'inc-copy': () => store.incomes.filter(i => i.m === prevMonth(ui.month) && i.counts && i.rep !== 'monthly').forEach(i => backend.upsert('incomes', { ...i, id: uid(), m: ui.month })),
   help: t => help(t.dataset.k), detail: () => detailModal(),
   wa: () => shareWA(store.type === 'event' ? evReport() : coupleReport()),
   settle: t => settleModal(t.dataset.from, t.dataset.to, +t.dataset.amt), 'pay-view': t => payView(t.dataset.id), 'fx-pay': t => fxPayModal(t.dataset.id),
   'gtab-go': () => { ui.tab = 'gastos'; ui.gtab = 'fijos'; setUI(); render(); },
   'm-close': () => { S().closed = true; backend.saveSettings(); toast('Guardado en el historial'); render(); }, 'm-reopen': () => { S().closed = false; backend.saveSettings(); render(); },
   'menu-reparto': () => methodModal(), 'm-reparto': () => methodModal(), 'menu-names': () => namesModal(), 'm-names': () => namesModal(),
-  'm-look': () => lookModal(), 'm-share': () => shareModal(), 'm-backup': () => backupModal(), 'm-help': () => help(store.type === 'event' ? 'usoEv' : 'uso'), 'm-out': () => backend.logout()
+  'm-look': () => lookModal(), 'm-share': () => shareModal(), 'm-backup': () => backupModal(), 'm-help': () => startTour(), tour: () => startTour(), 'm-out': () => backend.logout()
 };
 document.addEventListener('click', e => { if (modalEl && modalEl.contains(e.target)) return; const t = e.target.closest('[data-act]'); if (t && ACT[t.dataset.act]) ACT[t.dataset.act](t, e); });
 
