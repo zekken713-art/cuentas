@@ -1,4 +1,5 @@
 import { FIREBASE_CONFIG } from './firebase-config.js';
+import { initCompras, localBatch, fireBatch } from './compras.js';
 
 /* ================= utilidades ================= */
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-3);
@@ -21,7 +22,7 @@ const METHODS = {
   eq: 'Igualar el % que le sobra a cada uno'
 };
 const TAB_KEYS = ['resumen', 'ingresos', 'gastos', 'reportes', 'mas'];
-const DEF_LABELS = { resumen: 'Inicio', ingresos: 'Ingresos', gastos: 'Gastos', reportes: 'Reportes', mas: 'Más' };
+const DEF_LABELS = { resumen: 'Inicio', ingresos: 'Ingresos', gastos: 'Gastos', reportes: 'Reportes', compras: 'Compras', mas: 'Más' };
 const DEFAULT_SETTINGS = {
   title: 'Cuentas de a dos', emoji: '💸',
   labels: { ...DEF_LABELS },
@@ -59,8 +60,8 @@ const FONTS = {
 const DEFAULT_THEME = { mode: 'light', accent: '#0d9488', bg: '#edf3f2', pattern: 'doodles', patEmojis: '🍕 ❤️ 🏠', patOpacity: 0.18, patSize: 70, font: 'system' };
 
 /* ================= estado ================= */
-const store = { type: 'couple', settings: structuredClone(DEFAULT_SETTINGS), incomes: [], fixed: [], vars: [], people: [], items: [], pays: [], goals: [], debts: [], mine: [], members: [], roles: {}, owner: '', hhName: '', profiles: [], activeId: '' };
-const COLS = ['incomes', 'fixed', 'vars', 'people', 'items', 'pays', 'goals', 'debts'];
+const store = { type: 'couple', settings: structuredClone(DEFAULT_SETTINGS), incomes: [], fixed: [], vars: [], people: [], items: [], pays: [], goals: [], debts: [], prods: [], buys: [], mine: [], members: [], roles: {}, owner: '', hhName: '', profiles: [], activeId: '' };
+const COLS = ['incomes', 'fixed', 'vars', 'people', 'items', 'pays', 'goals', 'debts', 'prods', 'buys'];
 let theme = Object.assign({}, DEFAULT_THEME, lsGet('cuentas-theme', {}));
 let ui = Object.assign({ month: curMonth(), tab: 'resumen', evTab: 'personas' }, lsGet('cuentas-ui', {}));
 let backend = null;          // {upsert, remove, saveSettings, ...}
@@ -343,8 +344,8 @@ const HELP = {
 function help(k) { const h = HELP[k]; openModal({ title: h[0], body: `<div class="txt">${h[1]}</div>`, actions: [{ label: 'Entendido', fn: () => { } }] }); }
 
 /* ================= UI: pantallas ================= */
-const tabsFor = ev => { const t = ev ? EVENT_TABS : COUPLE_TABS; return (!ev && myRole() === 'editor') ? t.filter(x => x[0] === 'mas' || (x[0] === 'gastos' && (has('gasto') || has('fijo') || has('pagar'))) || (x[0] === 'ingresos' && has('ingreso')) || (['resumen', 'reportes'].includes(x[0]) && has('ver'))) : t; };
-const COUPLE_TABS = [['resumen', '🏠'], ['ingresos', '💵'], ['gastos', '🧾'], ['reportes', '📊'], ['mas', '⚙️']];
+const tabsFor = ev => { const t = ev ? EVENT_TABS : COUPLE_TABS.filter(x => x[0] !== 'compras' || isOwner()); return (!ev && myRole() === 'editor') ? t.filter(x => x[0] === 'mas' || (x[0] === 'gastos' && (has('gasto') || has('fijo') || has('pagar'))) || (x[0] === 'ingresos' && has('ingreso')) || (['resumen', 'reportes'].includes(x[0]) && has('ver'))) : t; };
+const COUPLE_TABS = [['resumen', '🏠'], ['ingresos', '💵'], ['gastos', '🧾'], ['compras', '🛒'], ['reportes', '📊'], ['mas', '⚙️']];
 const EVENT_TABS = [['personas', '👥'], ['gastos', '🧾'], ['saldos', '⚖️'], ['mas', '⚙️']];
 const OLD_TAB = { fijos: 'gastos', variables: 'gastos', comparar: 'resumen', ajustes: 'mas' };
 const tabLabel = k => S().labels[k] || defLabels()[k] || k;
@@ -399,7 +400,7 @@ function render() {
   let cur0 = ev ? ui.evTab : (OLD_TAB[ui.tab] || ui.tab);
   if (ev && cur0 === 'ajustes') cur0 = 'mas';
   const tabNow = tabs.some(t => t[0] === cur0) ? cur0 : tabs[0][0];
-  const view = ev ? { personas: vPersonas, gastos: vGastosEv, saldos: vSaldos, mas: vMas } : { resumen: vResumen, ingresos: vIngresos, gastos: vGastos, reportes: vReportes, mas: vMas };
+  const view = ev ? { personas: vPersonas, gastos: vGastosEv, saldos: vSaldos, mas: vMas } : { resumen: vResumen, ingresos: vIngresos, gastos: vGastos, compras: compras.view, reportes: vReportes, mas: vMas };
   const ro = myRole();
   const fabOn = ro === 'viewer' ? false : ro === 'editor' ? (ev ? tabNow === 'gastos' && store.people.length > 0 : (tabNow === 'gastos' && (ui.gtab === 'vars' ? has('gasto') : has('fijo'))) || (tabNow === 'ingresos' && has('ingreso'))) : ev ? ['personas', 'gastos'].includes(tabNow) && (tabNow === 'personas' || store.people.length) : ['ingresos', 'gastos'].includes(tabNow);
   root.innerHTML = `${backend.demo ? '<div class="banner">Modo demo: datos solo en este navegador.</div>' : ''}${usdOn() ? `<div class="banner usd">Viendo en dólares · 1 US$ = $${Math.round(fxRate()).toLocaleString('es-AR')} (${ui.fxMan ? 'tu cotización' : FXT[fxT()]}) · <button class="lnk" data-act="m-fx">Cambiar</button></div>` : ''}${ev && isPast({ closed: S().closed, end: S().end }) ? '<div class="banner past">🏁 Evento terminado: está en el historial con todos sus datos.</div>' : ''}
@@ -1142,6 +1143,7 @@ function localBackend() {
     demo: true,
     upsert(col, it) { const i = store[col].findIndex(x => x.id === it.id); if (i >= 0) store[col][i] = it; else store[col].push(it); persist(); render(); },
     remove(col, id) { store[col] = store[col].filter(x => x.id !== id); persist(); render(); },
+    batch(ops) { localBatch(store, ops); persist(); render(); return Promise.resolve(); },
     saveSettings() { persist(); },
     mineSet(it) { const i = store.mine.findIndex(x => x.id === it.id); if (i >= 0) store.mine[i] = it; else store.mine.push(it); persist(); render(); return Promise.resolve(); },
     mineDel(id) { store.mine = store.mine.filter(x => x.id !== id); persist(); render(); return Promise.resolve(); },
@@ -1177,6 +1179,7 @@ async function firebaseBackend(cfg) {
       fsM.setDoc(fsM.doc(db, 'households', hid, col, it.id), clean(it)).catch(err);
     },
     remove(col, id) { store[col] = store[col].filter(x => x.id !== id); render(); fsM.deleteDoc(fsM.doc(db, 'households', hid, col, id)).catch(err); },
+    batch(ops) { return fireBatch(fsM, db, hid, ops); },
     saveSettings() { fsM.updateDoc(hhRef(), { settings: store.settings, end: store.settings.end || '', closed: !!store.settings.closed }).catch(err); },
     mineSet(it) { const { id, ...o } = it; Object.keys(o).forEach(k => o[k] === undefined && delete o[k]); return fsM.setDoc(fsM.doc(db, 'households', hid, 'mine', id), o); },
     mineDel(id) { store.mine = store.mine.filter(x => x.id !== id); render(); return fsM.deleteDoc(fsM.doc(db, 'households', hid, 'mine', id)).catch(err); },
@@ -1261,6 +1264,9 @@ function lockBackend() {
   backend.saveSettings = () => isAdmin() ? ss() : no();
   backend.setPerms = (e, p) => isOwner() ? sp(e, p) : no(); backend.setRole = (e, r) => isOwner() ? sr(e, r) : no(); backend.addMember = (e, r) => isOwner() ? am(e, r) : no(); backend.removeMember = e => isOwner() ? rm(e) : no();
 }
+
+/* ================= compras y stock (solo el dueño, por ahora) ================= */
+const compras = initCompras({ store, ui, setUI, render, toast, openModal, closeModal, uid, esc, fmt, fld, inp, numInp, chips, sw, sugs, gv, gb, gc, fileFld, saveFile, personName, addM, backend: () => backend, canUse: () => isOwner(), email: () => session.email });
 
 /* ================= arranque ================= */
 async function start() {

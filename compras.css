@@ -1,0 +1,34 @@
+/* Módulo de compras: usa las variables y clases de style.css */
+.pg>.cmp{animation:none}
+.cpills{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 10px;margin:0 -2px;scrollbar-width:none}.cpills::-webkit-scrollbar{display:none}
+.cpill{flex:none;border:0;border-radius:99px;padding:9px 15px;font-size:14px;font-weight:600;background:var(--card);color:var(--ink);box-shadow:0 2px 8px rgba(30,30,70,.07)}
+.cpill.on{background:var(--grad);color:#fff}.cpill i{font-style:normal;font-size:12px;opacity:.75;margin-left:3px}
+.cpill.cadd{background:transparent;box-shadow:none;color:var(--accent);border:1.5px dashed var(--accent)}
+.chero{display:flex;gap:28px;align-items:flex-start;flex-wrap:wrap}.chero .big{font-size:28px}
+.cwhen{margin-left:auto;background:linear-gradient(135deg,#ffd166,var(--gold));color:var(--navy);font-weight:700;font-size:13px;border-radius:99px;padding:6px 12px}
+.crow{display:flex;align-items:center;gap:12px;width:100%;min-height:62px;text-align:left;border:0;border-radius:18px;padding:10px 12px;margin-bottom:8px;color:var(--ink);background:linear-gradient(180deg,var(--card),color-mix(in srgb,var(--card) 90%,var(--accent)));box-shadow:0 3px 12px rgba(30,30,70,.07)}
+.crow.lack{background:linear-gradient(90deg,color-mix(in srgb,var(--gold) 26%,var(--card)),var(--card) 60%)}
+.cname{flex:1;min-width:0;display:flex;flex-direction:column;border:0;background:none;padding:6px 0;text-align:left}.cname b{font-weight:600;overflow-wrap:anywhere}.cname small,.cpr small{color:var(--mut);font-size:12px}
+.cpr{text-align:right;flex:none;display:flex;flex-direction:column;font-variant-numeric:tabular-nums}
+.cstep{display:flex;align-items:center;gap:4px;flex:none}.cstep b{min-width:34px;text-align:center;font-size:17px;font-variant-numeric:tabular-nums}
+.cstep button{width:44px;height:44px;border:0;border-radius:14px;font-size:20px;line-height:1;background:color-mix(in srgb,var(--accent) 12%,var(--card));color:var(--accent)}
+.cstep button:first-child{background:var(--grad);color:#fff}.cstep button:disabled{opacity:.3}.cstep button:active{transform:scale(.93)}
+.clvl{display:flex;flex:none;border-radius:14px;padding:3px;background:color-mix(in srgb,var(--accent) 10%,var(--card))}
+.clvl button{border:0;background:transparent;border-radius:11px;min-height:38px;padding:0 9px;font-size:13px;font-weight:600;color:var(--mut)}
+.clvl .on{color:#fff;background:var(--grad)}.clvl .on.l0{background:var(--bad)}.clvl .on.l1{background:var(--gold);color:var(--navy)}
+.cbox{flex:none;width:28px;height:28px;border-radius:10px;border:2px solid var(--line);display:grid;place-items:center;font-style:normal;font-weight:800;color:#fff}
+.ctick.on .cbox{background:var(--grad);border-color:transparent}.ctick.on .cname b{opacity:.6}
+.cquick{display:flex;gap:8px;margin-bottom:12px}.cquick input{flex:1;min-width:0}.cquick .btn{flex:none;min-width:48px;padding:0 14px}
+.csearch{margin-bottom:12px}.cbuy{margin-top:8px;min-height:50px}
+.cbtns{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.csel{width:100%;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit}
+.cmore{margin:0 0 12px;border-radius:16px;background:color-mix(in srgb,var(--accent) 7%,var(--card));overflow:hidden}
+.cmore>summary{list-style:none;cursor:pointer;padding:13px 14px;font-weight:600;font-size:14px;color:var(--accent);display:flex;justify-content:space-between}
+.cmore>summary::-webkit-details-marker{display:none}.cmore>summary::after{content:"＋"}.cmore[open]>summary::after{content:"－"}.cmore>div{padding:2px 14px 12px}
+.cline{background:var(--card);border-radius:16px;padding:8px 12px 12px;margin-bottom:8px;box-shadow:0 2px 8px rgba(30,30,70,.06)}
+.cl1{display:flex;justify-content:space-between;align-items:center}.cl1 b{font-weight:600;overflow-wrap:anywhere}.cl1 .x{min-width:40px;min-height:36px}
+.cl2{display:grid;grid-template-columns:72px 104px 1fr;gap:8px;align-items:end}.cl2 label{font-size:12px;color:var(--mut)}.cl2 input{padding:9px 10px;margin-top:3px}
+.cdiff{font-size:12px;line-height:1.25;text-align:right;align-self:center;padding-top:14px}.cdiff b,.cdiff small{display:block}.cdiff small{color:var(--mut);font-size:11px}
+.ctotal label{font-size:13px;color:#ffffffcc;font-weight:600}.ctotal input[type=text]{background:rgba(255,255,255,.18);border:0;color:#fff;font-size:26px;font-weight:800;margin:6px 0 2px}.ctotal input:disabled{opacity:.7}
+.cdup{border:2px solid var(--gold)}.cdup p{margin:4px 0 10px}.cdup .cbtns{justify-content:flex-start}
+.cpill:focus-visible,.crow:focus-visible,.cname:focus-visible,.cstep button:focus-visible,.clvl button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
