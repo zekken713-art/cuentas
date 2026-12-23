@@ -59,8 +59,8 @@ const FONTS = {
 const DEFAULT_THEME = { mode: 'light', accent: '#0d9488', bg: '#edf3f2', pattern: 'doodles', patEmojis: '🍕 ❤️ 🏠', patOpacity: 0.18, patSize: 70, font: 'system' };
 
 /* ================= estado ================= */
-const store = { type: 'couple', settings: structuredClone(DEFAULT_SETTINGS), incomes: [], fixed: [], vars: [], people: [], items: [], pays: [], members: [], hhName: '', profiles: [], activeId: '' };
-const COLS = ['incomes', 'fixed', 'vars', 'people', 'items', 'pays'];
+const store = { type: 'couple', settings: structuredClone(DEFAULT_SETTINGS), incomes: [], fixed: [], vars: [], people: [], items: [], pays: [], goals: [], debts: [], members: [], roles: {}, owner: '', hhName: '', profiles: [], activeId: '' };
+const COLS = ['incomes', 'fixed', 'vars', 'people', 'items', 'pays', 'goals', 'debts'];
 let theme = Object.assign({}, DEFAULT_THEME, lsGet('cuentas-theme', {}));
 let ui = Object.assign({ month: curMonth(), tab: 'resumen', evTab: 'personas' }, lsGet('cuentas-ui', {}));
 let backend = null;          // {upsert, remove, saveSettings, ...}
@@ -186,6 +186,11 @@ const personName = p => esc(p === 'A' ? S().nameA : p === 'B' ? S().nameB : 'Cue
 function toast(msg) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2200); }
 
 const addM = (m, k) => { let [y, mo] = m.split('-').map(Number); mo += k; y += Math.floor((mo - 1) / 12); mo = (((mo - 1) % 12) + 12) % 12 + 1; return y + '-' + String(mo).padStart(2, '0'); };
+const ROLES = { owner: 'Dueño', admin: 'Administrador', editor: 'Colaborador', viewer: 'Solo ver' };
+const myRole = () => { if (backend && backend.demo) { const r = new URLSearchParams(location.search).get('role'); return ROLES[r] ? r : 'owner'; } if (session.email && session.email === store.owner) return 'owner'; const r = (store.roles || {})[session.email]; return (r === 'editor' || r === 'viewer') ? r : 'admin'; };
+const isAdmin = () => { const r = myRole(); return r === 'owner' || r === 'admin'; };
+const isOwner = () => myRole() === 'owner';
+const OWN = ['vars', 'items', 'pays'];
 const mdiff = (a, b) => { const [y1, m1] = a.split('-').map(Number), [y2, m2] = b.split('-').map(Number); return (y2 - y1) * 12 + m2 - m1; };
 const occurs = (it, m) => (it.rep === 'monthly') ? (it.m <= m && (!it.to || it.to >= m)) : it.m === m;
 function incomesOf(m) { return store.incomes.filter(i => occurs(i, m)); }
@@ -261,6 +266,7 @@ const HELP = {
 function help(k) { const h = HELP[k]; openModal({ title: h[0], body: `<div class="txt">${h[1]}</div>`, actions: [{ label: 'Entendido', fn: () => { } }] }); }
 
 /* ================= UI: pantallas ================= */
+const tabsFor = ev => { const t = ev ? EVENT_TABS : COUPLE_TABS; return (!ev && myRole() === 'editor') ? t.filter(x => ['gastos', 'mas'].includes(x[0])) : t; };
 const COUPLE_TABS = [['resumen', '🏠'], ['ingresos', '💵'], ['gastos', '🧾'], ['reportes', '📊'], ['mas', '⚙️']];
 const EVENT_TABS = [['personas', '👥'], ['gastos', '🧾'], ['saldos', '⚖️'], ['mas', '⚙️']];
 const OLD_TAB = { fijos: 'gastos', variables: 'gastos', comparar: 'resumen', ajustes: 'mas' };
@@ -310,12 +316,13 @@ function render() {
     $('cf').addEventListener('click', e => { const ch = e.target.closest('.chip'); if (ch) { ch.parentElement.querySelectorAll('.chip').forEach(c => c.classList.remove('on')); ch.classList.add('on'); toggleCreate($('cf')); } });
     $('hcreate').onclick = () => doCreate($('cf')); $('logout').onclick = () => backend.logout(); return;
   }
-  const ev = store.type === 'event', tabs = ev ? EVENT_TABS : COUPLE_TABS;
+  const ev = store.type === 'event', tabs = tabsFor(ev);
   let cur0 = ev ? ui.evTab : (OLD_TAB[ui.tab] || ui.tab);
   if (ev && cur0 === 'ajustes') cur0 = 'mas';
   const tabNow = tabs.some(t => t[0] === cur0) ? cur0 : tabs[0][0];
   const view = ev ? { personas: vPersonas, gastos: vGastosEv, saldos: vSaldos, mas: vMas } : { resumen: vResumen, ingresos: vIngresos, gastos: vGastos, reportes: vReportes, mas: vMas };
-  const fabOn = ev ? ['personas', 'gastos'].includes(tabNow) && (tabNow === 'personas' || store.people.length) : ['ingresos', 'gastos'].includes(tabNow);
+  const ro = myRole();
+  const fabOn = ro === 'viewer' ? false : ro === 'editor' ? (ev ? tabNow === 'gastos' && store.people.length > 0 : tabNow === 'gastos' && ui.gtab === 'vars') : ev ? ['personas', 'gastos'].includes(tabNow) && (tabNow === 'personas' || store.people.length) : ['ingresos', 'gastos'].includes(tabNow);
   root.innerHTML = `${backend.demo ? '<div class="banner">Modo demo: datos solo en este navegador.</div>' : ''}${ev && isPast({ closed: S().closed, end: S().end }) ? '<div class="banner past">🏁 Evento terminado: está en el historial con todos sus datos.</div>' : ''}
   <header class="top"><button class="ttl" data-act="profiles"><span class="emo">${esc(S().emoji)}</span><span class="tt">${esc(S().title)}</span>${backend.demo ? '' : '<span class="car">▾</span>'}</button>
   <button class="wand" id="wand" data-act="tour" aria-label="Guía">🪄</button>
@@ -324,7 +331,7 @@ function render() {
   ${fabOn ? '<button class="fab" data-act="fab" aria-label="Agregar">＋</button>' : ''}
   <nav class="tabbar">${tabs.map(([k, i]) => `<button class="tab ${tabNow === k ? 'on' : ''}" data-act="tab" data-k="${k}"><span class="ti">${i}</span><span class="tl">${esc(tabLabel(k))}</span></button>`).join('')}</nav>`;
   ui._tab = tabNow;
-  if (!tour && !lsGet('cuentas-tour-' + store.type, false)) { lsSet('cuentas-tour-' + store.type, true); startTour(); } else if (tour) tourApply();
+  if (!tour && !lsGet('cuentas-tour2-' + store.type + '-' + myRole(), false)) { lsSet('cuentas-tour2-' + store.type + '-' + myRole(), true); startTour(); } else if (tour) tourApply();
 }
 
 const WA_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12.04 2a9.9 9.9 0 0 0-8.4 15.1L2 22l5-1.6A9.9 9.9 0 1 0 12.04 2zm0 1.8a8.1 8.1 0 1 1-4.3 15l-.3-.2-2.9.9.9-2.8-.2-.3a8.1 8.1 0 0 1 6.8-12.6zM8.6 7.4c-.2 0-.5.1-.7.4-.3.3-1 1-1 2.4s1 2.8 1.2 3c.1.2 2 3.2 5 4.4 2.5 1 3 .8 3.5.7.6-.1 1.8-.7 2-1.4.3-.7.3-1.3.2-1.4l-.5-.3-1.8-.9c-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1-.3-.1-1.1-.4-2.1-1.3-.8-.7-1.3-1.5-1.5-1.8-.1-.3 0-.4.1-.5l.4-.5.3-.4c.1-.2.1-.3 0-.5l-.8-2c-.2-.5-.4-.5-.6-.5z"/></svg>';
@@ -334,6 +341,22 @@ const empty = (icon, title, text, btn) => `<div class="empty"><div class="ei">${
 const li = (act, id, left, title, sub, right, cls) => `<button class="li ${cls || ''}" data-act="${act}" data-id="${esc(id)}">${left ? `<span class="lf">${left}</span>` : ''}<span class="lt"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span><span class="lr">${right || ''}</span></button>`;
 
 /* ---------- Pareja: Inicio ---------- */
+const dueTxt = (f, m) => { if (!f.due) return ''; if (m !== curMonth()) return ' · vence el ' + f.due; const d = f.due - new Date().getDate(); return d < 0 ? ' · venció el ' + f.due : d === 0 ? ' · vence hoy' : ' · vence el ' + f.due + ' (en ' + d + ' d)'; };
+const dueSoon = (f, m) => f.due && m === curMonth() && f.due - new Date().getDate() <= 3;
+function qaTiles() {
+  const ro = myRole(), ad = isAdmin(), ev = store.type === 'event';
+  const T = [[ro !== 'viewer', 'addvar', '＋', 'Gasto'], [ad, 'addinc', '💵', 'Ingreso'], [ad, 'addfix', '📌', 'Fijo'], [true, 'gtab-go', '🔔', 'Pagos'], [!ev, 'm-goals', '🎯', 'Metas'], [!ev, 'm-debts', '🤝', 'Deudas'], [true, 'wa', '💬', 'WhatsApp'], [true, 'go-rep', '📊', 'Reportes'], [true, 'm-export', '📤', 'Exportar'], [ad, 'm-budgets', '📏', 'Presup.']];
+  return '<div class="qa">' + T.filter(t => t[0]).map(t => `<button class="qt" data-act="${t[1]}"><span>${t[2]}</span><small>${t[3]}</small></button>`).join('') + '</div>';
+}
+const catSpend = m => { const o = {}; store.vars.filter(v => (v.date || '').slice(0, 7) === m).forEach(v => { const k = v.cat || 'Sin categoría'; o[k] = (o[k] || 0) + v.amt; }); return o; };
+function budgetAlerts(m) {
+  const B = S().catBudgets || {}, sp = catSpend(m), al = Object.keys(B).filter(k => B[k] > 0 && (sp[k] || 0) / B[k] >= .8);
+  return al.length ? `<div class="card"><h2>⚠️ Presupuestos</h2>${al.map(k => { const p = (sp[k] || 0) / B[k]; return `<div class="cat"><div class="row2"><span>${esc(k)}</span><b class="${p >= 1 ? 'bad' : ''}">${fmt(sp[k])} de ${fmt(B[k])}</b></div><div class="bar thin"><i style="width:${Math.min(100, p * 100)}%;background:${p >= 1 ? 'var(--bad)' : 'var(--gold)'}"></i></div></div>`; }).join('')}</div>` : '';
+}
+function budgetsCard(m) {
+  const B = S().catBudgets || {}, sp = catSpend(m), ks = Object.keys(B).filter(k => B[k] > 0); if (!ks.length) return isAdmin() ? `<div class="card"><h2>📏 Presupuesto por categoría</h2><p class="mut">Poné un tope por categoría y te aviso cuando te acerques.</p><button class="btn sec" data-act="m-budgets">Configurar</button></div>` : '';
+  return `<div class="card"><div class="ch"><h2>📏 Presupuestos</h2>${isAdmin() ? '<button class="lnk" data-act="m-budgets">Editar</button>' : ''}</div>${ks.map(k => { const p = (sp[k] || 0) / B[k]; return `<div class="cat"><div class="row2"><span>${esc(k)}</span><b class="${p >= 1 ? 'bad' : ''}">${fmt(sp[k] || 0)} de ${fmt(B[k])}</b></div><div class="bar thin"><i style="width:${Math.min(100, p * 100)}%;background:${p >= 1 ? 'var(--bad)' : p >= .8 ? 'var(--gold)' : 'var(--ok)'}"></i></div></div>`; }).join('')}</div>`;
+}
 function vResumen() {
   const m = ui.month, c = compute(m), P = S(), total = c.apA + c.apB || 1;
   if (!store.incomes.length && !store.fixed.length) return `<div class="card hero"><h2>👋 Empecemos</h2><p>En 3 pasos sabés cuánto pone cada uno:</p>
@@ -342,7 +365,16 @@ function vResumen() {
   const diff = Math.abs((c.leftBVPct.A || 0) - (c.leftBVPct.B || 0));
   const bl = c.budget - c.spentCommonTot;
   const pend = activeFixed(m).filter(f => !payOf('fx', f.id, m));
-  return `${pend.length ? `<div class="note">Faltan pagar ${pend.length} gasto${pend.length > 1 ? 's' : ''} fijo${pend.length > 1 ? 's' : ''}: ${pend.slice(0, 3).map(f => esc(f.desc)).join(', ')}${pend.length > 3 ? '…' : ''}. <button class="lnk" data-act="gtab-go">Ver</button></div>` : ''}${c.tot.A === 0 || c.tot.B === 0 ? `<div class="note">Falta el ingreso de <b>${personName(c.tot.A === 0 ? 'A' : 'B')}</b> en ${esc(mesLargo(m))}. <button class="lnk" data-act="addinc">Cargarlo</button></div>` : ''}
+  const outOf = x => x.tot.A + x.tot.B - x.left.A - x.left.B, inTot = c.tot.A + c.tot.B, out = outOf(c), q = c.left.A + c.left.B, pm = compute(prevMonth(m)), pout = outOf(pm), dlt = pout > 0 ? (out - pout) / pout : NaN;
+  const recent = [...store.vars].sort((a, b) => (a.date || '') < (b.date || '') ? 1 : -1).slice(0, 4), rol = myRole();
+  const bal = `<div class="card bal"><div class="ch"><h2>Balance de ${esc(mesLargo(m))}</h2></div><div class="big ${q < 0 ? 'bad' : ''}">${fmt(q)}</div><div class="mut">queda entre los dos después de todo</div>
+  <div class="bar thin"><i style="width:${inTot > 0 ? Math.min(100, out / inTot * 100) : 0}%;background:${q < 0 ? 'var(--bad)' : 'var(--accent)'}"></i></div>
+  <div class="trio"><div><span class="mut">Ingresos</span><b>${fmt(inTot)}</b></div><div><span class="mut">Gastos</span><b>${fmt(out)}</b></div><div><span class="mut">vs mes anterior</span><b class="${dlt > 0 ? 'bad' : dlt < 0 ? 'ok' : ''}">${isNaN(dlt) ? '—' : (dlt > 0 ? '▲ ' : dlt < 0 ? '▼ ' : '') + Math.abs(dlt * 100).toFixed(0) + '%'}</b></div></div>
+  ${qaTiles()}</div>${budgetAlerts(m)}`;
+  const goalsC = store.goals.length ? `<div class="card"><h2>Metas</h2>${store.goals.slice(0, 2).map(g => li('m-goals', g.id, g.emoji || '🎯', esc(g.name), pc((g.saved || 0) / (g.target || 1)) + ' de ' + fmt(g.target), fmt(g.saved || 0))).join('')}</div>` : '';
+  const nextPays = pend.length ? `<div class="card"><h2>Próximos pagos</h2>${[...pend].sort((a, b) => (a.due || 99) - (b.due || 99)).slice(0, 4).map(f => li('fx-pay', f.id, '🔔', esc(f.desc), kindTxt(f) + dueTxt(f, m), fmt(f.amt), dueSoon(f, m) ? 'warn' : '')).join('')}${pend.length > 4 ? `<button class="lnk" data-act="gtab-go">Ver los ${pend.length}</button>` : ''}</div>` : '';
+  const lastVars = recent.length ? `<div class="card"><h2>Últimos gastos</h2>${recent.map(v => li('vr-edit', v.id, '🧾', esc(v.desc), esc((v.date || '').slice(8, 10) + '/' + (v.date || '').slice(5, 7)) + ' · ' + esc(v.cat || 'Sin categoría'), fmt(v.amt))).join('')}</div>` : '';
+  return `${bal}${c.tot.A === 0 || c.tot.B === 0 ? `<div class="note">Falta el ingreso de <b>${personName(c.tot.A === 0 ? 'A' : 'B')}</b> en ${esc(mesLargo(m))}. <button class="lnk" data-act="addinc">Cargarlo</button></div>` : ''}
   <div class="card hero"><div class="ch"><h2>Este mes cada uno pone</h2><span class="hb">${waBtn}<button class="info" data-act="help" data-k="reparto">ⓘ</button></span></div>
   <div class="duo">${['A', 'B'].map(p => { const ap = p === 'A' ? c.apA : c.apB; return `<div class="tile">${dot(p)}<span class="who">${personName(p)}</span><div class="big">${fmt(ap)}</div><div class="mut">${pc(ap / total)} del total · ${pc(c.tot[p] > 0 ? ap / c.tot[p] : NaN)} de su ingreso</div></div>`; }).join('')}</div>
   <div class="bar"><i style="width:${c.apA / total * 100}%;background:#fff"></i><i style="width:${c.apB / total * 100}%;background:rgba(255,255,255,.4)"></i></div>
@@ -353,7 +385,7 @@ function vResumen() {
   <button class="lnk" data-act="detail">Ver cuentas paso a paso</button></div>
   <div class="card"><h2>Gastos variables comunes</h2>
   ${c.budget > 0 ? `<div class="bar thin"><i style="width:${Math.min(100, c.spentCommonTot / c.budget * 100)}%;background:${bl < 0 ? 'var(--bad)' : 'var(--ok)'}"></i></div><div>Gastado ${fmt(c.spentCommonTot)} de ${fmt(c.budget)} · <b class="${bl < 0 ? 'bad' : 'ok'}">${bl < 0 ? 'te pasaste ' + fmt(-bl) : 'quedan ' + fmt(bl)}</b></div>` : `<div>Gastado: <b>${fmt(c.spentCommonTot)}</b></div><div class="mut">Podés fijar un presupuesto mensual en Más → Cómo repartimos.</div>`}
-  ${c.spentCommon.A || c.spentCommon.B ? `<div class="note">A devolver desde la cuenta común: ${c.spentCommon.A ? `${personName('A')} ${fmt(c.spentCommon.A)}` : ''} ${c.spentCommon.B ? `${personName('B')} ${fmt(c.spentCommon.B)}` : ''}</div>` : ''}</div>`;
+  ${c.spentCommon.A || c.spentCommon.B ? `<div class="note">A devolver desde la cuenta común: ${c.spentCommon.A ? `${personName('A')} ${fmt(c.spentCommon.A)}` : ''} ${c.spentCommon.B ? `${personName('B')} ${fmt(c.spentCommon.B)}` : ''}</div>` : ''}</div>${nextPays}${goalsC}${lastVars}`;
 }
 function detailModal() {
   const c = compute(ui.month);
@@ -417,6 +449,7 @@ function fixedModal(id) {
       fld('¿Quién lo paga?', chips('who', [['C', '👫 Los dos'], ['A', nA()], ['B', nB()]], who0)) +
       `<div data-sec="com" class="${who0 === 'C' ? '' : 'hid'}">${fld('¿Cómo se reparte?', chips('ov', [['def', 'Como el resto'], ['prop', 'Según ingresos'], ['half', '50 y 50'], ['custom', 'Otro %']], it.ov || 'def'))}<div data-sec="pct" class="${it.ov === 'custom' ? '' : 'hid'}">${fld('% que paga ' + nA(), numInp('pctA', it.pctA ?? 50, '50'), 'El resto lo paga ' + nB() + '.')}</div></div>
       <div data-sec="per" class="${who0 === 'C' ? 'hid' : ''}">${sw('ded', it.ded !== false, 'Descontarlo de su ingreso antes de repartir')}<div class="hnt">Si es una deuda o gasto propio, se resta de lo que cobra antes de calcular cuánto aporta a lo común.</div></div>
+      ${fld('Vence el día del mes (opcional)', numInp('due', it.due || '', 'Ej: 10'), 'Te marco en Inicio cuando falten 3 días o menos.')}
       <div data-sec="aum" class="${it.n ? 'hid' : ''}">${fld('Aumenta cada (meses)', numInp('aum', it.aum || '', 'Ej: 4'), 'Para contratos de alquiler. Vacío = no aumenta.')}<div class="two">${fld('Próximo aumento (mes)', `<input type="month" name="next" value="${esc(it.next || '')}">`)}${fld('Aumento %', numInp('apct', it.apct || '', 'Ej: 12'))}</div><div class="hnt">Ponés el mes en que toca el PRÓXIMO aumento (aunque falten 2 meses) y de ahí se repite cada X meses. Antes de esa fecha rige el monto de arriba. Si el % cambia, editá el monto y la fecha.</div></div>
       <div class="two">${fld('Desde (1ª cuota o inicio)', `<input type="month" name="from" value="${esc(it.from || '')}">`)}${fld('Hasta (opcional)', `<input type="month" name="to" value="${esc(it.to || '')}">`)}</div><div class="hnt">En cuotas, “Hasta” se calcula solo. Si el alquiler sube: poné “Hasta” al viejo y creá uno nuevo con “Desde”. Las cuotas terminan en “Hasta”.</div>`,
     onOpen: el => { freqBind(el); el.addEventListener('chip', () => { const w = gc(el, 'who'), o = gc(el, 'ov'); el.querySelector('[data-sec=com]').classList.toggle('hid', w !== 'C'); el.querySelector('[data-sec=per]').classList.toggle('hid', w === 'C'); el.querySelector('[data-sec=pct]').classList.toggle('hid', o !== 'custom'); }); },
@@ -425,7 +458,7 @@ function fixedModal(id) {
         const amt = num(gv(el, 'amt')); if (!amt) { toast('Poné un monto'); return false; }
         const w = gc(el, 'who') || 'C', common = w === 'C', cu = gc(el, 'rep') === 'cuotas';
         let from = gv(el, 'from'), to = gv(el, 'to'), amt2 = amt, n; if (cu) { const q = readCuotas(el, amt); n = q.n; amt2 = q.per; from = from || ui.month; to = addM(from, n - 1); }
-        backend.upsert('fixed', { ...it, n, desc: gv(el, 'desc').trim() || 'Gasto', amt: amt2, kind: common ? 'comun' : (it.kind === 'deuda' ? 'deuda' : 'personal'), p: common ? (it.p || 'A') : w, ov: common ? (gc(el, 'ov') || 'def') : 'def', pctA: Math.min(100, Math.max(0, num(gv(el, 'pctA')))), ded: common ? true : gb(el, 'ded'), from, to, aum: cu ? 0 : Math.round(num(gv(el, 'aum'))) || 0, next: cu ? '' : gv(el, 'next'), apct: num(gv(el, 'apct')) || 0 });
+        backend.upsert('fixed', { ...it, n, desc: gv(el, 'desc').trim() || 'Gasto', amt: amt2, kind: common ? 'comun' : (it.kind === 'deuda' ? 'deuda' : 'personal'), p: common ? (it.p || 'A') : w, ov: common ? (gc(el, 'ov') || 'def') : 'def', pctA: Math.min(100, Math.max(0, num(gv(el, 'pctA')))), ded: common ? true : gb(el, 'ded'), from, to, aum: cu ? 0 : Math.round(num(gv(el, 'aum'))) || 0, next: cu ? '' : gv(el, 'next'), apct: num(gv(el, 'apct')) || 0, due: Math.min(31, Math.max(0, Math.round(num(gv(el, 'due'))) || 0)) });
       }
     }].filter(Boolean)
   });
@@ -486,7 +519,7 @@ function vReportes() {
   const hist = []; let mm = m; for (let i = 0; i < 6; i++) { hist.unshift(mm); mm = prevMonth(mm); }
   const H = hist.map(x => ({ m: x, c: compute(x) }));
   const dA = c.spentCommon.A - fairA, dB = c.spentCommon.B - fairB;
-  return `<div class="card"><h2>Gastos variables por categoría</h2>${Object.entries(cats).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="cat"><div class="row2"><span>${esc(k)}</span><b>${fmt(v)}</b></div><div class="bar thin"><i style="width:${v / catTot * 100}%;background:var(--accent)"></i></div></div>`).join('') || '<div class="mut">Sin gastos este mes.</div>'}</div>
+  return `${budgetsCard(m)}<div class="card"><h2>Gastos variables por categoría</h2>${Object.entries(cats).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="cat"><div class="row2"><span>${esc(k)}</span><b>${fmt(v)}</b></div><div class="bar thin"><i style="width:${v / catTot * 100}%;background:var(--accent)"></i></div></div>`).join('') || '<div class="mut">Sin gastos este mes.</div>'}</div>
   <div class="card"><h2>¿Quién gastó de más?</h2>
   <div class="duo">${['A', 'B'].map(p => `<div class="tile">${dot(p)}<span class="who">${personName(p)}</span><div class="big">${fmt(c.spentCommon[p])}</div><div class="mut">pagó de lo común · le tocaba ${fmt(p === 'A' ? fairA : fairB)}</div></div>`).join('')}</div>
   <div class="mut">Gastos personales variables: ${personName('A')} ${fmt(c.persVar.A)} · ${personName('B')} ${fmt(c.persVar.B)}</div></div>
@@ -518,17 +551,18 @@ function methodModal() {
 
 /* ---------- Más ---------- */
 function vMas() {
-  const ev = store.type === 'event';
-  const row = (k, i, t, s) => `<button class="mrow" data-act="m-${k}"><span class="mi">${i}</span><span class="mt">${t}<small>${s}</small></span><span class="ar">›</span></button>`;
-  return `<div class="menu">
-  ${ev ? '' : row('reparto', '🧮', 'Cómo repartimos', esc(METHODS[S().method]))}
-  ${row('names', '✏️', 'Nombres y textos', ev ? 'Título, días, categorías' : 'Título, nombres, colores, categorías')}
-  ${row('look', '🎨', 'Apariencia', 'Colores, fondos, letra (solo en este teléfono)')}
-  ${ev ? (S().closed ? row('reopen', '♻️', 'Reabrir evento', 'Vuelve a la lista de perfiles activos') : row('close', '🏁', 'Terminar y guardar en historial', 'Queda con todos sus datos, sin borrar nada')) : ''}
-  ${backend.demo ? '' : row('share', '👥', 'Compartir', 'Dar acceso a otra persona con su mail')}
-  ${row('backup', '💾', 'Respaldo', 'Copiar o importar tus datos')}
-  ${row('help', '❓', 'Cómo funciona', 'Guía rápida')}
-  ${backend.demo ? '' : row('out', '🚪', 'Cerrar sesión', esc(session.email))}</div>`;
+  const ev = store.type === 'event', ad = isAdmin(), ow = isOwner(), ro = myRole();
+  const row = (k, i, t, sub) => `<button class="mrow" data-act="m-${k}"><span class="mi">${i}</span><span class="mt">${t}<small>${sub}</small></span><span class="ar">›</span></button>`;
+  const sec = (t, rows) => rows.filter(Boolean).length ? `<h3 class="sec-t">${t}</h3>${rows.filter(Boolean).join('')}` : '';
+  const view = ad || ro === 'viewer';
+  return `<div class="card acc"><span class="lf">${esc(S().emoji)}</span><span class="lt"><b>${esc(S().title)}</b><small>${backend.demo ? 'Modo demo' : esc(session.email)}</small></span><span class="role">${ow ? '👑 ' : ''}${ROLES[ro]}</span></div>
+  <div class="menu">
+  ${ad ? sec('Este perfil', [ev ? '' : row('reparto', '🧮', 'Cómo repartimos', esc(METHODS[S().method])), row('names', '✏️', 'Nombres y textos', ev ? 'Título, fechas, categorías' : 'Título, nombres, colores, categorías'), ev ? (S().closed ? row('reopen', '♻️', 'Reabrir evento', 'Vuelve a los perfiles activos') : row('close', '🏁', 'Terminar y guardar en historial', 'Queda con todos sus datos')) : '']) : ''}
+  ${!ev && view ? sec('Plata', [row('goals', '🎯', 'Metas de ahorro', 'Cuánto falta y cuánto por mes'), row('debts', '🤝', 'Deudas entre ustedes', 'Quién prestó y cuánto falta'), ad ? row('budgets', '📏', 'Presupuesto por categoría', 'Aviso cuando te pasás') : '']) : ''}
+  ${!backend.demo && ow ? sec('Personas y accesos', [row('share', '👥', 'Compartir y permisos', 'Quién entra y qué puede hacer')]) : ''}
+  ${sec('Datos', [row('export', '📤', 'Exportar a Excel', 'Archivo CSV con todos los movimientos'), ad ? row('log', '🕵️', 'Actividad', 'Quién cargó, editó o borró qué') : '', ad ? row('backup', '💾', 'Respaldo', 'Copiar o importar tus datos') : ''])}
+  ${sec('En este teléfono', [row('look', '🎨', 'Apariencia', 'Colores, fondos y letra'), row('help', '🪄', 'Guía paso a paso', 'Cómo funciona la app')])}
+  ${backend.demo ? '' : sec('Cuenta', [row('out', '🚪', 'Cerrar sesión', esc(session.email))])}</div>`;
 }
 function namesModal() {
   const P = S(), ev = store.type === 'event', tabs = (ev ? EVENT_TABS : COUPLE_TABS).map(t => t[0]);
@@ -569,15 +603,18 @@ function lookModal() {
   });
 }
 function shareModal() {
+  const order = ['editor', 'viewer', 'admin'];
+  const EXPL = `<div class="rtab"><div><b>👑 Dueño</b> (vos)<small>Todo, y es el único que da o quita accesos.</small></div><div><b>🛡 Admin</b><small>Carga, edita y borra todo. Ve ingresos, ajustes y actividad. No maneja accesos.</small></div><div><b>✍️ Colaborador</b><small>Carga gastos y tickets y marca pagos. Edita solo lo que cargó él. No ve ingresos ni ajustes.</small></div><div><b>👁 Solo ver</b><small>Mira balance, gastos y reportes. No cambia nada.</small></div></div>`;
   const draw = el => {
-    el.querySelector('.sh-b').innerHTML = `<p class="mut">Perfil: <b>${esc(store.hhName)}</b>. Pueden entrar con su cuenta de Google:</p><div>${(store.members || []).map(e => `<span class="chp">${esc(e)} ${e !== session.email ? `<button class="x" data-rm="${esc(e)}">✕</button>` : '<small>(vos)</small>'}</span>`).join('')}</div>` +
-      fld('Mail de Google de la otra persona', `<input type="text" inputmode="email" name="mail" placeholder="nombre@gmail.com">`, 'Después abre el link de la app y entra con ese mail. Ve los mismos datos en tiempo real.') + `<button class="btn" data-add>Dar acceso</button>`;
+    el.querySelector('.sh-b').innerHTML = EXPL + `<p class="mut">Perfil: <b>${esc(store.hhName)}</b>. Entran con su cuenta de Google:</p><div>${(store.members || []).map(e => { const r = e === store.owner ? 'owner' : ((store.roles || {})[e] || 'admin'); return `<div class="mem"><span class="mm">${esc(e)}${e === session.email ? ' <small>(vos)</small>' : ''}</span>${e === store.owner ? `<small>👑 ${ROLES[r]}</small>` : `<button class="chp" data-role="${esc(e)}">${ROLES[r]} ↻</button><button class="x" data-rm="${esc(e)}">✕</button>`}</div>`; }).join('')}</div>` +
+      fld('Mail de Google de la persona', `<input type="text" inputmode="email" name="mail" placeholder="nombre@gmail.com">`) + fld('¿Qué puede hacer?', chips('role', [['editor', '✍️ Colaborador'], ['viewer', '👁 Solo ver'], ['admin', '🛡 Admin']], 'editor'), 'Podés cambiarlo después tocando el rol de la persona.') + `<button class="btn" data-add>Dar acceso</button>`;
   };
-  const el = openModal({ title: 'Compartir', body: '', actions: [{ label: 'Cerrar', cls: 'sec', fn: () => { } }] });
+  const el = openModal({ title: 'Compartir y permisos', body: '', actions: [{ label: 'Cerrar', cls: 'sec', fn: () => { } }] });
   draw(el);
   el.addEventListener('click', e => {
-    if (e.target.closest('[data-add]')) { const m = gv(el, 'mail').trim().toLowerCase(); if (!/^\S+@\S+\.\S+$/.test(m)) return toast('Mail inválido'); store.members = [...new Set([...(store.members || []), m])]; backend.addMember(m); draw(el); toast('Listo'); }
-    const r = e.target.closest('[data-rm]'); if (r) { store.members = store.members.filter(x => x !== r.dataset.rm); backend.removeMember(r.dataset.rm); draw(el); }
+    if (e.target.closest('[data-add]')) { const m = gv(el, 'mail').trim().toLowerCase(); if (!/^\S+@\S+\.\S+$/.test(m)) return toast('Mail inválido'); const role = gc(el, 'role') || 'editor'; store.members = [...new Set([...(store.members || []), m])]; backend.addMember(m, role); store.roles = { ...store.roles, [m]: role }; draw(el); toast('Listo'); return; }
+    const r = e.target.closest('[data-rm]'); if (r) { store.members = store.members.filter(x => x !== r.dataset.rm); backend.removeMember(r.dataset.rm); draw(el); return; }
+    const c = e.target.closest('[data-role]'); if (c) { const cur = (store.roles || {})[c.dataset.role] || 'admin', nx = order[(order.indexOf(cur) + 1) % 3]; store.roles = { ...store.roles, [c.dataset.role]: nx }; backend.setRole(c.dataset.role, nx); draw(el); }
   });
 }
 function backupModal() {
@@ -659,7 +696,7 @@ function itemModal(id) {
   let touched = custom0;
   openModal({
     title: old ? 'Editar gasto' : 'Nuevo gasto',
-    body: fld('¿Qué se compró?', inp('desc', it.desc, 'placeholder="Carne, hielo, nafta…"')) + fld('Monto', numInp('amt', it.amt, '0')) +
+    body: fld('¿Qué se compró?', inp('desc', it.desc, 'placeholder="Carne, hielo, nafta…"')) + fld('Monto', numInp('amt', it.amt, '0')) + `<details class="mini"><summary>💱 Pagado en otra moneda (opcional)</summary><div class="two">${fld('Moneda y monto', inp('cur', it.cur || '', 'placeholder="USD"') + numInp('orig', it.orig || '', 'Monto'))}${fld('Cotización ($ por 1)', numInp('rate', it.rate || ui.lastRate || '', 'Ej: 1200'))}</div><div class="hnt">Si lo completás, el monto de arriba se calcula solo.</div></details>` +
       fld('¿Quién pagó?', chips('paid', store.people.map(p => [p.id, esc(p.name)]), it.paidBy)) +
       fld('¿Qué día?', chips('day', [['all', 'Todos'], ...days.map((d, i) => [i, esc(d)])], dayOf(it))) +
       fld('Categoría (opcional)', inp('cat', it.cat, 'placeholder="Comida"') + sugs('cat', cats)) + fileFld('file', it.fid, 'Ticket o factura (opcional)') +
@@ -675,10 +712,11 @@ function itemModal(id) {
     },
     actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(it.desc, () => backend.remove('items', it.id)) }, {
       label: 'Guardar', fn: async el => {
-        const amt = num(gv(el, 'amt')); if (!amt) { toast('Poné un monto'); return false; }
+        const orig = num(gv(el, 'orig')), rate = num(gv(el, 'rate')), amt = orig && rate ? Math.round(orig * rate * 100) / 100 : num(gv(el, 'amt')); if (!amt) { toast('Poné un monto'); return false; }
+        if (rate) { ui.lastRate = rate; setUI(); }
         const sel = gc(el, 'cons'); if (!sel.length) { toast('Elegí al menos una persona'); return false; }
         const day = gc(el, 'day'), def = defaultCons(day), same = sel.length === def.length && sel.every(x => def.includes(x));
-        const o = { ...it, desc: gv(el, 'desc').trim() || 'Gasto', amt, paidBy: gc(el, 'paid'), day, cat: gv(el, 'cat').trim(), fid: await saveFile(el, 'file', it.fid) };
+        const o = { ...it, cur: orig && rate ? gv(el, 'cur').trim() || 'USD' : '', orig: orig && rate ? orig : 0, rate: orig && rate ? rate : 0, desc: gv(el, 'desc').trim() || 'Gasto', amt, paidBy: gc(el, 'paid'), day, cat: gv(el, 'cat').trim(), fid: await saveFile(el, 'file', it.fid) };
         if (same) delete o.cons; else o.cons = sel;
         delete o.w; if (gb(el, 'adj')) { const w = {}; store.people.forEach(p => { const x = num(gv(el, 'w_' + p.id)); if (x > 0 && x !== 1) w[p.id] = x; }); if (Object.keys(w).length) o.w = w; }
         ui.lastPaid = o.paidBy; ui.lastDay = day; setUI(); backend.upsert('items', o);
@@ -720,29 +758,88 @@ function personDetail(id) {
   openModal({ title: esc(pName(id)), body: `<p>Consumió <b>${fmt(c.owed[id])}</b> · puso <b>${fmt(c.paid[id])}</b></p>${(c.detail[id] || []).map(d => kv(esc(d.it.desc) + ' <small class="mut">' + (dayOf(d.it) === 'all' ? 'Todos' : esc(dayName(dayOf(d.it)))) + '</small>', fmt(d.sh))).join('') || '<div class="mut">Nada.</div>'}`, actions: [{ label: 'Cerrar', fn: () => { } }] });
 }
 
+/* ---------- presupuestos, metas, deudas, exportar, actividad ---------- */
+function budgetsModal() {
+  const B = S().catBudgets || {}, cats = [...new Set([...(S().categories || []), ...Object.keys(B)])];
+  openModal({
+    title: 'Presupuesto por categoría', body: `<p class="mut">Tope mensual por categoría. Vacío = sin tope. Te aviso en Inicio al llegar al 80%.</p>` + cats.map((k, i) => fld(esc(k), numInp('b' + i, B[k] || '', '0'))).join('') + fld('Otra categoría', `<div class="two">${inp('nk', '', 'placeholder="Nombre"')}${numInp('nv', '', 'Tope')}</div>`),
+    actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, { label: 'Guardar', fn: el => { const o = {}; cats.forEach((k, i) => { const v = num(gv(el, 'b' + i)); if (v > 0) o[k] = v; }); const nk = gv(el, 'nk').trim(), nv = num(gv(el, 'nv')); if (nk && nv > 0) o[nk] = nv; S().catBudgets = o; backend.saveSettings(); render(); } }]
+  });
+}
+function goalsModal() {
+  const ad = isAdmin();
+  const row = g => { const left = Math.max(0, (g.target || 0) - (g.saved || 0)), mo = g.due ? Math.max(1, mdiff(curMonth(), g.due)) : 0; return `<div class="goal">${li(ad ? 'goal-edit' : 'noop', g.id, g.emoji || '🎯', esc(g.name), `${pc((g.saved || 0) / (g.target || 1))} · faltan ${fmt(left)}${mo && left ? ' · ' + fmt(Math.ceil(left / mo)) + ' por mes hasta ' + esc(monthLabel(g.due)) : ''}`, fmt(g.saved || 0))}<div class="bar thin"><i style="width:${Math.min(100, (g.saved || 0) / (g.target || 1) * 100)}%;background:var(--accent)"></i></div></div>`; };
+  openModal({ title: '🎯 Metas de ahorro', body: store.goals.map(row).join('') || empty('🎯', 'Sin metas todavía', 'Creá una meta (colchón, viaje, mudanza) y seguí cuánto falta.'), actions: [{ label: 'Cerrar', cls: 'sec', fn: () => { } }, ad && { label: '＋ Nueva meta', fn: () => { setTimeout(() => goalModal(), 60); } }].filter(Boolean) });
+}
+function goalModal(id) {
+  const old = store.goals.find(x => x.id === id), g = old || { id: uid(), name: '', emoji: '🎯', target: '', saved: 0, due: '' };
+  openModal({
+    title: old ? 'Editar meta' : 'Nueva meta',
+    body: `<div class="two">${fld('Nombre', inp('name', g.name, 'placeholder="Colchón, viaje, mudanza…"'))}${fld('Emoji', inp('emoji', g.emoji, 'maxlength="4"'))}</div>` + fld('Monto a juntar', numInp('target', g.target, '0')) + fld('Ya ahorrado', numInp('saved', g.saved || '', '0')) + fld('Aportar ahora (se suma)', numInp('add', '', '0')) + fld('Fecha objetivo (opcional)', `<input type="month" name="due" value="${esc(g.due || '')}">`, 'Con la fecha te digo cuánto juntar por mes.'),
+    actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(g.name, () => backend.remove('goals', g.id)) }, { label: 'Guardar', fn: el => { const t = num(gv(el, 'target')); if (!t) { toast('Poné el monto de la meta'); return false; } backend.upsert('goals', { ...g, name: gv(el, 'name').trim() || 'Meta', emoji: gv(el, 'emoji').trim() || '🎯', target: t, saved: num(gv(el, 'saved')) + num(gv(el, 'add')), due: gv(el, 'due') }); setTimeout(goalsModal, 80); } }].filter(Boolean)
+  });
+}
+function debtsModal() {
+  const ad = isAdmin(), open = store.debts.filter(d => (d.paid || 0) < d.amt);
+  const net = open.reduce((s, d) => s + (d.from === 'A' ? 1 : -1) * (d.amt - (d.paid || 0)), 0);
+  openModal({
+    title: '🤝 Deudas entre ustedes',
+    body: (open.length ? `<div class="card sum"><div class="mut">Saldo neto</div><div class="big">${net === 0 ? 'Están a mano' : fmt(Math.abs(net))}</div>${net === 0 ? '' : `<div class="mut">${personName(net > 0 ? 'B' : 'A')} le debe a ${personName(net > 0 ? 'A' : 'B')}</div>`}</div>` : '') +
+      (store.debts.map(d => li(ad ? 'debt-edit' : 'noop', d.id, (d.paid || 0) >= d.amt ? '✅' : '🤝', esc(d.desc || 'Préstamo'), `${personName(d.from)} prestó · devuelto ${fmt(d.paid || 0)} de ${fmt(d.amt)}${d.date ? ' · ' + esc(dm(d.date)) : ''}`, fmt(Math.max(0, d.amt - (d.paid || 0))))).join('') || empty('🤝', 'Sin deudas', 'Anotá lo que se prestan para no perder la cuenta.')),
+    actions: [{ label: 'Cerrar', cls: 'sec', fn: () => { } }, ad && { label: '＋ Nueva', fn: () => { setTimeout(() => debtModal(), 60); } }].filter(Boolean)
+  });
+}
+function debtModal(id) {
+  const old = store.debts.find(x => x.id === id), d = old || { id: uid(), from: 'A', amt: '', desc: '', date: todayStr(), paid: 0 };
+  openModal({
+    title: old ? 'Editar deuda' : 'Nueva deuda',
+    body: fld('¿Quién prestó?', chips('from', [['A', nA()], ['B', nB()]], d.from)) + fld('Concepto', inp('desc', d.desc, 'placeholder="Préstamo, adelanto, cuota que pagó…"')) + fld('Monto', numInp('amt', d.amt, '0')) + fld('Ya devolvió', numInp('paid', d.paid || '', '0')) + fld('Fecha', `<input type="date" name="date" value="${esc(d.date || '')}">`),
+    actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(d.desc, () => backend.remove('debts', d.id)) }, old && { label: 'Saldada', cls: 'sec', fn: () => { backend.upsert('debts', { ...d, paid: d.amt }); setTimeout(debtsModal, 80); } }, { label: 'Guardar', fn: el => { const a = num(gv(el, 'amt')); if (!a) { toast('Poné un monto'); return false; } backend.upsert('debts', { ...d, from: gc(el, 'from') || 'A', desc: gv(el, 'desc').trim() || 'Préstamo', amt: a, paid: Math.min(a, num(gv(el, 'paid'))), date: gv(el, 'date') }); setTimeout(debtsModal, 80); } }].filter(Boolean)
+  });
+}
+function exportCSV() {
+  const q = x => '"' + String(x ?? '').replace(/"/g, '""') + '"', rows = [['Tipo', 'Fecha/Mes', 'Concepto', 'Categoría', 'Quién', 'Monto']], ev = store.type === 'event', pn = id => (store.people.find(p => p.id === id) || {}).name || '';
+  if (ev) store.items.forEach(i => rows.push(['Gasto', (S().days || [])[i.day] || 'Todos', i.desc, i.cat || '', pn(i.paidBy), i.amt]));
+  else { store.incomes.forEach(i => rows.push(['Ingreso' + (i.rep === 'monthly' ? ' mensual' : ''), i.m, i.desc, '', personName(i.p), i.amt])); store.fixed.forEach(f => rows.push(['Fijo' + (f.n ? ' (' + f.n + ' cuotas)' : ' mensual'), f.from || '', f.desc, '', f.kind === 'comun' ? 'Los dos' : personName(f.p), f.amt])); store.vars.forEach(v => rows.push(['Variable', v.date, v.desc, v.cat || '', v.kind === 'comun' ? personName(v.paidBy === 'C' ? 'A' : v.paidBy) : personName(v.p), v.amt])); }
+  const txt = '\ufeff' + rows.map(r => r.map(q).join(';')).join('\r\n'), a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([txt], { type: 'text/csv;charset=utf-8' })); a.download = 'cuentas-' + todayStr() + '.csv'; document.body.appendChild(a); a.click(); a.remove(); toast('Archivo listo: abrilo con Excel');
+}
+function logModal() {
+  const COLN = { incomes: 'un ingreso', fixed: 'un gasto fijo', vars: 'un gasto', people: 'una persona', items: 'un gasto', pays: 'un pago', goals: 'una meta', debts: 'una deuda' };
+  const el = openModal({ title: '🕵️ Actividad', body: '<p class="mut">Cargando…</p>', actions: [{ label: 'Cerrar', cls: 'sec', fn: () => { } }] });
+  Promise.resolve(backend.getLog()).then(l => { el.querySelector('.sh-b').innerHTML = (l || []).map(e => { const d = new Date(e.t); return `<div class="lg"><small>${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}</small> <b>${esc((e.who || '').split('@')[0])}</b> ${esc(e.act)} ${COLN[e.col] || ''} ${e.d ? '“' + esc(e.d) + '”' : ''}</div>`; }).join('') || '<p class="mut">Todavía no hay movimientos registrados.</p>'; }).catch(() => { el.querySelector('.sh-b').innerHTML = '<p class="mut">No se pudo cargar.</p>'; });
+}
+
 /* ---------- guía (wizard) ---------- */
 let tour = null;
+const ALL = ['owner', 'admin', 'editor', 'viewer'], AD = ['owner', 'admin'];
 const TOUR_COUPLE = [
-  { t: '👋 ¡Hola! Te muestro la app en un minuto. Es una guía corta, paso a paso.' },
-  { s: '.top .ttl', t: 'Acá cambiás de perfil: tu hogar, un viaje, un evento. Los eventos terminados quedan en el Historial.' },
+  { t: '👋 ¡Hola! Te muestro la app paso a paso. Soy tu guía y me adapto a lo que podés hacer vos.', te: '👋 ¡Hola! Tenés acceso de <b>colaborador</b>: cargás gastos y tickets. Te muestro cómo.', tv: '👋 ¡Hola! Tenés acceso de <b>solo ver</b>: mirás todo sin cambiar nada. Te muestro dónde.' },
+  { s: '.top .ttl', t: 'Acá cambiás de perfil: tu hogar, un viaje, un evento. Los terminados quedan en el Historial.' },
   { s: '.mnav', t: 'Elegí el mes. Cada mes tiene sus ingresos y gastos.' },
-  { tab: 'ingresos', s: '[data-k=ingresos]', t: '💵 Ingresos: cargá lo que cobra cada uno. Podés marcarlo “todos los meses” o “en cuotas”.' },
-  { tab: 'gastos', s: '[data-k=gastos]', t: '🧾 Gastos: fijos (alquiler, luz) y variables (súper). También mensuales o en cuotas. Marcalos como pagados y adjuntá el comprobante.' },
-  { tab: 'resumen', s: '[data-k=resumen]', t: '🏠 Inicio: cuánto pone cada uno, cuánto le queda y un botón para mandar el resumen por WhatsApp.' },
-  { tab: 'reportes', s: '[data-k=reportes]', t: '📊 Reportes: gastos por categoría, quién gastó de más y los últimos meses.' },
-  { tab: 'mas', s: '[data-k=mas]', t: '⚙️ Más: cómo repartimos, nombres y colores, compartir con tu pareja, apariencia y respaldo.' },
+  { tab: 'resumen', s: '.bal', r: ['owner', 'admin', 'viewer'], t: '🏠 Inicio: el balance del mes. Cuánto entra, cuánto sale y cuánto queda, comparado con el mes anterior.' },
+  { tab: 'resumen', s: '.qa', r: ['owner', 'admin', 'viewer'], t: '⚡ Atajos: cargá un gasto, ingreso o fijo, mirá pagos, metas, deudas, mandá el resumen por WhatsApp o exportá a Excel.', tv: '⚡ Atajos: reportes, WhatsApp y exportar a Excel.' },
+  { tab: 'ingresos', s: '[data-k=ingresos]', r: ['owner', 'admin', 'viewer'], t: '💵 Ingresos: lo que cobra cada uno. Marcalo “todos los meses” o “en cuotas”.', tv: '💵 Ingresos: lo que cobra cada uno. Acá solo mirás.' },
+  { tab: 'gastos', s: '[data-k=gastos]', t: '🧾 Gastos: fijos (alquiler, luz) y variables (súper). Mensuales o en cuotas, con aumentos y día de vencimiento. Marcalos pagados y adjuntá el comprobante.', te: '🧾 Gastos: cargá tus gastos variables con su ticket y marcá los fijos como pagados. Editás solo lo que cargaste vos.', tv: '🧾 Gastos: mirás los gastos y sus comprobantes.' },
+  { tab: 'reportes', s: '[data-k=reportes]', r: ['owner', 'admin', 'viewer'], t: '📊 Reportes: presupuestos por categoría con aviso al pasarte, quién gastó de más y los últimos meses.' },
+  { tab: 'mas', s: '[data-k=mas]', t: '⚙️ Más: reparto, nombres, metas, deudas, presupuestos, actividad, exportar, respaldo y apariencia.', te: '⚙️ Más: exportar a Excel, apariencia, esta guía y cerrar sesión.', tv: '⚙️ Más: metas, deudas, exportar, apariencia y esta guía.' },
+  { tab: 'mas', s: '[data-act=m-goals]', r: ['owner', 'admin', 'viewer'], t: '🎯 Metas de ahorro: cuánto falta y cuánto juntar por mes. 🤝 Deudas: quién le prestó a quién.' },
+  { tab: 'mas', s: '[data-act=m-share]', r: ['owner'], t: '👑 Sos el dueño: solo vos das accesos. Elegís Admin, Colaborador o Solo ver, y ahí mismo se explica qué puede hacer cada uno.' },
+  { tab: 'mas', s: '[data-act=m-log]', r: AD, t: '🕵️ Actividad: quién cargó, editó o borró cada cosa.' },
   { s: '#wand', t: '🪄 Esta varita te vuelve a mostrar la guía cuando quieras. ¡Listo!' }
 ];
 const TOUR_EVENT = [
-  { t: '👋 ¡Hola! Te muestro cómo armar un evento o viaje, paso a paso.' },
+  { t: '👋 ¡Hola! Te muestro cómo armar un evento o viaje, paso a paso.', te: '👋 ¡Hola! Tenés acceso de <b>colaborador</b>: cargás gastos y tickets del evento.', tv: '👋 ¡Hola! Tenés acceso de <b>solo ver</b>: mirás gastos y saldos.' },
   { s: '.top .ttl', t: 'Acá cambiás de perfil o creás otro evento. Los terminados quedan en el Historial.' },
-  { tab: 'personas', s: '[data-k=personas]', t: '👥 Personas: agregá a todos (no necesitan cuenta) y tildá qué días estuvo cada uno.' },
-  { tab: 'gastos', s: '[data-k=gastos]', t: '🧾 Gastos: cargá cada compra, quién pagó, qué día y quiénes consumieron. Podés adjuntar el ticket.' },
-  { tab: 'saldos', s: '[data-k=saldos]', t: '⚖️ Saldos: quién le paga a quién. Marcá los pagos con comprobante y mandá el reporte por WhatsApp.' },
-  { tab: 'mas', s: '[data-k=mas]', t: '⚙️ Más: fechas, nombres, compartir, y “Terminar” para guardarlo en el historial.' },
+  { tab: 'personas', s: '[data-k=personas]', t: '👥 Personas: agregá a todos (no necesitan cuenta) y tildá qué días estuvo cada uno.', te: '👥 Personas: quiénes van y qué días.', tv: '👥 Personas: quiénes van y qué días.' },
+  { tab: 'gastos', s: '[data-k=gastos]', t: '🧾 Gastos: cada compra, quién pagó, qué día y quiénes consumieron. Podés cargar en otra moneda (dólares) con su cotización y adjuntar el ticket.', te: '🧾 Gastos: cargá tus compras con ticket. Editás solo lo que cargaste vos.', tv: '🧾 Gastos: mirás las compras y tickets.' },
+  { tab: 'saldos', s: '[data-k=saldos]', t: '⚖️ Saldos: quién le paga a quién. Marcá los pagos con comprobante y mandá el reporte por WhatsApp.', tv: '⚖️ Saldos: quién le paga a quién.' },
+  { tab: 'mas', s: '[data-k=mas]', t: '⚙️ Más: fechas, nombres, exportar a Excel, actividad y “Terminar” para guardarlo en el historial.', te: '⚙️ Más: exportar a Excel, apariencia y esta guía.', tv: '⚙️ Más: exportar a Excel, apariencia y esta guía.' },
+  { tab: 'mas', s: '[data-act=m-share]', r: ['owner'], t: '👑 Sos el dueño: solo vos das accesos. Para un amigo del viaje elegí Colaborador (carga gastos) o Solo ver. Ahí se explica qué puede hacer cada rol.' },
   { s: '#wand', t: '🪄 Esta varita te vuelve a mostrar la guía cuando quieras. ¡Listo!' }
 ];
-function startTour() { closeModal(); tour = { i: 0, steps: store.type === 'event' ? TOUR_EVENT : TOUR_COUPLE }; document.body.classList.add('touring'); tourGo(0); }
+const stText = st => { const r = myRole(); return (r === 'editor' && st.te) || (r === 'viewer' && st.tv) || st.t; };
+function startTour() { closeModal(); const av = tabsFor(store.type === 'event').map(x => x[0]); tour = { i: 0, steps: (store.type === 'event' ? TOUR_EVENT : TOUR_COUPLE).filter(x => (!x.tab || av.includes(x.tab)) && (!x.r || x.r.includes(myRole()))) }; document.body.classList.add('touring'); tourGo(0); }
 function tourEnd() { tour = null; document.body.classList.remove('touring'); document.querySelectorAll('.tour-hl').forEach(e => e.classList.remove('tour-hl')); const t = $('tour'); if (t) t.remove(); }
 function tourGo(i) {
   if (i < 0) i = 0; if (i >= tour.steps.length) return tourEnd();
@@ -756,7 +853,7 @@ function tourApply() {
   let el = $('tour'); if (!el) { el = document.createElement('div'); el.id = 'tour'; document.body.appendChild(el); }
   const top = tg && tg.getBoundingClientRect().top < 220;
   el.className = tg ? '' : 'dim';
-  el.innerHTML = `<div class="tour-b ${top ? 'ontop' : ''}"><div class="tour-t">${st.t}</div><div class="tour-n"><span class="mut">${tour.i + 1}/${tour.steps.length}</span><span class="sp"></span>${last ? '' : '<button class="lnk" data-tour="skip">Saltar</button>'}${tour.i ? '<button class="btn sm sec" data-tour="prev">Atrás</button>' : ''}<button class="btn sm" data-tour="next">${last ? '¡Listo!' : 'Siguiente'}</button></div></div>`;
+  el.innerHTML = `<div class="tour-b ${top ? 'ontop' : ''}"><div class="tour-t">${stText(st)}</div><div class="tour-n"><span class="mut">${tour.i + 1}/${tour.steps.length}</span><span class="sp"></span>${last ? '' : '<button class="lnk" data-tour="skip">Saltar</button>'}${tour.i ? '<button class="btn sm sec" data-tour="prev">Atrás</button>' : ''}<button class="btn sm" data-tour="next">${last ? '¡Listo!' : 'Siguiente'}</button></div></div>`;
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-tour]'); if (!b || !tour) return; const k = b.dataset.tour; if (k === 'skip') tourEnd(); else if (k === 'next') tourGo(tour.i + 1); else tourGo(tour.i - 1); });
 
@@ -770,7 +867,7 @@ const ACT = {
   profiles: () => { if (!backend.demo) profilesModal(); },
   fab: () => { const ev = store.type === 'event', t = ui._tab; if (ev) return t === 'personas' ? personModal() : itemModal(); if (t === 'ingresos') incomeModal(); else ui.gtab === 'vars' ? varModal() : fixedModal(); },
   addinc: () => incomeModal(), addfix: () => fixedModal(), addvar: () => varModal(), addpe: () => personModal(), addit: () => itemModal(),
-  'inc-edit': t => incomeModal(t.dataset.id), 'fx-edit': t => fixedModal(t.dataset.id), 'vr-edit': t => varModal(t.dataset.id), 'pe-edit': t => personModal(t.dataset.id), 'it-edit': t => itemModal(t.dataset.id), 'pe-det': t => personDetail(t.dataset.id),
+  'inc-edit': t => incomeModal(t.dataset.id), 'fx-edit': t => isAdmin() ? fixedModal(t.dataset.id) : fxPayModal(t.dataset.id), 'vr-edit': t => varModal(t.dataset.id), 'pe-edit': t => personModal(t.dataset.id), 'it-edit': t => itemModal(t.dataset.id), 'pe-det': t => personDetail(t.dataset.id),
   'inc-copy': () => store.incomes.filter(i => i.m === prevMonth(ui.month) && i.counts && i.rep !== 'monthly').forEach(i => backend.upsert('incomes', { ...i, id: uid(), m: ui.month })),
   help: t => help(t.dataset.k), detail: () => detailModal(),
   wa: () => shareWA(store.type === 'event' ? evReport() : coupleReport()),
@@ -778,7 +875,7 @@ const ACT = {
   'gtab-go': () => { ui.tab = 'gastos'; ui.gtab = 'fijos'; setUI(); render(); },
   'm-close': () => { S().closed = true; backend.saveSettings(); toast('Guardado en el historial'); render(); }, 'm-reopen': () => { S().closed = false; backend.saveSettings(); render(); },
   'menu-reparto': () => methodModal(), 'm-reparto': () => methodModal(), 'menu-names': () => namesModal(), 'm-names': () => namesModal(),
-  'm-look': () => lookModal(), 'm-share': () => shareModal(), 'm-backup': () => backupModal(), 'm-help': () => startTour(), tour: () => startTour(), 'm-out': () => backend.logout()
+  'm-look': () => lookModal(), 'm-share': () => shareModal(), 'm-backup': () => backupModal(), 'm-help': () => startTour(), tour: () => startTour(), 'm-goals': () => goalsModal(), 'm-debts': () => debtsModal(), 'm-budgets': () => budgetsModal(), 'm-export': () => exportCSV(), 'm-log': () => logModal(), 'goal-edit': t => goalModal(t.dataset.id), 'debt-edit': t => debtModal(t.dataset.id), noop: () => { }, 'go-rep': () => { ui.tab = 'reportes'; setUI(); render(); }, 'm-out': () => backend.logout()
 };
 document.addEventListener('click', e => { if (modalEl && modalEl.contains(e.target)) return; const t = e.target.closest('[data-act]'); if (t && ACT[t.dataset.act]) ACT[t.dataset.act](t, e); });
 
@@ -797,7 +894,8 @@ function localBackend() {
     saveSettings() { persist(); },
     putFile(id, o) { const f = lsGet('cuentas-files', {}); f[id] = o; lsSet('cuentas-files', f); return Promise.resolve(); },
     getFile(id) { return Promise.resolve(lsGet('cuentas-files', {})[id]); }, delFile(id) { const f = lsGet('cuentas-files', {}); delete f[id]; lsSet('cuentas-files', f); },
-    login() { }, logout() { }, createHome() { }, addMember() { }, removeMember() { }, switchTo() { }
+    login() { }, logout() { }, createHome() { }, addMember() { }, removeMember() { }, setRole() { }, switchTo() { },
+    logAdd(e) { const l = lsGet('cuentas-log', []); l.unshift(e); lsSet('cuentas-log', l.slice(0, 60)); }, getLog() { return Promise.resolve(lsGet('cuentas-log', [])); }
   };
 }
 
@@ -827,11 +925,14 @@ async function firebaseBackend(cfg) {
     },
     remove(col, id) { store[col] = store[col].filter(x => x.id !== id); render(); fsM.deleteDoc(fsM.doc(db, 'households', hid, col, id)).catch(err); },
     saveSettings() { fsM.updateDoc(hhRef(), { settings: store.settings, end: store.settings.end || '', closed: !!store.settings.closed }).catch(err); },
-    putFile(id, o) { return fsM.setDoc(fsM.doc(db, 'households', hid, 'files', id), o); },
+    putFile(id, o) { return fsM.setDoc(fsM.doc(db, 'households', hid, 'files', id), { ...o, cb: session.email }); },
     async getFile(id) { const d = await fsM.getDoc(fsM.doc(db, 'households', hid, 'files', id)); return d.exists() ? d.data() : null; },
     delFile(id) { fsM.deleteDoc(fsM.doc(db, 'households', hid, 'files', id)).catch(err); },
-    addMember(e) { fsM.updateDoc(hhRef(), { members: fsM.arrayUnion(e) }).catch(err); },
-    removeMember(e) { fsM.updateDoc(hhRef(), { members: fsM.arrayRemove(e) }).catch(err); },
+    addMember(e, role) { store.roles = { ...store.roles, [e]: role || 'editor' }; fsM.updateDoc(hhRef(), { members: fsM.arrayUnion(e), roles: store.roles }).catch(err); },
+    removeMember(e) { const r = { ...store.roles }; delete r[e]; store.roles = r; fsM.updateDoc(hhRef(), { members: fsM.arrayRemove(e), roles: r }).catch(err); },
+    logAdd(e) { fsM.setDoc(fsM.doc(db, 'households', hid, 'log', uid()), { ...e, cb: session.email }).catch(() => { }); },
+    async getLog() { const q = fsM.query(fsM.collection(db, 'households', hid, 'log'), fsM.orderBy('t', 'desc'), fsM.limit(60)); const sn = await fsM.getDocs(q); return sn.docs.map(d => d.data()); },
+    setRole(e, role) { store.roles = { ...store.roles, [e]: role }; fsM.updateDoc(hhRef(), { roles: store.roles }).catch(err); },
     async login() {
       const provider = new authM.GoogleAuthProvider();
       try { await authM.signInWithPopup(auth, provider); }
@@ -846,7 +947,7 @@ async function firebaseBackend(cfg) {
       const ref = fsM.doc(fsM.collection(db, 'households'));
       const settings = defaultSettings(type); if (type === 'event') { settings.title = name; if (extra && extra.start && extra.end && extra.end >= extra.start) { settings.start = extra.start; settings.end = extra.end; settings.days = daysFromRange(extra.start, extra.end); } }
       lsSet('cuentas-active', ref.id);
-      try { await fsM.setDoc(ref, { name, type, members: [session.email], settings, end: settings.end || '', closed: false, createdAt: Date.now() }); }
+      try { await fsM.setDoc(ref, { name, type, members: [session.email], owner: session.email, settings, end: settings.end || '', closed: false, createdAt: Date.now() }); }
       catch (e) { session.msg = 'No se pudo crear: ' + (e.code || e.message); render(); }
     },
     switchTo(id) { lsSet('cuentas-active', id); attach(id); }
@@ -864,7 +965,7 @@ async function firebaseBackend(cfg) {
       const d = snap.data();
       if (!(d.members || []).includes(session.email)) { be.logout(); return; }
       store.type = d.type === 'event' ? 'event' : 'couple';
-      mergeSettings(d.settings, store.type); store.members = d.members || []; store.hhName = d.name || '';
+      mergeSettings(d.settings, store.type); store.members = d.members || []; store.roles = d.roles || {}; store.owner = d.owner || (d.members || [])[0] || ''; store.hhName = d.name || '';
       session.mode = 'app'; session.msg = '';
       scheduleRender();
     }, e => { console.error(e); }));
@@ -888,6 +989,18 @@ async function firebaseBackend(cfg) {
   return be;
 }
 
+/* ================= permisos ================= */
+function lockBackend() {
+  const u = backend.upsert.bind(backend), r = backend.remove.bind(backend), ss = backend.saveSettings.bind(backend), sr = backend.setRole.bind(backend), am = backend.addMember.bind(backend), rm = backend.removeMember.bind(backend);
+  const can = (col, id) => { const ro = myRole(); if (ro === 'admin' || ro === 'owner') return true; if (ro === 'viewer' || !OWN.includes(col)) return false; const old = (store[col] || []).find(x => x.id === id); return !old || old.cb === session.email; };
+  const no = () => toast('Tu rol no permite esto');
+  const lg = (a, c, it) => { if (it.grp && !/\(1\//.test(it.desc || '')) return; try { backend.logAdd({ t: Date.now(), who: session.email || 'demo', act: a, col: c, d: it.desc || it.name || '' }); } catch (e) { } };
+  backend.upsert = (c, it) => { if (!can(c, it.id)) return no(); const nw = !store[c].some(x => x.id === it.id); if (!backend.demo && OWN.includes(c) && !it.cb && nw) it = { ...it, cb: session.email }; lg(nw ? 'cargó' : 'editó', c, it); return u(c, it); };
+  backend.remove = (c, id) => { if (!can(c, id)) return no(); lg('borró', c, store[c].find(x => x.id === id) || {}); return r(c, id); };
+  backend.saveSettings = () => isAdmin() ? ss() : no();
+  backend.setRole = (e, r) => isOwner() ? sr(e, r) : no(); backend.addMember = (e, r) => isOwner() ? am(e, r) : no(); backend.removeMember = e => isOwner() ? rm(e) : no();
+}
+
 /* ================= arranque ================= */
 async function start() {
   render();
@@ -895,6 +1008,7 @@ async function start() {
     try { backend = await firebaseBackend(FIREBASE_CONFIG); }
     catch (e) { console.error(e); backend = localBackend(); }
   } else backend = localBackend();
+  lockBackend();
   if (backend.demo) { session = { mode: 'app', email: '', msg: '' }; render(); }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
 }

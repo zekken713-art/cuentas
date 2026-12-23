@@ -1,20 +1,36 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function isMember(h) {
-      return request.auth != null
-        && request.auth.token.email_verified == true
-        && request.auth.token.email.lower() in get(/databases/$(database)/documents/households/$(h)).data.members;
-    }
+    function em() { return request.auth.token.email.lower(); }
+    function hh(h) { return get(/databases/$(database)/documents/households/$(h)).data; }
+    function isMember(h) { return request.auth != null && request.auth.token.email_verified == true && em() in hh(h).members; }
+    function ownerOf(d) { return d.get('owner', d.members[0]); }
+    function role(h) { return em() == ownerOf(hh(h)) ? 'owner' : hh(h).get('roles', {}).get(em(), 'admin'); }
+    function isAdm(h) { return role(h) == 'owner' || role(h) == 'admin'; }
+    function ownCol(col) { return col in ['vars', 'items', 'pays', 'files']; }
     match /households/{h} {
-      allow read, update: if request.auth != null
+      allow read: if request.auth != null
         && request.auth.token.email_verified == true
-        && request.auth.token.email.lower() in resource.data.members;
+        && em() in resource.data.members;
+      allow update: if request.auth != null
+        && request.auth.token.email_verified == true
+        && em() in resource.data.members
+        && (em() == ownerOf(resource.data)
+          || (resource.data.get('roles', {}).get(em(), 'admin') == 'admin'
+              && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['members', 'roles', 'owner'])));
       allow create: if request.auth != null
         && request.auth.token.email_verified == true
-        && request.auth.token.email.lower() in request.resource.data.members;
+        && em() in request.resource.data.members
+        && request.resource.data.get('owner', em()) == em();
       match /{col}/{doc} {
-        allow read, write: if isMember(h);
+        allow read: if isMember(h) && (col != 'log' || isAdm(h));
+        allow create: if isMember(h) && (col == 'log'
+          ? request.resource.data.get('cb', '') == em()
+          : (isAdm(h) || (role(h) == 'editor' && ownCol(col) && request.resource.data.get('cb', '') == em())));
+        allow update: if isMember(h) && col != 'log' && (isAdm(h)
+          || (role(h) == 'editor' && ownCol(col) && resource.data.get('cb', '') == em() && request.resource.data.get('cb', '') == em()));
+        allow delete: if isMember(h) && col != 'log' && (isAdm(h)
+          || (role(h) == 'editor' && ownCol(col) && resource.data.get('cb', '') == em()));
       }
     }
   }
