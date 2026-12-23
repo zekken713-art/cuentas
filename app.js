@@ -59,8 +59,8 @@ const FONTS = {
 const DEFAULT_THEME = { mode: 'light', accent: '#6c5ce7', bg: '#f3f1fb', pattern: 'doodles', patEmojis: '🍕 ❤️ 🏠', patOpacity: 0.18, patSize: 70, font: 'system' };
 
 /* ================= estado ================= */
-const store = { type: 'couple', settings: structuredClone(DEFAULT_SETTINGS), incomes: [], fixed: [], vars: [], people: [], items: [], members: [], hhName: '', profiles: [], activeId: '' };
-const COLS = ['incomes', 'fixed', 'vars', 'people', 'items'];
+const store = { type: 'couple', settings: structuredClone(DEFAULT_SETTINGS), incomes: [], fixed: [], vars: [], people: [], items: [], pays: [], members: [], hhName: '', profiles: [], activeId: '' };
+const COLS = ['incomes', 'fixed', 'vars', 'people', 'items', 'pays'];
 let theme = Object.assign({}, DEFAULT_THEME, lsGet('cuentas-theme', {}));
 let ui = Object.assign({ month: curMonth(), tab: 'resumen', evTab: 'personas' }, lsGet('cuentas-ui', {}));
 let backend = null;          // {upsert, remove, saveSettings, ...}
@@ -184,6 +184,36 @@ const nA = () => esc(S().nameA), nB = () => esc(S().nameB);
 const personName = p => esc(p === 'A' ? S().nameA : p === 'B' ? S().nameB : 'Cuenta común');
 function toast(msg) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2200); }
 
+const todayStr = () => new Date().toISOString().slice(0, 10);
+const dm = d => d ? d.slice(8, 10) + '/' + d.slice(5, 7) : '';
+const isPast = p => !!p.closed || (!!p.end && p.end < todayStr());
+function daysFromRange(s, e) { const out = [], W = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb']; const d = new Date(s + 'T12:00:00'), end = new Date(e + 'T12:00:00'); for (let i = 0; i < 31 && d <= end; i++) { out.push(W[d.getDay()] + ' ' + d.getDate() + '/' + (d.getMonth() + 1)); d.setDate(d.getDate() + 1); } return out; }
+const readURL = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
+async function processFile(f) {
+  if (f.type === 'application/pdf') { if (f.size > 650000) throw new Error('El PDF pesa mucho (máx. 650 KB). Sacale una captura.'); return { name: f.name, type: f.type, data: await readURL(f) }; }
+  if (!f.type.startsWith('image/')) throw new Error('Solo fotos, capturas o PDF.');
+  const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(f); });
+  let max = 1400, q = .72, data;
+  for (let k = 0; k < 6; k++) { const sc = Math.min(1, max / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); data = c.toDataURL('image/jpeg', q); if (data.length < 800000) break; max *= .75; q -= .08; }
+  return { name: f.name.replace(/\.\w+$/, '') + '.jpg', type: 'image/jpeg', data };
+}
+const fileFld = (name, cur, label) => fld(label || 'Comprobante (foto, captura o PDF)', `<input type="file" name="${name}" accept="image/*,application/pdf">` + (cur ? `<div class="hnt">Ya hay uno adjunto. <button type="button" class="lnk" data-view="${esc(cur)}">Verlo</button> · si elegís otro, lo reemplaza.</div>` : ''), 'Se guarda en la app; solo lo ven ustedes.');
+async function saveFile(el, name, cur) {
+  const f = (el.querySelector(`[name="${name}"]`) || {}).files?.[0]; if (!f) return cur || '';
+  const obj = await processFile(f), id = uid(); await backend.putFile(id, obj); if (cur) backend.delFile(cur); return id;
+}
+async function viewFile(id) {
+  const ov = document.createElement('div'); ov.className = 'ov top2'; ov.innerHTML = '<div class="sheet"><div class="sh-h"><h2>Comprobante</h2><button class="x" data-close2>✕</button></div><div class="sh-b c"><p class="mut">Cargando…</p></div></div>';
+  ov.addEventListener('click', e => { if (e.target === ov || e.target.closest('[data-close2]')) ov.remove(); }); document.body.appendChild(ov);
+  const b = ov.querySelector('.sh-b');
+  try {
+    const o = await backend.getFile(id); if (!o) throw new Error('No encontrado');
+    const blob = await (await fetch(o.data)).blob(), url = URL.createObjectURL(blob);
+    b.innerHTML = (o.type.startsWith('image/') ? `<img class="proof" src="${url}">` : '<p>📄 ' + esc(o.name) + '</p>') + `<p><a class="btn" href="${url}" target="_blank" download="${esc(o.name)}">${o.type.startsWith('image/') ? 'Descargar' : 'Abrir / descargar PDF'}</a></p>`;
+  } catch (e) { b.innerHTML = '<p class="bad">No se pudo cargar el comprobante.</p>'; }
+}
+function shareWA(text) { window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank'); }
+
 let modalEl = null;
 function closeModal() { if (modalEl) { modalEl.remove(); modalEl = null; } document.body.classList.remove('noscroll'); }
 function openModal({ title, body, actions = [], onOpen }) {
@@ -201,7 +231,8 @@ function openModal({ title, body, actions = [], onOpen }) {
     const sg = e.target.closest('[data-fill]');
     if (sg) { const i = el.querySelector(`[name="${sg.dataset.fill}"]`); if (i) { i.value = sg.dataset.val; i.dispatchEvent(new Event('input', { bubbles: true })); } return; }
     const ab = e.target.closest('[data-ai]');
-    if (ab) { const a = actions[+ab.dataset.ai]; const r = a.fn(el); if (r !== false) closeModal(); }
+    const vw = e.target.closest('[data-view]'); if (vw) return viewFile(vw.dataset.view);
+    if (ab) { const a = actions[+ab.dataset.ai]; ab.disabled = true; const r = a.fn(el); if (r && r.then) r.then(x => { if (x !== false) closeModal(); else ab.disabled = false; }, err => { toast(err.message || 'Error'); ab.disabled = false; }); else if (r !== false) closeModal(); else ab.disabled = false; }
   });
   document.body.appendChild(el); document.body.classList.add('noscroll'); modalEl = el;
   if (onOpen) onOpen(el);
@@ -237,13 +268,17 @@ document.addEventListener('focusout', () => { if (renderPending) setTimeout(() =
 
 function createFormHTML(has) {
   return fld('¿Qué querés armar?', chips('ptype', [['couple', '💞 Pareja<small>reparto mensual</small>'], ['event', '🎉 Evento o viaje<small>grupo, por días</small>']], 'couple')) +
-    fld('Nombre', inp('pname', '', `placeholder="${has ? 'Ej: Viaje a Bariloche' : 'Nuestro hogar'}"`));
+    fld('Nombre', inp('pname', '', `placeholder="${has ? 'Ej: Viaje a Bariloche' : 'Nuestro hogar'}"`)) +
+    `<div data-sec="evd" class="hid"><div class="two">${fld('Desde (opcional)', '<input type="date" name="start">')}${fld('Hasta (opcional)', '<input type="date" name="end">')}</div><div class="hnt">Cuando pasa la fecha final, el evento se guarda solo en el historial con todos sus datos.</div></div>`;
 }
-const doCreate = el => { const type = gc(el, 'ptype') || 'couple'; backend.createHome(gv(el, 'pname').trim() || (type === 'event' ? 'Mi evento' : 'Nuestro hogar'), type); };
-function newProfileModal() { openModal({ title: 'Nuevo perfil', body: createFormHTML(true), actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, { label: 'Crear', fn: doCreate }] }); }
+const toggleCreate = el => el.querySelector('[data-sec=evd]').classList.toggle('hid', gc(el, 'ptype') !== 'event');
+const doCreate = el => { const type = gc(el, 'ptype') || 'couple'; backend.createHome(gv(el, 'pname').trim() || (type === 'event' ? 'Mi evento' : 'Nuestro hogar'), type, { start: gv(el, 'start'), end: gv(el, 'end') }); };
+function newProfileModal() { openModal({ title: 'Nuevo perfil', body: createFormHTML(true), onOpen: el => el.addEventListener('chip', () => toggleCreate(el)), actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, { label: 'Crear', fn: doCreate }] }); }
 function profilesModal() {
+  const act = store.profiles.filter(p => !isPast(p)), past = store.profiles.filter(isPast);
+  const card = p => `<button class="pcard ${p.id === store.activeId ? 'on' : ''}" data-sw="${p.id}"><span class="pe">${p.type === 'event' ? '🎉' : '💞'}</span><b>${esc(p.name)}</b><small>${p.type === 'event' ? (p.end ? 'hasta ' + dm(p.end) : 'Evento') : 'Pareja / hogar'}</small></button>`;
   openModal({
-    title: 'Mis perfiles', body: `<div class="menu">${store.profiles.map(p => `<button class="mrow" data-sw="${p.id}"><span class="mi">${p.type === 'event' ? '🎉' : '💞'}</span><span class="mt">${esc(p.name)}</span>${p.id === store.activeId ? '<span class="ck">✓</span>' : ''}</button>`).join('')}<button class="mrow" data-newp><span class="mi">➕</span><span class="mt">Nuevo perfil</span></button></div>`,
+    title: 'Mis perfiles', body: `<div class="pgrid">${act.map(card).join('')}<button class="pcard add" data-newp><span class="pe">＋</span><b>Nuevo</b><small>pareja o evento</small></button></div>` + (past.length ? `<h3 class="sub">Historial</h3><div class="pgrid">${past.map(card).join('')}</div>` : ''),
     onOpen: el => el.addEventListener('click', e => { const b = e.target.closest('[data-sw]'); if (b) { closeModal(); if (b.dataset.sw !== store.activeId) backend.switchTo(b.dataset.sw); } if (e.target.closest('[data-newp]')) newProfileModal(); })
   });
 }
@@ -263,7 +298,7 @@ function render() {
       <p class="mut">Sesión: <b>${esc(session.email)}</b><br>Si te invitaron, pedí que agreguen exactamente este mail y volvé a abrir la app. Si sos el primero, creá tu perfil:</p>
       <div class="card left" id="cf">${createFormHTML(false)}</div>
       <p><button class="btn big" id="hcreate">Crear</button></p><p><button class="btn sec" id="logout">Salir</button></p><p class="mut">${esc(session.msg || '')}</p></div>`;
-    $('cf').addEventListener('click', e => { const ch = e.target.closest('.chip'); if (ch) { ch.parentElement.querySelectorAll('.chip').forEach(c => c.classList.remove('on')); ch.classList.add('on'); } });
+    $('cf').addEventListener('click', e => { const ch = e.target.closest('.chip'); if (ch) { ch.parentElement.querySelectorAll('.chip').forEach(c => c.classList.remove('on')); ch.classList.add('on'); toggleCreate($('cf')); } });
     $('hcreate').onclick = () => doCreate($('cf')); $('logout').onclick = () => backend.logout(); return;
   }
   const ev = store.type === 'event', tabs = ev ? EVENT_TABS : COUPLE_TABS;
@@ -272,7 +307,7 @@ function render() {
   const tabNow = tabs.some(t => t[0] === cur0) ? cur0 : tabs[0][0];
   const view = ev ? { personas: vPersonas, gastos: vGastosEv, saldos: vSaldos, mas: vMas } : { resumen: vResumen, ingresos: vIngresos, gastos: vGastos, reportes: vReportes, mas: vMas };
   const fabOn = ev ? ['personas', 'gastos'].includes(tabNow) && (tabNow === 'personas' || store.people.length) : ['ingresos', 'gastos'].includes(tabNow);
-  root.innerHTML = `${backend.demo ? '<div class="banner">Modo demo: datos solo en este navegador.</div>' : ''}
+  root.innerHTML = `${backend.demo ? '<div class="banner">Modo demo: datos solo en este navegador.</div>' : ''}${ev && isPast({ closed: S().closed, end: S().end }) ? '<div class="banner past">🏁 Evento terminado: está en el historial con todos sus datos.</div>' : ''}
   <header class="top"><button class="ttl" data-act="profiles"><span class="emo">${esc(S().emoji)}</span><span class="tt">${esc(S().title)}</span>${backend.demo ? '' : '<span class="car">▾</span>'}</button>
   ${ev ? '' : `<div class="mnav"><button data-act="mprev" aria-label="Mes anterior">‹</button><button class="ml" data-act="mnow">${esc(mesLargo(ui.month))}</button><button data-act="mnext" aria-label="Mes siguiente">›</button></div>`}</header>
   <main id="app" class="pg">${view[tabNow]()}</main>
@@ -293,7 +328,8 @@ function vResumen() {
     <p class="mut">Después acá aparece el reparto del mes.</p></div>`;
   const diff = Math.abs((c.leftBVPct.A || 0) - (c.leftBVPct.B || 0));
   const bl = c.budget - c.spentCommonTot;
-  return `${c.tot.A === 0 || c.tot.B === 0 ? `<div class="note">Falta el ingreso de <b>${personName(c.tot.A === 0 ? 'A' : 'B')}</b> en ${esc(mesLargo(m))}. <button class="lnk" data-act="addinc">Cargarlo</button></div>` : ''}
+  const pend = activeFixed(m).filter(f => !payOf('fx', f.id, m));
+  return `${pend.length ? `<div class="note">Faltan pagar ${pend.length} gasto${pend.length > 1 ? 's' : ''} fijo${pend.length > 1 ? 's' : ''}: ${pend.slice(0, 3).map(f => esc(f.desc)).join(', ')}${pend.length > 3 ? '…' : ''}. <button class="lnk" data-act="gtab-go">Ver</button></div>` : ''}${c.tot.A === 0 || c.tot.B === 0 ? `<div class="note">Falta el ingreso de <b>${personName(c.tot.A === 0 ? 'A' : 'B')}</b> en ${esc(mesLargo(m))}. <button class="lnk" data-act="addinc">Cargarlo</button></div>` : ''}
   <div class="card hero"><div class="ch"><h2>Este mes cada uno pone</h2><button class="info" data-act="help" data-k="reparto">ⓘ</button></div>
   <div class="duo">${['A', 'B'].map(p => { const ap = p === 'A' ? c.apA : c.apB; return `<div class="tile">${dot(p)}<span class="who">${personName(p)}</span><div class="big">${fmt(ap)}</div><div class="mut">${pc(ap / total)} del total · ${pc(c.tot[p] > 0 ? ap / c.tot[p] : NaN)} de su ingreso</div></div>`; }).join('')}</div>
   <div class="bar"><i style="width:${c.apA / total * 100}%;background:#fff"></i><i style="width:${c.apB / total * 100}%;background:rgba(255,255,255,.4)"></i></div>
@@ -302,6 +338,7 @@ function vResumen() {
   <div class="duo">${['A', 'B'].map(p => `<div class="tile">${dot(p)}<span class="who">${personName(p)}</span><div class="big ${c.left[p] < 0 ? 'bad' : ''}">${fmt(c.left[p])}</div><div class="mut">${pc(c.leftPct[p])} de su ingreso</div></div>`).join('')}</div>
   ${diff > 0.03 && c.tot.A > 0 && c.tot.B > 0 ? `<div class="note">A uno le sobra ${(diff * 100).toFixed(0)} puntos más que al otro. <button class="lnk" data-act="menu-reparto">Probar otro reparto</button></div>` : ''}
   <button class="lnk" data-act="detail">Ver cuentas paso a paso</button></div>
+  <button class="btn wa wide" data-act="wa">📲 Mandar resumen por WhatsApp</button>
   <div class="card"><h2>Gastos variables comunes</h2>
   ${c.budget > 0 ? `<div class="bar thin"><i style="width:${Math.min(100, c.spentCommonTot / c.budget * 100)}%;background:${bl < 0 ? 'var(--bad)' : 'var(--ok)'}"></i></div><div>Gastado ${fmt(c.spentCommonTot)} de ${fmt(c.budget)} · <b class="${bl < 0 ? 'bad' : 'ok'}">${bl < 0 ? 'te pasaste ' + fmt(-bl) : 'quedan ' + fmt(bl)}</b></div>` : `<div>Gastado: <b>${fmt(c.spentCommonTot)}</b></div><div class="mut">Podés fijar un presupuesto mensual en Más → Cómo repartimos.</div>`}
   ${c.spentCommon.A || c.spentCommon.B ? `<div class="note">A devolver desde la cuenta común: ${c.spentCommon.A ? `${personName('A')} ${fmt(c.spentCommon.A)}` : ''} ${c.spentCommon.B ? `${personName('B')} ${fmt(c.spentCommon.B)}` : ''}</div>` : ''}</div>`;
@@ -339,13 +376,13 @@ function vGastos() {
     const list = store.vars.filter(v => (v.date || '').slice(0, 7) === m).sort((a, b) => a.date < b.date ? 1 : -1);
     const tot = list.reduce((s, v) => s + v.amt, 0);
     return seg + (list.length ? `<div class="card sum"><div class="mut">Total de ${esc(mesLargo(m))}</div><div class="big">${fmt(tot)}</div></div>` : '') +
-      (list.map(v => li('vr-edit', v.id, '🧾', esc(v.desc), `${esc((v.date || '').slice(8, 10) + '/' + (v.date || '').slice(5, 7))} · ${esc(v.cat || 'Sin categoría')} · ${v.kind === 'comun' ? 'común' : 'personal'} · ${v.kind === 'comun' ? 'pagó ' + personName(v.paidBy) : personName(v.p)}`, fmt(v.amt))).join('') ||
+      (list.map(v => li('vr-edit', v.id, '🧾', esc(v.desc) + (v.fid ? ' 📎' : ''), `${esc((v.date || '').slice(8, 10) + '/' + (v.date || '').slice(5, 7))} · ${esc(v.cat || 'Sin categoría')} · ${v.kind === 'comun' ? 'común' : 'personal'} · ${v.kind === 'comun' ? 'pagó ' + personName(v.paidBy) : personName(v.p)}`, fmt(v.amt))).join('') ||
         empty('🛒', 'Sin gastos variables', 'Súper, farmacia, salidas… lo del día a día.', `<button class="btn" data-act="addvar">Agregar gasto</button>`));
   }
   const act = new Set(activeFixed(m).map(f => f.id)), list = [...store.fixed].sort((a, b) => (act.has(b.id) - act.has(a.id)) || (a.kind === 'comun' ? -1 : 1) - (b.kind === 'comun' ? -1 : 1));
   const common = activeFixed(m).filter(f => f.kind === 'comun').reduce((s, f) => s + f.amt, 0);
   return seg + (list.length ? `<div class="card sum"><div class="mut">Fijos comunes de ${esc(mesLargo(m))}</div><div class="big">${fmt(common)}</div></div>` : '') +
-    (list.map(f => li('fx-edit', f.id, f.kind === 'comun' ? '🏠' : dot(f.p), esc(f.desc), `${kindTxt(f)}${f.from ? ' · desde ' + esc(monthLabel(f.from)) : ''}${f.to ? ' · hasta ' + esc(monthLabel(f.to)) : ''}${act.has(f.id) ? '' : ' · no corre este mes'}`, fmt(f.amt), act.has(f.id) ? '' : 'off')).join('') ||
+    (list.map(f => { const py = payOf('fx', f.id, m); return `<div class="lw">${li('fx-edit', f.id, f.kind === 'comun' ? '🏠' : dot(f.p), esc(f.desc), `${kindTxt(f)}${f.from ? ' · desde ' + esc(monthLabel(f.from)) : ''}${f.to ? ' · hasta ' + esc(monthLabel(f.to)) : ''}${act.has(f.id) ? '' : ' · no corre este mes'}`, fmt(f.amt), act.has(f.id) ? '' : 'off')}${act.has(f.id) ? `<button class="payrow ${py ? 'done' : ''}" data-act="fx-pay" data-id="${f.id}">${py ? '✓ Pagado por ' + personName(py.by) + (py.date ? ' · ' + dm(py.date) : '') + (py.fid ? ' · 📎 comprobante' : '') : '○ Marcar como pagado'}</button>` : ''}</div>`; }).join('') ||
       empty('🏠', 'Sin gastos fijos', 'Alquiler, internet, gimnasio, cuotas… lo que se repite cada mes.', `<button class="btn" data-act="addfix">Agregar gasto fijo</button>`));
 }
 function fixedModal(id) {
@@ -377,19 +414,39 @@ function varModal(id) {
     title: old ? 'Editar gasto' : 'Nuevo gasto',
     body: fld('Concepto', inp('desc', it.desc, 'placeholder="Súper, farmacia, salida…"')) + fld('Monto', numInp('amt', it.amt, '0')) +
       fld('Categoría (escribí la que quieras)', inp('cat', it.cat, 'placeholder="Comida"') + sugs('cat', cats)) +
-      fld('Fecha', `<input type="date" name="date" value="${esc(it.date)}">`) +
+      fld('Fecha', `<input type="date" name="date" value="${esc(it.date)}">`) + fileFld('file', it.fid) +
       fld('¿Es de los dos o personal?', chips('kind', [['comun', '👫 De los dos'], ['personal', '👤 Personal']], it.kind)) +
       fld('¿Quién lo pagó?', chips('who', [['A', nA()], ['B', nB()], ['C', '🏦 Cuenta común']], who0)) + `<div class="hnt" data-h="c">Si lo pagó uno con su plata, queda “a devolver” desde la cuenta común.</div>`,
     onOpen: el => { const sync = () => { const per = gc(el, 'kind') === 'personal'; const c = el.querySelector('.chips[data-name=who] .chip[data-v=C]'); c.classList.toggle('hid', per); if (per && c.classList.contains('on')) { c.classList.remove('on'); el.querySelector('.chips[data-name=who] .chip[data-v=A]').classList.add('on'); } el.querySelector('[data-h=c]').classList.toggle('hid', per); }; sync(); el.addEventListener('chip', sync); },
     actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(it.desc, () => backend.remove('vars', it.id)) }, {
-      label: 'Guardar', fn: el => {
+      label: 'Guardar', fn: async el => {
         const amt = num(gv(el, 'amt')); if (!amt) { toast('Poné un monto'); return false; }
         const kind = gc(el, 'kind') || 'comun', w = gc(el, 'who') || 'A', date = gv(el, 'date') || it.date;
+        const fid = await saveFile(el, 'file', it.fid);
         ui.month = date.slice(0, 7); setUI();
-        backend.upsert('vars', { ...it, desc: gv(el, 'desc').trim() || 'Gasto', cat: gv(el, 'cat').trim(), amt, date, kind, paidBy: kind === 'comun' ? w : 'A', p: kind === 'comun' ? (it.p || 'A') : (w === 'B' ? 'B' : 'A') });
+        backend.upsert('vars', { ...it, fid, desc: gv(el, 'desc').trim() || 'Gasto', cat: gv(el, 'cat').trim(), amt, date, kind, paidBy: kind === 'comun' ? w : 'A', p: kind === 'comun' ? (it.p || 'A') : (w === 'B' ? 'B' : 'A') });
       }
     }].filter(Boolean)
   });
+}
+
+const payOf = (kind, ref, m) => store.pays.find(p => p.kind === kind && p.ref === ref && p.m === m);
+function fxPayModal(id) {
+  const f = store.fixed.find(x => x.id === id); if (!f) return; const m = ui.month, py = payOf('fx', id, m);
+  openModal({
+    title: esc(f.desc) + ' · ' + esc(mesLargo(m)),
+    body: `<p class="mut">Monto: <b>${fmt(f.amt)}</b> · ${kindTxt(f)}</p>` + fld('¿Quién lo pagó?', chips('by', [['A', nA()], ['B', nB()], ['C', '🏦 Cuenta común']], py ? py.by : (f.kind === 'comun' ? 'A' : f.p))) +
+      fld('Fecha de pago', `<input type="date" name="date" value="${esc(py ? py.date : todayStr())}">`) + fileFld('file', py && py.fid) + fld('Nota (opcional)', inp('note', py ? py.note : '', 'placeholder="Ej: pagado por Mercado Pago"')),
+    actions: [py && { label: 'Quitar pago', cls: 'danger', fn: () => { if (py.fid) backend.delFile(py.fid); backend.remove('pays', py.id); } }, {
+      label: 'Guardar', fn: async el => { const fid = await saveFile(el, 'file', py && py.fid); backend.upsert('pays', { ...(py || { id: uid(), kind: 'fx', ref: id, m }), by: gc(el, 'by') || 'A', date: gv(el, 'date'), note: gv(el, 'note').trim(), fid, amt: f.amt }); }
+    }].filter(Boolean)
+  });
+}
+function coupleReport() {
+  const m = ui.month, c = compute(m), P = S(), fx = activeFixed(m), ok = fx.filter(f => payOf('fx', f.id, m)), pend = fx.filter(f => !payOf('fx', f.id, m));
+  return `*${P.title} · ${mesLargo(m)}*\n\n*Cada uno pone*\n• ${P.nameA}: ${fmt(c.apA)}\n• ${P.nameB}: ${fmt(c.apB)}\nTotal común: ${fmt(c.apA + c.apB)}\n\n*Les queda*\n• ${P.nameA}: ${fmt(c.left.A)} (${pc(c.leftPct.A)})\n• ${P.nameB}: ${fmt(c.left.B)} (${pc(c.leftPct.B)})` +
+    (ok.length ? `\n\n*Pagado ✅*\n` + ok.map(f => { const y = payOf('fx', f.id, m); return `• ${f.desc}: ${fmt(f.amt)} (${y.by === 'A' ? P.nameA : y.by === 'B' ? P.nameB : 'cuenta común'})`; }).join('\n') : '') +
+    (pend.length ? `\n\n*Falta pagar ⏳*\n` + pend.map(f => `• ${f.desc}: ${fmt(f.amt)}`).join('\n') : '');
 }
 
 /* ---------- Pareja: Reportes ---------- */
@@ -441,6 +498,7 @@ function vMas() {
   ${ev ? '' : row('reparto', '🧮', 'Cómo repartimos', esc(METHODS[S().method]))}
   ${row('names', '✏️', 'Nombres y textos', ev ? 'Título, días, categorías' : 'Título, nombres, colores, categorías')}
   ${row('look', '🎨', 'Apariencia', 'Colores, fondos, letra (solo en este teléfono)')}
+  ${ev ? (S().closed ? row('reopen', '♻️', 'Reabrir evento', 'Vuelve a la lista de perfiles activos') : row('close', '🏁', 'Terminar y guardar en historial', 'Queda con todos sus datos, sin borrar nada')) : ''}
   ${backend.demo ? '' : row('share', '👥', 'Compartir', 'Dar acceso a otra persona con su mail')}
   ${row('backup', '💾', 'Respaldo', 'Copiar o importar tus datos')}
   ${row('help', '❓', 'Cómo funciona', 'Guía rápida')}
@@ -451,7 +509,7 @@ function namesModal() {
   openModal({
     title: 'Nombres y textos',
     body: `<div class="two">${fld('Nombre', inp('title', P.title))}${fld('Emoji', inp('emoji', P.emoji, 'maxlength="4"'))}</div>` + fld('Símbolo de moneda', inp('currency', P.currency, 'maxlength="5"')) +
-      (ev ? fld('Días del evento (separados por coma)', inp('days', (P.days || []).join(', ')), 'Ej: Viernes, Sábado, Domingo') :
+      (ev ? `<div class="two">${fld('Desde', `<input type="date" name="start" value="${esc(P.start || '')}">`)}${fld('Hasta', `<input type="date" name="end" value="${esc(P.end || '')}">`)}</div>` + fld('Días del evento (separados por coma)', inp('days', (P.days || []).join(', ')), 'Si cambiás las fechas, los días se arman solos. Podés escribirlos a mano también.') :
         `<div class="two">${fld('Persona 1', inp('nameA', P.nameA))}${fld('Color', `<input type="color" name="colorA" value="${P.colorA}">`)}</div><div class="two">${fld('Persona 2', inp('nameB', P.nameB))}${fld('Color', `<input type="color" name="colorB" value="${P.colorB}">`)}</div>`) +
       fld('Categorías de gasto (separadas por coma)', inp('cats', (P.categories || []).join(', '))) +
       `<h3 class="sub">Nombre de las pestañas</h3><div class="two">${tabs.map(k => fld(esc(defLabels()[k]), inp('lbl_' + k, tabLabel(k)))).join('')}</div>`,
@@ -459,7 +517,7 @@ function namesModal() {
       label: 'Guardar', fn: el => {
         P.title = gv(el, 'title').trim() || P.title; P.emoji = gv(el, 'emoji').trim() || P.emoji; P.currency = gv(el, 'currency').trim() || '$';
         P.categories = gv(el, 'cats').split(',').map(s => s.trim()).filter(Boolean);
-        if (ev) { const d = gv(el, 'days').split(',').map(s => s.trim()).filter(Boolean); P.days = d.length ? d : ['Día 1']; } else { P.nameA = gv(el, 'nameA').trim() || 'Persona 1'; P.nameB = gv(el, 'nameB').trim() || 'Persona 2'; P.colorA = gv(el, 'colorA'); P.colorB = gv(el, 'colorB'); }
+        if (ev) { const st = gv(el, 'start'), en = gv(el, 'end'), chg = st !== (P.start || '') || en !== (P.end || ''); P.start = st; P.end = en; let d = gv(el, 'days').split(',').map(s => s.trim()).filter(Boolean); if (chg && st && en && en >= st) d = daysFromRange(st, en); P.days = d.length ? d : ['Día 1']; } else { P.nameA = gv(el, 'nameA').trim() || 'Persona 1'; P.nameB = gv(el, 'nameB').trim() || 'Persona 2'; P.colorA = gv(el, 'colorA'); P.colorB = gv(el, 'colorB'); }
         tabs.forEach(k => { P.labels[k] = gv(el, 'lbl_' + k).trim() || defLabels()[k]; });
         backend.saveSettings(); render();
       }
@@ -532,6 +590,7 @@ export function evCompute() {
     cons.forEach(id => { const sh = a * w(id) / tw; owed[id] += sh; detail[id].push({ it, sh }); });
   });
   const bal = {}; store.people.forEach(p => bal[p.id] = paid[p.id] - owed[p.id]);
+  store.pays.filter(y => y.kind === 'transfer').forEach(y => { if (y.from in bal) bal[y.from] += num(y.amt); if (y.to in bal) bal[y.to] -= num(y.amt); });
   const cr = store.people.filter(p => bal[p.id] > 0.5).map(p => ({ id: p.id, v: bal[p.id] })).sort((x, y) => y.v - x.v);
   const db = store.people.filter(p => bal[p.id] < -0.5).map(p => ({ id: p.id, v: -bal[p.id] })).sort((x, y) => y.v - x.v);
   const tr = []; let i = 0, j = 0;
@@ -563,7 +622,7 @@ function vGastosEv() {
   const items = [...store.items].sort((a, b) => (dayOf(a) === 'all' ? -1 : +dayOf(a)) - (dayOf(b) === 'all' ? -1 : +dayOf(b)));
   const c = evCompute();
   return (items.length ? `<div class="card sum"><div class="mut">Total gastado</div><div class="big">${fmt(c.total)}</div></div>` : '') +
-    (items.map(it => { const n = consumersOf(it).length; return li('it-edit', it.id, '🧾', esc(it.desc), `Pagó ${esc(pName(it.paidBy))} · ${dayOf(it) === 'all' ? 'Todos los días' : esc(dayName(dayOf(it)))} · ${n} ${n === 1 ? 'persona' : 'personas'}${it.cat ? ' · ' + esc(it.cat) : ''}`, fmt(num(it.amt))); }).join('') ||
+    (items.map(it => { const n = consumersOf(it).length; return li('it-edit', it.id, '🧾', esc(it.desc) + (it.fid ? ' 📎' : ''), `Pagó ${esc(pName(it.paidBy))} · ${dayOf(it) === 'all' ? 'Todos los días' : esc(dayName(dayOf(it)))} · ${n} ${n === 1 ? 'persona' : 'personas'}${it.cat ? ' · ' + esc(it.cat) : ''}`, fmt(num(it.amt))); }).join('') ||
       empty('🛒', 'Sin gastos todavía', 'Carne, hielo, nafta… cargá cada compra y quién la pagó.', `<button class="btn" data-act="addit">Agregar gasto</button>`));
 }
 function itemModal(id) {
@@ -577,7 +636,7 @@ function itemModal(id) {
     body: fld('¿Qué se compró?', inp('desc', it.desc, 'placeholder="Carne, hielo, nafta…"')) + fld('Monto', numInp('amt', it.amt, '0')) +
       fld('¿Quién pagó?', chips('paid', store.people.map(p => [p.id, esc(p.name)]), it.paidBy)) +
       fld('¿Qué día?', chips('day', [['all', 'Todos'], ...days.map((d, i) => [i, esc(d)])], dayOf(it))) +
-      fld('Categoría (opcional)', inp('cat', it.cat, 'placeholder="Comida"') + sugs('cat', cats)) +
+      fld('Categoría (opcional)', inp('cat', it.cat, 'placeholder="Comida"') + sugs('cat', cats)) + fileFld('file', it.fid, 'Ticket o factura (opcional)') +
       fld('¿Quiénes consumieron?', chips('cons', store.people.map(p => [p.id, esc(p.name)]), sel0, true), 'Tocá para sacar o agregar. Por defecto: los que estaban ese día.') +
       sw('adj', adj0, 'Repartir distinto (partes)') + `<div data-sec="w" class="${adj0 ? '' : 'hid'}"><div class="hnt">Poné las partes de cada uno: 1 = normal, 0,5 = la mitad, 2 = el doble.</div>${store.people.map(p => `<div class="wrow"><span>${esc(p.name)}</span>${numInp('w_' + p.id, it.w && it.w[p.id] ? it.w[p.id] : 1, '1')}</div>`).join('')}</div>`,
     onOpen: el => {
@@ -589,11 +648,11 @@ function itemModal(id) {
       el.querySelector('[name=adj]').addEventListener('change', e => el.querySelector('[data-sec=w]').classList.toggle('hid', !e.target.checked));
     },
     actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(it.desc, () => backend.remove('items', it.id)) }, {
-      label: 'Guardar', fn: el => {
+      label: 'Guardar', fn: async el => {
         const amt = num(gv(el, 'amt')); if (!amt) { toast('Poné un monto'); return false; }
         const sel = gc(el, 'cons'); if (!sel.length) { toast('Elegí al menos una persona'); return false; }
         const day = gc(el, 'day'), def = defaultCons(day), same = sel.length === def.length && sel.every(x => def.includes(x));
-        const o = { ...it, desc: gv(el, 'desc').trim() || 'Gasto', amt, paidBy: gc(el, 'paid'), day, cat: gv(el, 'cat').trim() };
+        const o = { ...it, desc: gv(el, 'desc').trim() || 'Gasto', amt, paidBy: gc(el, 'paid'), day, cat: gv(el, 'cat').trim(), fid: await saveFile(el, 'file', it.fid) };
         if (same) delete o.cons; else o.cons = sel;
         delete o.w; if (gb(el, 'adj')) { const w = {}; store.people.forEach(p => { const x = num(gv(el, 'w_' + p.id)); if (x > 0 && x !== 1) w[p.id] = x; }); if (Object.keys(w).length) o.w = w; }
         ui.lastPaid = o.paidBy; ui.lastDay = day; setUI(); backend.upsert('items', o);
@@ -601,14 +660,34 @@ function itemModal(id) {
     }].filter(Boolean)
   });
 }
+function evReport() {
+  const c = evCompute(), P = S();
+  return `*${P.title}*${P.start && P.end ? ' (' + dm(P.start) + ' al ' + dm(P.end) + ')' : ''}\nTotal gastado: ${fmt(c.total)} · ${store.people.length} personas\n\n*Quién le paga a quién*\n` + (c.transfers.length ? c.transfers.map(t => `• ${pName(t.from)} → ${pName(t.to)}: ${fmt(t.amt)}`).join('\n') : '• Todo saldado 🎉') +
+    `\n\n*Por persona*\n` + store.people.map(p => `• ${p.name}: puso ${fmt(c.paid[p.id])}, consumió ${fmt(c.owed[p.id])} → ${c.bal[p.id] >= 0 ? 'recibe ' : 'debe '}${fmt(Math.abs(c.bal[p.id]))}`).join('\n') +
+    (store.pays.length ? `\n\n*Pagos ya hechos ✅*\n` + store.pays.filter(y => y.kind === 'transfer').map(y => `• ${pName(y.from)} → ${pName(y.to)}: ${fmt(y.amt)}${y.date ? ' (' + dm(y.date) + ')' : ''}`).join('\n') : '');
+}
 function vSaldos() {
   if (!store.people.length || !store.items.length) return empty('⚖️', 'Todavía no hay saldos', 'Cargá personas y gastos y acá aparece quién le paga a quién.');
-  const c = evCompute(), days = S().days || [];
-  return `<div class="card hero"><div class="mut">Total gastado</div><div class="big">${fmt(c.total)}</div><div class="mut">${store.items.length} gastos · ${store.people.length} personas</div></div>
+  const c = evCompute(), days = S().days || [], pays = store.pays.filter(y => y.kind === 'transfer');
+  return `<div class="card hero"><div class="mut">Total gastado</div><div class="big">${fmt(c.total)}</div><div class="mut">${store.items.length} gastos · ${store.people.length} personas</div><button class="btn wide" style="margin-top:10px" data-act="wa">📲 Mandar reporte por WhatsApp</button></div>
   ${c.unassigned ? `<div class="note">Hay ${fmt(c.unassigned)} en gastos que nadie consumió. Revisá los días o los consumidores.</div>` : ''}
-  <div class="card"><h2>Quién le paga a quién</h2>${c.transfers.map(t => `<div class="pay"><span><b>${esc(pName(t.from))}</b> → <b>${esc(pName(t.to))}</b></span><b class="big">${fmt(t.amt)}</b></div>`).join('') || '<div class="mut">Todo saldado 🎉</div>'}</div>
+  <div class="card"><h2>Quién le paga a quién</h2>${c.transfers.map(t => `<div class="pay"><span><b>${esc(pName(t.from))}</b> → <b>${esc(pName(t.to))}</b><br><b class="big">${fmt(t.amt)}</b></span><button class="btn sm" data-act="settle" data-from="${t.from}" data-to="${t.to}" data-amt="${Math.round(t.amt)}">Marcar pagado</button></div>`).join('') || '<div class="mut">Todo saldado 🎉</div>'}</div>
+  ${pays.length ? `<div class="card"><h2>Pagos hechos</h2>${pays.map(y => li('pay-view', y.id, '✅', esc(pName(y.from)) + ' → ' + esc(pName(y.to)) + (y.fid ? ' 📎' : ''), esc((y.date ? dm(y.date) : '') + (y.note ? ' · ' + y.note : '')), fmt(num(y.amt)))).join('')}</div>` : ''}
   <div class="card"><h2>Por persona</h2>${store.people.map(p => `<button class="li" data-act="pe-det" data-id="${p.id}"><span class="lt"><b>${esc(p.name)}</b><small>puso ${fmt(c.paid[p.id])} · consumió ${fmt(c.owed[p.id])}</small></span><span class="lr ${c.bal[p.id] >= 0 ? 'ok' : 'bad'}">${c.bal[p.id] >= 0 ? 'recibe ' : 'debe '}${fmt(Math.abs(c.bal[p.id]))}</span></button>`).join('')}</div>
   <div class="card"><h2>Gasto por día</h2>${[['Todos los días', c.byDay.all], ...days.map((d, i) => [d, c.byDay[i]])].filter(x => x[1]).map(x => `<div class="row2"><span>${esc(x[0])}</span><b>${fmt(x[1])}</b></div>`).join('')}</div>`;
+}
+function settleModal(from, to, amt) {
+  openModal({
+    title: 'Marcar pago', body: `<p><b>${esc(pName(from))}</b> le paga a <b>${esc(pName(to))}</b></p>` + fld('Monto pagado', numInp('amt', amt)) + fld('Fecha', `<input type="date" name="date" value="${todayStr()}">`) + fileFld('file', '') + fld('Nota (opcional)', inp('note', '', 'placeholder="Ej: transferencia Mercado Pago"')),
+    actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, { label: 'Guardar', fn: async el => { const a = num(gv(el, 'amt')); if (!a) { toast('Poné un monto'); return false; } const fid = await saveFile(el, 'file', ''); backend.upsert('pays', { id: uid(), kind: 'transfer', from, to, amt: a, date: gv(el, 'date'), note: gv(el, 'note').trim(), fid }); } }]
+  });
+}
+function payView(id) {
+  const y = store.pays.find(x => x.id === id); if (!y) return;
+  openModal({
+    title: 'Pago', body: `<p><b>${esc(pName(y.from))}</b> → <b>${esc(pName(y.to))}</b></p><div class="big">${fmt(num(y.amt))}</div><p class="mut">${esc(dm(y.date))}${y.note ? ' · ' + esc(y.note) : ''}</p>` + (y.fid ? `<button class="btn" data-view="${esc(y.fid)}">Ver comprobante</button>` : '<p class="mut">Sin comprobante.</p>'),
+    actions: [{ label: 'Borrar pago', cls: 'danger', fn: () => askDel('este pago', () => { if (y.fid) backend.delFile(y.fid); backend.remove('pays', y.id); }) }, { label: 'Cerrar', cls: 'sec', fn: () => { } }]
+  });
 }
 function personDetail(id) {
   const c = evCompute();
@@ -628,6 +707,10 @@ const ACT = {
   'inc-edit': t => incomeModal(t.dataset.id), 'fx-edit': t => fixedModal(t.dataset.id), 'vr-edit': t => varModal(t.dataset.id), 'pe-edit': t => personModal(t.dataset.id), 'it-edit': t => itemModal(t.dataset.id), 'pe-det': t => personDetail(t.dataset.id),
   'inc-copy': () => store.incomes.filter(i => i.m === prevMonth(ui.month) && i.counts).forEach(i => backend.upsert('incomes', { ...i, id: uid(), m: ui.month })),
   help: t => help(t.dataset.k), detail: () => detailModal(),
+  wa: () => shareWA(store.type === 'event' ? evReport() : coupleReport()),
+  settle: t => settleModal(t.dataset.from, t.dataset.to, +t.dataset.amt), 'pay-view': t => payView(t.dataset.id), 'fx-pay': t => fxPayModal(t.dataset.id),
+  'gtab-go': () => { ui.tab = 'gastos'; ui.gtab = 'fijos'; setUI(); render(); },
+  'm-close': () => { S().closed = true; backend.saveSettings(); toast('Guardado en el historial'); render(); }, 'm-reopen': () => { S().closed = false; backend.saveSettings(); render(); },
   'menu-reparto': () => methodModal(), 'm-reparto': () => methodModal(), 'menu-names': () => namesModal(), 'm-names': () => namesModal(),
   'm-look': () => lookModal(), 'm-share': () => shareModal(), 'm-backup': () => backupModal(), 'm-help': () => help(store.type === 'event' ? 'usoEv' : 'uso'), 'm-out': () => backend.logout()
 };
@@ -646,6 +729,8 @@ function localBackend() {
     upsert(col, it) { const i = store[col].findIndex(x => x.id === it.id); if (i >= 0) store[col][i] = it; else store[col].push(it); persist(); render(); },
     remove(col, id) { store[col] = store[col].filter(x => x.id !== id); persist(); render(); },
     saveSettings() { persist(); },
+    putFile(id, o) { const f = lsGet('cuentas-files', {}); f[id] = o; lsSet('cuentas-files', f); return Promise.resolve(); },
+    getFile(id) { return Promise.resolve(lsGet('cuentas-files', {})[id]); }, delFile(id) { const f = lsGet('cuentas-files', {}); delete f[id]; lsSet('cuentas-files', f); },
     login() { }, logout() { }, createHome() { }, addMember() { }, removeMember() { }, switchTo() { }
   };
 }
@@ -675,7 +760,10 @@ async function firebaseBackend(cfg) {
       fsM.setDoc(fsM.doc(db, 'households', hid, col, it.id), clean(it)).catch(err);
     },
     remove(col, id) { store[col] = store[col].filter(x => x.id !== id); render(); fsM.deleteDoc(fsM.doc(db, 'households', hid, col, id)).catch(err); },
-    saveSettings() { fsM.updateDoc(hhRef(), { settings: store.settings }).catch(err); },
+    saveSettings() { fsM.updateDoc(hhRef(), { settings: store.settings, end: store.settings.end || '', closed: !!store.settings.closed }).catch(err); },
+    putFile(id, o) { return fsM.setDoc(fsM.doc(db, 'households', hid, 'files', id), o); },
+    async getFile(id) { const d = await fsM.getDoc(fsM.doc(db, 'households', hid, 'files', id)); return d.exists() ? d.data() : null; },
+    delFile(id) { fsM.deleteDoc(fsM.doc(db, 'households', hid, 'files', id)).catch(err); },
     addMember(e) { fsM.updateDoc(hhRef(), { members: fsM.arrayUnion(e) }).catch(err); },
     removeMember(e) { fsM.updateDoc(hhRef(), { members: fsM.arrayRemove(e) }).catch(err); },
     async login() {
@@ -687,12 +775,12 @@ async function firebaseBackend(cfg) {
       }
     },
     async logout() { unsubQ(); unsubs.forEach(u => u()); unsubs = []; hid = null; store.profiles = []; await authM.signOut(auth); },
-    async createHome(name, type) {
+    async createHome(name, type, extra) {
       type = type === 'event' ? 'event' : 'couple';
       const ref = fsM.doc(fsM.collection(db, 'households'));
-      const settings = defaultSettings(type); if (type === 'event') settings.title = name;
+      const settings = defaultSettings(type); if (type === 'event') { settings.title = name; if (extra && extra.start && extra.end && extra.end >= extra.start) { settings.start = extra.start; settings.end = extra.end; settings.days = daysFromRange(extra.start, extra.end); } }
       lsSet('cuentas-active', ref.id);
-      try { await fsM.setDoc(ref, { name, type, members: [session.email], settings, createdAt: Date.now() }); }
+      try { await fsM.setDoc(ref, { name, type, members: [session.email], settings, end: settings.end || '', closed: false, createdAt: Date.now() }); }
       catch (e) { session.msg = 'No se pudo crear: ' + (e.code || e.message); render(); }
     },
     switchTo(id) { lsSet('cuentas-active', id); attach(id); }
@@ -725,7 +813,7 @@ async function firebaseBackend(cfg) {
     session.email = (user.email || '').toLowerCase();
     const q = fsM.query(fsM.collection(db, 'households'), fsM.where('members', 'array-contains', session.email));
     unsubQ(); unsubQ = fsM.onSnapshot(q, snap => {
-      store.profiles = snap.docs.map(d => ({ id: d.id, name: d.data().name || 'Perfil', type: d.data().type === 'event' ? 'event' : 'couple' })).sort((a, b) => a.name.localeCompare(b.name));
+      store.profiles = snap.docs.map(d => ({ id: d.id, name: d.data().name || 'Perfil', type: d.data().type === 'event' ? 'event' : 'couple', end: d.data().end || '', closed: !!d.data().closed })).sort((a, b) => a.name.localeCompare(b.name));
       if (!store.profiles.length) { unsubs.forEach(u => u()); unsubs = []; hid = null; store.activeId = ''; session.mode = 'nohome'; render(); return; }
       const pick = store.profiles.find(p => p.id === hid) || store.profiles.find(p => p.id === lsGet('cuentas-active', '')) || store.profiles[0];
       if (pick.id !== hid) attach(pick.id); else scheduleRender();
