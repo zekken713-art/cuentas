@@ -240,3 +240,6 @@ details.mini{margin:0 0 12px}details.mini>summary{font-size:12px;color:var(--mut
 .chips[data-name=rep]{flex-wrap:nowrap;gap:5px}.chips[data-name=rep] .chip{padding:6px 8px;font-size:12.5px;white-space:nowrap;flex:1 1 0;text-align:center}
 .btn{background:linear-gradient(135deg,var(--navy) 0%,color-mix(in srgb,var(--accent) 80%,var(--navy)) 60%,color-mix(in srgb,var(--accent) 60%,var(--gold)) 100%);box-shadow:0 4px 12px color-mix(in srgb,var(--accent) 35%,transparent),inset 0 -2px 0 color-mix(in srgb,var(--gold) 70%,transparent)}
 .btn.sec{background:color-mix(in srgb,var(--accent) 8%,var(--card));box-shadow:none;color:var(--accent)}
+
+.cfr{display:flex;align-items:center;gap:6px;margin-bottom:6px}.cfn{flex:1;font-size:14px}.cfn.off{opacity:.45;text-decoration:line-through}.cfr .x{padding:4px 7px;font-size:13px}.chp{border:1px solid var(--line);background:var(--card);border-radius:99px;padding:5px 10px;font-size:12px}
+.qt.cfgt{opacity:.6}.plan{margin:2px 0 10px;line-height:1.4}.li{transition:transform .12s,background .12s}
