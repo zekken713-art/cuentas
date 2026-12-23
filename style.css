@@ -224,3 +224,8 @@ body{background-image:radial-gradient(circle at 100% 0,color-mix(in srgb,var(--a
 .curb{border:0;background:rgba(255,255,255,.2);color:#fff;min-width:36px;height:36px;border-radius:99px;font-size:14px;font-weight:800;padding:0 10px;flex:none;margin-left:auto}
 .curb+.wand{margin-left:0}
 .banner.usd{background:linear-gradient(90deg,#d6f5e3,#fff3cf);color:#0b2f4a}
+
+/* ===== v8: saldo real ===== */
+.bal .big.ok,.tile .big.ok{color:var(--ok)}
+.tile .big.bad{color:var(--bad)}
+.mut.sm{font-size:11px;margin-top:2px}

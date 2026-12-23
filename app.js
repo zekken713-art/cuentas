@@ -380,6 +380,12 @@ const empty = (icon, title, text, btn) => `<div class="empty"><div class="ei">${
 const li = (act, id, left, title, sub, right, cls) => `<button class="li ${cls || ''}" data-act="${act}" data-id="${esc(id)}">${left ? `<span class="lf">${left}</span>` : ''}<span class="lt"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span><span class="lr">${right || ''}</span></button>`;
 
 /* ---------- Pareja: Inicio ---------- */
+function paidOf(m) {
+  const o = { A: 0, B: 0, C: 0, cA: 0, cB: 0 };
+  activeFixed(m).forEach(f => { const py = payOf('fx', f.id, m); if (!py) return; const w = py.by === 'B' ? 'B' : py.by === 'C' ? 'C' : 'A'; o[w] += f.amt; if (f.kind === 'comun' && w !== 'C') o['c' + w] += f.amt; });
+  store.vars.filter(v => (v.date || '').slice(0, 7) === m).forEach(v => { const w = v.kind === 'comun' ? (v.paidBy === 'B' ? 'B' : v.paidBy === 'C' ? 'C' : 'A') : (v.p === 'B' ? 'B' : 'A'); o[w] += v.amt; if (v.kind === 'comun' && w !== 'C') o['c' + w] += v.amt; });
+  return o;
+}
 const dueTxt = (f, m) => { if (!f.due) return ''; if (m !== curMonth()) return ' · vence el ' + f.due; const d = f.due - new Date().getDate(); return d < 0 ? ' · venció el ' + f.due : d === 0 ? ' · vence hoy' : ' · vence el ' + f.due + ' (en ' + d + ' d)'; };
 const dueSoon = (f, m) => f.due && m === curMonth() && f.due - new Date().getDate() <= 3;
 function qaTiles() {
@@ -405,10 +411,12 @@ function vResumen() {
   const bl = c.budget - c.spentCommonTot;
   const pend = activeFixed(m).filter(f => !payOf('fx', f.id, m));
   const outOf = x => x.tot.A + x.tot.B - x.left.A - x.left.B, inTot = c.tot.A + c.tot.B, out = outOf(c), q = c.left.A + c.left.B, pm = compute(prevMonth(m)), pout = outOf(pm), dlt = pout > 0 ? (out - pout) / pout : NaN;
+  const pd = paidOf(m), paidTot = pd.A + pd.B + pd.C, real = inTot - paidTot, shareA = c.shA - c.fundAmt * c.fMain + c.spentCommonTot * c.fVar, share = { A: shareA, B: c.Cfixed + c.spentCommonTot - shareA };
   const recent = [...store.vars].sort((a, b) => (a.date || '') < (b.date || '') ? 1 : -1).slice(0, 4), rol = myRole();
-  const bal = `<div class="card bal"><div class="ch"><h2>Balance de ${esc(mesLargo(m))}</h2></div><div class="big ${q < 0 ? 'bad' : ''}">${fmt(q)}</div><div class="mut">queda entre los dos después de todo</div>
-  <div class="bar thin"><i style="width:${inTot > 0 ? Math.min(100, out / inTot * 100) : 0}%;background:${q < 0 ? 'var(--bad)' : 'var(--accent)'}"></i></div>
-  <div class="trio"><div><span class="mut">Ingresos</span><b>${fmt(inTot)}</b></div><div><span class="mut">Gastos</span><b>${fmt(out)}</b></div><div><span class="mut">vs mes anterior</span><b class="${dlt > 0 ? 'bad' : dlt < 0 ? 'ok' : ''}">${isNaN(dlt) ? '—' : (dlt > 0 ? '▲ ' : dlt < 0 ? '▼ ' : '') + Math.abs(dlt * 100).toFixed(0) + '%'}</b></div></div>
+  const bal = `<div class="card bal"><div class="ch"><h2>Balance de ${esc(mesLargo(m))}</h2></div><div class="big ${real < 0 ? 'bad' : 'ok'}">${fmt(real)}</div><div class="mut">queda entre los dos con lo que ya se pagó</div>
+  <div class="bar thin"><i style="width:${inTot > 0 ? Math.min(100, paidTot / inTot * 100) : 0}%;background:${real < 0 ? 'var(--bad)' : 'var(--accent)'}"></i></div>
+  <div class="trio"><div><span class="mut">Ingresos</span><b>${fmt(inTot)}</b></div><div><span class="mut">Pagado</span><b>${fmt(paidTot)}</b></div><div><span class="mut">Previsto final</span><b class="${q < 0 ? 'bad' : 'ok'}">${fmt(q)}</b></div></div>
+  <div class="mut sm">Gastos previstos vs mes anterior: <b class="${dlt > 0 ? 'bad' : dlt < 0 ? 'ok' : ''}">${isNaN(dlt) ? '—' : (dlt > 0 ? '▲ ' : dlt < 0 ? '▼ ' : '') + Math.abs(dlt * 100).toFixed(0) + '%'}</b></div>
   ${qaTiles()}</div>${budgetAlerts(m)}`;
   const goalsC = store.goals.length ? `<div class="card"><h2>Metas</h2>${store.goals.slice(0, 2).map(g => li('m-goals', g.id, g.emoji || '🎯', esc(g.name), pc((g.saved || 0) / (g.target || 1)) + ' de ' + fmt(g.target), fmt(g.saved || 0))).join('')}</div>` : '';
   const nextPays = pend.length ? `<div class="card"><h2>Próximos pagos</h2>${[...pend].sort((a, b) => (a.due || 99) - (b.due || 99)).slice(0, 4).map(f => li('fx-pay', f.id, '🔔', esc(f.desc), kindTxt(f) + dueTxt(f, m), fmt(f.amt), dueSoon(f, m) ? 'warn' : '')).join('')}${pend.length > 4 ? `<button class="lnk" data-act="gtab-go">Ver los ${pend.length}</button>` : ''}</div>` : '';
@@ -419,7 +427,8 @@ function vResumen() {
   <div class="bar"><i style="width:${c.apA / total * 100}%;background:#fff"></i><i style="width:${c.apB / total * 100}%;background:rgba(255,255,255,.4)"></i></div>
   <div class="row2"><span>Total común: <b>${fmt(c.apA + c.apB)}</b></span><button class="lnk" data-act="menu-reparto">${esc(METHODS[P.method])} · cambiar</button></div></div>
   <div class="card"><div class="ch"><h2>Lo que le queda a cada uno</h2><button class="info" data-act="help" data-k="quedan">ⓘ</button></div>
-  <div class="duo">${['A', 'B'].map(p => `<div class="tile">${dot(p)}<span class="who">${personName(p)}</span><div class="big ${c.left[p] < 0 ? 'bad' : ''}">${fmt(c.left[p])}</div><div class="mut">${pc(c.leftPct[p])} de su ingreso</div></div>`).join('')}</div>
+  <div class="duo">${['A', 'B'].map(p => { const sd = c.tot[p] - pd[p]; return `<div class="tile">${dot(p)}<span class="who">${personName(p)}</span><div class="big ${sd < 0 ? 'bad' : 'ok'}">${fmt(sd)}</div><div class="mut">cobra ${fmt(c.tot[p])} · pagó ${fmt(pd[p])}</div><div class="mut sm">de lo común pagó ${fmt(pd['c' + p])} · le toca ${fmt(share[p])}</div><div class="mut sm">previsto final: <b class="${c.left[p] < 0 ? 'bad' : 'ok'}">${fmt(c.left[p])}</b></div></div>`; }).join('')}</div>
+  <div class="hnt">Se actualiza solo al marcar pagos y gastos, según quién pagó. Verde: sobra. Rojo: falta.</div>
   ${diff > 0.03 && c.tot.A > 0 && c.tot.B > 0 ? `<div class="note">A uno le sobra ${(diff * 100).toFixed(0)} puntos más que al otro. <button class="lnk" data-act="menu-reparto">Probar otro reparto</button></div>` : ''}
   <button class="lnk" data-act="detail">Ver cuentas paso a paso</button></div>
   <div class="card"><h2>Gastos variables comunes</h2>
