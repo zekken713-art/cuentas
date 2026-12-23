@@ -69,7 +69,26 @@ const setUI = () => lsSet('cuentas-ui', ui);
 const S = () => store.settings;
 const nm = p => p === 'A' ? S().nameA : p === 'B' ? S().nameB : 'Cuenta común';
 const cur = () => S().currency || '$';
-const fmt = n => (n < 0 ? '-' : '') + cur() + Math.round(Math.abs(n) || 0).toLocaleString('es-AR');
+const FXT = { oficial: 'Oficial', blue: 'Blue', bolsa: 'MEP', contadoconliqui: 'CCL', tarjeta: 'Tarjeta', mayorista: 'Mayorista' };
+let fxData = lsGet('cuentas-fx', { t: 0, r: {} });
+const fxRate = () => num(ui.fxMan) || fxData.r[ui.fxType || 'oficial'] || 0;
+const usdOn = () => !!ui.usd && fxRate() > 0;
+const fmt = n => usdOn() ? (n < 0 ? '-' : '') + 'US$ ' + (Math.abs(n) / fxRate() || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : (n < 0 ? '-' : '') + cur() + Math.round(Math.abs(n) || 0).toLocaleString('es-AR');
+async function fxLoad(force) {
+  if (!force && Date.now() - fxData.t < 600000 && Object.keys(fxData.r).length) return;
+  try { const l = await fetch('https://dolarapi.com/v1/dolares').then(r => r.json()), r = {}; l.forEach(x => { if (x.casa && x.venta) r[x.casa] = x.venta; }); fxData = { t: Date.now(), r }; lsSet('cuentas-fx', fxData); render(); if (force) toast('Cotización actualizada'); }
+  catch (e) { if (force) toast('No pude traer la cotización'); }
+}
+function fxModal() {
+  const T = ui.fxType || 'oficial', hh = fxData.t ? new Date(fxData.t) : null;
+  openModal({
+    title: '💵 Cotización del dólar',
+    body: `<p class="mut">${hh ? 'Actualizada ' + String(hh.getHours()).padStart(2, '0') + ':' + String(hh.getMinutes()).padStart(2, '0') : 'Todavía sin datos'}. Se actualiza sola al abrir la app. Uso el precio de venta.</p>` + fld('¿Cuál usar?', chips('t', Object.entries(FXT).map(([k, v]) => [k, `${v}${fxData.r[k] ? ' · $' + Math.round(fxData.r[k]).toLocaleString('es-AR') : ''}`]), T)) + fld('O tu propia cotización (opcional)', numInp('man', ui.fxMan || '', 'Ej: 1450'), 'Si la completás, se usa esa en vez de la de arriba.') +
+      `<div class="hnt">Fuente: dolarapi.com (precios de mercado). Mercado Pago y Galicia no publican sus cotizaciones para otras apps; la “Oficial” es muy parecida pero puede diferir unos pesos. Los montos se cargan siempre en pesos.</div>`,
+    actions: [{ label: 'Actualizar ahora', cls: 'sec', fn: () => { fxLoad(true); return false; } }, { label: 'Listo', fn: el => { ui.fxType = gc(el, 't') || 'oficial'; ui.fxMan = num(gv(el, 'man')) || 0; setUI(); render(); } }]
+  });
+}
+const toggleUsd = async () => { if (!fxRate()) { await fxLoad(true); if (!fxRate()) { toast('Sin cotización: cargala a mano'); return fxModal(); } } ui.usd = !ui.usd; setUI(); render(); };
 const pc = n => (isFinite(n) ? (n * 100).toFixed(1).replace('.0', '') : '–') + '%';
 
 /* ================= cálculo ================= */
@@ -323,8 +342,9 @@ function render() {
   const view = ev ? { personas: vPersonas, gastos: vGastosEv, saldos: vSaldos, mas: vMas } : { resumen: vResumen, ingresos: vIngresos, gastos: vGastos, reportes: vReportes, mas: vMas };
   const ro = myRole();
   const fabOn = ro === 'viewer' ? false : ro === 'editor' ? (ev ? tabNow === 'gastos' && store.people.length > 0 : tabNow === 'gastos' && ui.gtab === 'vars') : ev ? ['personas', 'gastos'].includes(tabNow) && (tabNow === 'personas' || store.people.length) : ['ingresos', 'gastos'].includes(tabNow);
-  root.innerHTML = `${backend.demo ? '<div class="banner">Modo demo: datos solo en este navegador.</div>' : ''}${ev && isPast({ closed: S().closed, end: S().end }) ? '<div class="banner past">🏁 Evento terminado: está en el historial con todos sus datos.</div>' : ''}
+  root.innerHTML = `${backend.demo ? '<div class="banner">Modo demo: datos solo en este navegador.</div>' : ''}${usdOn() ? `<div class="banner usd">Viendo en dólares · 1 US$ = $${Math.round(fxRate()).toLocaleString('es-AR')} (${ui.fxMan ? 'tu cotización' : FXT[ui.fxType || 'oficial']}) · <button class="lnk" data-act="m-fx">Cambiar</button></div>` : ''}${ev && isPast({ closed: S().closed, end: S().end }) ? '<div class="banner past">🏁 Evento terminado: está en el historial con todos sus datos.</div>' : ''}
   <header class="top"><button class="ttl" data-act="profiles"><span class="emo">${esc(S().emoji)}</span><span class="tt">${esc(S().title)}</span>${backend.demo ? '' : '<span class="car">▾</span>'}</button>
+  <button class="curb" data-act="cur" aria-label="Moneda" title="Ver en dólares">${usdOn() ? 'US$' : '$'}</button>
   <button class="wand" id="wand" data-act="tour" aria-label="Guía">🪄</button>
   ${ev ? '' : `<div class="mnav"><button data-act="mprev" aria-label="Mes anterior">‹</button><button class="ml" data-act="mnow">${esc(mesLargo(ui.month))}</button><button data-act="mnext" aria-label="Mes siguiente">›</button></div>`}</header>
   <main id="app" class="pg">${view[tabNow]()}</main>
@@ -561,7 +581,7 @@ function vMas() {
   ${!ev && view ? sec('Plata', [row('goals', '🎯', 'Metas de ahorro', 'Cuánto falta y cuánto por mes'), row('debts', '🤝', 'Deudas entre ustedes', 'Quién prestó y cuánto falta'), ad ? row('budgets', '📏', 'Presupuesto por categoría', 'Aviso cuando te pasás') : '']) : ''}
   ${!backend.demo && ow ? sec('Personas y accesos', [row('share', '👥', 'Compartir y permisos', 'Quién entra y qué puede hacer')]) : ''}
   ${sec('Datos', [row('export', '📤', 'Exportar a Excel', 'Archivo CSV con todos los movimientos'), ad ? row('log', '🕵️', 'Actividad', 'Quién cargó, editó o borró qué') : '', ad ? row('backup', '💾', 'Respaldo', 'Copiar o importar tus datos') : ''])}
-  ${sec('En este teléfono', [row('look', '🎨', 'Apariencia', 'Colores, fondos y letra'), row('help', '🪄', 'Guía paso a paso', 'Cómo funciona la app')])}
+  ${sec('En este teléfono', [row('fx', '💵', 'Cotización del dólar', usdOn() ? 'Viendo en dólares · $' + Math.round(fxRate()) : 'Elegí cuál usar y tocá $ arriba'), row('look', '🎨', 'Apariencia', 'Colores, fondos y letra'), row('help', '🪄', 'Guía paso a paso', 'Cómo funciona la app')])}
   ${backend.demo ? '' : sec('Cuenta', [row('out', '🚪', 'Cerrar sesión', esc(session.email))])}</div>`;
 }
 function namesModal() {
@@ -696,7 +716,7 @@ function itemModal(id) {
   let touched = custom0;
   openModal({
     title: old ? 'Editar gasto' : 'Nuevo gasto',
-    body: fld('¿Qué se compró?', inp('desc', it.desc, 'placeholder="Carne, hielo, nafta…"')) + fld('Monto', numInp('amt', it.amt, '0')) + `<details class="mini"><summary>💱 Pagado en otra moneda (opcional)</summary><div class="two">${fld('Moneda y monto', inp('cur', it.cur || '', 'placeholder="USD"') + numInp('orig', it.orig || '', 'Monto'))}${fld('Cotización ($ por 1)', numInp('rate', it.rate || ui.lastRate || '', 'Ej: 1200'))}</div><div class="hnt">Si lo completás, el monto de arriba se calcula solo.</div></details>` +
+    body: fld('¿Qué se compró?', inp('desc', it.desc, 'placeholder="Carne, hielo, nafta…"')) + fld('Monto', numInp('amt', it.amt, '0')) + `<details class="mini"><summary>💱 Pagado en otra moneda (opcional)</summary><div class="two">${fld('Moneda y monto', inp('cur', it.cur || '', 'placeholder="USD"') + numInp('orig', it.orig || '', 'Monto'))}${fld('Cotización ($ por 1)', numInp('rate', it.rate || ui.lastRate || Math.round(fxRate()) || '', 'Ej: 1200'))}</div><div class="hnt">Si lo completás, el monto de arriba se calcula solo.</div></details>` +
       fld('¿Quién pagó?', chips('paid', store.people.map(p => [p.id, esc(p.name)]), it.paidBy)) +
       fld('¿Qué día?', chips('day', [['all', 'Todos'], ...days.map((d, i) => [i, esc(d)])], dayOf(it))) +
       fld('Categoría (opcional)', inp('cat', it.cat, 'placeholder="Comida"') + sugs('cat', cats)) + fileFld('file', it.fid, 'Ticket o factura (opcional)') +
@@ -817,6 +837,7 @@ const TOUR_COUPLE = [
   { t: '👋 ¡Hola! Te muestro la app paso a paso. Soy tu guía y me adapto a lo que podés hacer vos.', te: '👋 ¡Hola! Tenés acceso de <b>colaborador</b>: cargás gastos y tickets. Te muestro cómo.', tv: '👋 ¡Hola! Tenés acceso de <b>solo ver</b>: mirás todo sin cambiar nada. Te muestro dónde.' },
   { s: '.top .ttl', t: 'Acá cambiás de perfil: tu hogar, un viaje, un evento. Los terminados quedan en el Historial.' },
   { s: '.mnav', t: 'Elegí el mes. Cada mes tiene sus ingresos y gastos.' },
+  { s: '.curb', t: '💵 Tocá el $ para ver todo en dólares. Usa la cotización del día y se actualiza sola.' },
   { tab: 'resumen', s: '.bal', r: ['owner', 'admin', 'viewer'], t: '🏠 Inicio: el balance del mes. Cuánto entra, cuánto sale y cuánto queda, comparado con el mes anterior.' },
   { tab: 'resumen', s: '.qa', r: ['owner', 'admin', 'viewer'], t: '⚡ Atajos: cargá un gasto, ingreso o fijo, mirá pagos, metas, deudas, mandá el resumen por WhatsApp o exportá a Excel.', tv: '⚡ Atajos: reportes, WhatsApp y exportar a Excel.' },
   { tab: 'ingresos', s: '[data-k=ingresos]', r: ['owner', 'admin', 'viewer'], t: '💵 Ingresos: lo que cobra cada uno. Marcalo “todos los meses” o “en cuotas”.', tv: '💵 Ingresos: lo que cobra cada uno. Acá solo mirás.' },
@@ -831,6 +852,7 @@ const TOUR_COUPLE = [
 const TOUR_EVENT = [
   { t: '👋 ¡Hola! Te muestro cómo armar un evento o viaje, paso a paso.', te: '👋 ¡Hola! Tenés acceso de <b>colaborador</b>: cargás gastos y tickets del evento.', tv: '👋 ¡Hola! Tenés acceso de <b>solo ver</b>: mirás gastos y saldos.' },
   { s: '.top .ttl', t: 'Acá cambiás de perfil o creás otro evento. Los terminados quedan en el Historial.' },
+  { s: '.curb', t: '💵 Tocá el $ para ver todo en dólares con la cotización del día.' },
   { tab: 'personas', s: '[data-k=personas]', t: '👥 Personas: agregá a todos (no necesitan cuenta) y tildá qué días estuvo cada uno.', te: '👥 Personas: quiénes van y qué días.', tv: '👥 Personas: quiénes van y qué días.' },
   { tab: 'gastos', s: '[data-k=gastos]', t: '🧾 Gastos: cada compra, quién pagó, qué día y quiénes consumieron. Podés cargar en otra moneda (dólares) con su cotización y adjuntar el ticket.', te: '🧾 Gastos: cargá tus compras con ticket. Editás solo lo que cargaste vos.', tv: '🧾 Gastos: mirás las compras y tickets.' },
   { tab: 'saldos', s: '[data-k=saldos]', t: '⚖️ Saldos: quién le paga a quién. Marcá los pagos con comprobante y mandá el reporte por WhatsApp.', tv: '⚖️ Saldos: quién le paga a quién.' },
@@ -875,7 +897,7 @@ const ACT = {
   'gtab-go': () => { ui.tab = 'gastos'; ui.gtab = 'fijos'; setUI(); render(); },
   'm-close': () => { S().closed = true; backend.saveSettings(); toast('Guardado en el historial'); render(); }, 'm-reopen': () => { S().closed = false; backend.saveSettings(); render(); },
   'menu-reparto': () => methodModal(), 'm-reparto': () => methodModal(), 'menu-names': () => namesModal(), 'm-names': () => namesModal(),
-  'm-look': () => lookModal(), 'm-share': () => shareModal(), 'm-backup': () => backupModal(), 'm-help': () => startTour(), tour: () => startTour(), 'm-goals': () => goalsModal(), 'm-debts': () => debtsModal(), 'm-budgets': () => budgetsModal(), 'm-export': () => exportCSV(), 'm-log': () => logModal(), 'goal-edit': t => goalModal(t.dataset.id), 'debt-edit': t => debtModal(t.dataset.id), noop: () => { }, 'go-rep': () => { ui.tab = 'reportes'; setUI(); render(); }, 'm-out': () => backend.logout()
+  'm-look': () => lookModal(), 'm-share': () => shareModal(), 'm-backup': () => backupModal(), 'm-help': () => startTour(), tour: () => startTour(), 'm-goals': () => goalsModal(), 'm-fx': () => fxModal(), cur: () => toggleUsd(), 'm-debts': () => debtsModal(), 'm-budgets': () => budgetsModal(), 'm-export': () => exportCSV(), 'm-log': () => logModal(), 'goal-edit': t => goalModal(t.dataset.id), 'debt-edit': t => debtModal(t.dataset.id), noop: () => { }, 'go-rep': () => { ui.tab = 'reportes'; setUI(); render(); }, 'm-out': () => backend.logout()
 };
 document.addEventListener('click', e => { if (modalEl && modalEl.contains(e.target)) return; const t = e.target.closest('[data-act]'); if (t && ACT[t.dataset.act]) ACT[t.dataset.act](t, e); });
 
@@ -1008,7 +1030,7 @@ async function start() {
     try { backend = await firebaseBackend(FIREBASE_CONFIG); }
     catch (e) { console.error(e); backend = localBackend(); }
   } else backend = localBackend();
-  lockBackend();
+  lockBackend(); fxLoad();
   if (backend.demo) { session = { mode: 'app', email: '', msg: '' }; render(); }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
 }

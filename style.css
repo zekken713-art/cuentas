@@ -219,3 +219,8 @@ body{background-image:radial-gradient(circle at 100% 0,color-mix(in srgb,var(--a
 .lg{padding:7px 0;border-bottom:1px solid color-mix(in srgb,var(--ink) 8%,transparent);font-size:14px}
 .lg small{color:var(--mut);margin-right:4px}
 .goal{margin-bottom:8px}
+
+/* ===== v7: dólar ===== */
+.curb{border:0;background:rgba(255,255,255,.2);color:#fff;min-width:36px;height:36px;border-radius:99px;font-size:14px;font-weight:800;padding:0 10px;flex:none;margin-left:auto}
+.curb+.wand{margin-left:0}
+.banner.usd{background:linear-gradient(90deg,#d6f5e3,#fff3cf);color:#0b2f4a}
