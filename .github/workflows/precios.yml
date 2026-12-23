@@ -1,0 +1,28 @@
+name: Precios de Changomas
+on:
+  schedule:
+    - cron: '17 9 * * *'   # 6:17 en Argentina
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: precios
+jobs:
+  precios:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: mkdir -p /tmp/out && node scripts/precios-changomas.mjs /tmp/out/changomas.json
+      # Rama aparte con un solo commit: no toca la app ni agranda el historial
+      - name: Publicar en la rama precios
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          cd /tmp/out
+          git init -q -b precios
+          git add changomas.json
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -qm 'Precios del día'
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" push -qf "https://github.com/$GITHUB_REPOSITORY.git" precios
