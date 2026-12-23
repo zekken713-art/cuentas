@@ -1,5 +1,5 @@
 import { FIREBASE_CONFIG } from './firebase-config.js';
-import { initCompras, localBatch, fireBatch } from './compras.js';
+import { initCompras, localBatch, fireBatch, ocrTicket } from './compras.js';
 
 /* ================= utilidades ================= */
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-3);
@@ -60,8 +60,8 @@ const FONTS = {
 const DEFAULT_THEME = { mode: 'light', accent: '#0d9488', bg: '#edf3f2', pattern: 'doodles', patEmojis: '🍕 ❤️ 🏠', patOpacity: 0.18, patSize: 70, font: 'system' };
 
 /* ================= estado ================= */
-const store = { type: 'couple', settings: structuredClone(DEFAULT_SETTINGS), incomes: [], fixed: [], vars: [], people: [], items: [], pays: [], goals: [], debts: [], prods: [], buys: [], mine: [], members: [], roles: {}, owner: '', hhName: '', profiles: [], activeId: '' };
-const COLS = ['incomes', 'fixed', 'vars', 'people', 'items', 'pays', 'goals', 'debts', 'prods', 'buys'];
+const store = { type: 'couple', settings: structuredClone(DEFAULT_SETTINGS), incomes: [], fixed: [], vars: [], people: [], items: [], pays: [], goals: [], debts: [], prods: [], buys: [], menu: [], mine: [], members: [], roles: {}, owner: '', hhName: '', profiles: [], activeId: '' };
+const COLS = ['incomes', 'fixed', 'vars', 'people', 'items', 'pays', 'goals', 'debts', 'prods', 'buys', 'menu'];
 let theme = Object.assign({}, DEFAULT_THEME, lsGet('cuentas-theme', {}));
 let ui = Object.assign({ month: curMonth(), tab: 'resumen', evTab: 'personas' }, lsGet('cuentas-ui', {}));
 let backend = null;          // {upsert, remove, saveSettings, ...}
@@ -432,7 +432,7 @@ function render() {
 }
 
 const WA_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12.04 2a9.9 9.9 0 0 0-8.4 15.1L2 22l5-1.6A9.9 9.9 0 1 0 12.04 2zm0 1.8a8.1 8.1 0 1 1-4.3 15l-.3-.2-2.9.9.9-2.8-.2-.3a8.1 8.1 0 0 1 6.8-12.6zM8.6 7.4c-.2 0-.5.1-.7.4-.3.3-1 1-1 2.4s1 2.8 1.2 3c.1.2 2 3.2 5 4.4 2.5 1 3 .8 3.5.7.6-.1 1.8-.7 2-1.4.3-.7.3-1.3.2-1.4l-.5-.3-1.8-.9c-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1-.3-.1-1.1-.4-2.1-1.3-.8-.7-1.3-1.5-1.5-1.8-.1-.3 0-.4.1-.5l.4-.5.3-.4c.1-.2.1-.3 0-.5l-.8-2c-.2-.5-.4-.5-.6-.5z"/></svg>';
-const waBtn = '<button class="wa-sm" data-act="wa" aria-label="Enviar por WhatsApp" title="Enviar por WhatsApp">' + WA_ICON + '<span>Enviar</span></button>';
+const waBtn = '<button class="wa-sm" data-act="wa" aria-label="Enviar por WhatsApp" title="Enviar por WhatsApp">' + WA_ICON + '</button>';
 const kv = (l, r, cls) => `<div class="kv ${cls || ''}"><span>${l}</span><b>${r}</b></div>`;
 const empty = (icon, title, text, btn) => `<div class="empty"><div class="ei">${icon}</div><h3>${title}</h3><p>${text}</p>${btn || ''}</div>`;
 const li = (act, id, left, title, sub, right, cls) => `<button class="li ${cls || ''}" data-act="${act}" data-id="${esc(id)}">${left ? `<span class="lf">${left}</span>` : ''}<span class="lt"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span><span class="lr">${right || ''}</span></button>`;
@@ -513,9 +513,9 @@ function vResumen() {
   const rs = {}; let racc = 0; ids.forEach((i, k) => { if (k < ids.length - 1) { rs[i] = Math.max(0, Math.round((c.ap[i] + carry[i]) / stp) * stp); racc += rs[i]; } }); rs[ids[ids.length - 1]] = Math.max(0, sumP(c.ap) - racc);
   const rdiff = c.ap.A - rs.A, fr = Object.fromEntries(ids.map(i => [i, rs[i] / total]));
   const recent = [...store.vars].sort((a, b) => (a.date || '') < (b.date || '') ? 1 : -1).slice(0, 4), rol = myRole();
-  const ownr = isOwner() || (backend && backend.demo), planned = activeFixed(m).reduce((s, f) => s + f.amt, 0) + store.vars.filter(v => (v.date || '').slice(0, 7) === m).reduce((s, v) => s + v.amt, 0), toPay = Math.max(0, planned - paidTot), mine_ = ownr ? real : c.tot.B + c.jointIn - pd.B;
+  const ownr = isOwner() || (backend && backend.demo), planned = activeFixed(m).reduce((s, f) => s + f.amt, 0) + store.vars.filter(v => (v.date || '').slice(0, 7) === m).reduce((s, v) => s + v.amt, 0), toPay = Math.max(0, planned - paidTot), mine_ = ownr ? inTot - planned : c.tot.B + c.jointIn - pd.B, qp = c.left;
   const st = (l, v, cl) => `<div><span class="mut">${l}</span><b class="${cl || ''}">${fmt(v)}</b></div>`;
-  const bal = `<div class="card bal"><h2>Balance de ${esc(mesLargo(m))}</h2><div class="big ${mine_ < 0 ? 'bad' : 'ok'}">${fmt(mine_)}</div><div class="mut">${ownr ? 'te queda este mes' : 'te queda a vos este mes'}</div>
+  const bal = `<div class="card bal"><h2>Balance de ${esc(mesLargo(m))}</h2><div class="qrow"><span>${ownr ? 'Queda este mes' : 'Te queda a vos'}</span><b class="big ${mine_ < 0 ? 'bad' : 'ok'}">${fmt(mine_)}</b></div><div class="mut sm">${ownr ? 'Ingresos − gastos del mes (pagados y por pagar)' : 'Tu ingreso − lo que pagaste'}</div>${ownr && ids.length > 1 ? `<div class="mut sm">De cada uno: ${ids.map(i => personName(i) + ' <b>' + fmt(qp[i]) + '</b>').join(' · ')}</div>` : ''}
   <div class="bsec">Ingresos</div><div class="trio t3">${(ownr ? ids : [ids[ids.length - 1]]).map(i => st(personName(i), c.tot[i])).join('')}${c.jointIn ? st('Conjuntos', c.jointIn) : ''}</div>
   ${ownr && accum(m) ? `<div class="mut sm" style="margin-top:8px">Acumulado desde ${esc(monthLabel(S().start.m))}: ${ids.map(i => personName(i) + ' <b>' + fmt(accum(m)[i]) + '</b>').join(' · ')}</div>` : ''}
   <div class="bsec">Gastos</div><div class="trio t3">${st('Pagado', paidTot)}${st('Por pagar', toPay)}${st('Total', planned)}</div>
@@ -526,7 +526,7 @@ function vResumen() {
   const noInc = ids.find(i => c.tot[i] === 0), head = `${bal}${noInc ? note('inc', `Falta el ingreso de <b>${personName(noInc)}</b> en ${esc(mesLargo(m))}. <button class="lnk" data-act="addinc">➕ Cargarlo</button>`) : ''}`;
   const pn = {};
   pn.pone = `<div class="card hero"><div class="ch"><h2>Este mes cada uno pone</h2><span class="hb">${waBtn}<button class="info" data-act="help" data-k="reparto">ⓘ</button></span></div>
-  <div class="duo">${ids.map(p => { const ap = rs[p]; return `<div class="tile">${dot(p)}<span class="who">${personName(p)}</span><div class="big">${fmt(ap)}</div><div class="mut">${pc(ap / total)} del total · ${pc(c.tot[p] > 0 ? ap / c.tot[p] : NaN)} de su ingreso</div></div>`; }).join('')}</div>
+  <div class="duo">${ids.map(p => { const ap = rs[p]; return `<div class="tile">${dot(p)}<span class="who">${personName(p)}</span><div class="big">${fmt(ap)}</div></div>`; }).join('')}</div>
   <div class="bar">${ids.map((i, k) => `<i style="width:${c.ap[i] / total * 100}%;background:rgba(255,255,255,${Math.max(.2, 1 - k * .25)})"></i>`).join('')}</div>
   <div class="row2"><span>Total común: <b>${fmt(sumP(c.ap))}</b>${Math.abs(rdiff) >= 1 ? `<small class="mut"> · redondeado, ajuste ${fmt(Math.abs(rdiff))} el mes que viene</small>` : ''}</span>${isAdmin() ? `<button class="gear" data-act="menu-reparto" aria-label="Configurar reparto" title="Configurar reparto">⚙️</button>` : `<span class="mut sm">${esc(METHODS[P.method])}</span>`}</div></div>`;
   pn.queda = `<div class="card"><div class="ch"><h2>${isSolo() ? 'Lo que me queda' : 'Lo que le queda a cada uno'}</h2><button class="info" data-act="help" data-k="quedan">ⓘ</button></div>
@@ -1332,7 +1332,7 @@ function lockBackend() {
 }
 
 /* ================= compras y stock (solo el dueño, por ahora) ================= */
-const compras = initCompras({ store, ui, setUI, render, toast, openModal, closeModal, uid, esc, fmt, fld, inp, numInp, chips, sw, sugs, gv, gb, gc, fileFld, saveFile, personName, addM, backend: () => backend, canUse: () => isOwner(), email: () => session.email });
+const compras = initCompras({ store, ui, setUI, render, toast, openModal, closeModal, uid, esc, fmt, fld, inp, numInp, chips, sw, sugs, gv, gb, gc, fileFld, saveFile, personName, addM, backend: () => backend, canUse: () => isOwner(), email: () => session.email, people: () => pch(), softRender: scheduleRender, ocr: ocrTicket });
 
 /* ================= arranque ================= */
 async function start() {

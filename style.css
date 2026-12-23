@@ -287,3 +287,8 @@ input,select,textarea{font-size:16px}
 html{-webkit-text-size-adjust:100%}
 .li,.qt,.mc{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 .top{padding-top:calc(8px + env(safe-area-inset-top))}
+
+.bal .qrow{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:6px 0 2px;font-weight:600}
+.bal .qrow .big{font-size:22px;font-weight:800}
+.ch h2{margin:0;line-height:30px}.ch{align-items:center}
+.hb .wa-sm{width:30px;height:30px;padding:0;display:grid;place-items:center;border-radius:50%}.hb .info{width:30px;height:30px}.hb .wa-sm svg{width:18px;height:18px}
