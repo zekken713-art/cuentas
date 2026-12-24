@@ -438,11 +438,53 @@ function profMenu(id) {
     actions: [{ label: 'Cerrar', cls: 'sec', fn: () => { } }]
   });
 }
-(() => { let t = 0, sx = 0, sy = 0; const cl = () => clearTimeout(t);
-  document.addEventListener('pointerdown', e => { const c = e.target.closest('.pch[data-id]'); if (!c) return; sx = e.clientX; sy = e.clientY; cl(); t = setTimeout(() => { window.__lp = 1; profMenu(c.dataset.id); }, 450); });
-  document.addEventListener('pointermove', e => { if (Math.hypot(e.clientX - sx, e.clientY - sy) > 8) cl(); }); document.addEventListener('pointerup', cl); document.addEventListener('pointercancel', cl);
+/* ---------- perfiles: modo edición (mantener apretado) ---------- */
+const PE = { on: false, sel: [] };
+function profDecor() {
+  const g = document.querySelector('.pgr4'); let dk = document.getElementById('pdock');
+  if (PE.on && !g) { PE.on = false; PE.sel = []; }
+  document.body.classList.toggle('pedit', PE.on);
+  if (!PE.on) { if (dk) dk.remove(); return; }
+  g.classList.add('wob'); g.querySelectorAll('.pch[data-id]').forEach(c => c.classList.toggle('psel', PE.sel.includes(c.dataset.id)));
+  if (!dk) { dk = document.createElement('div'); dk.id = 'pdock'; document.body.appendChild(dk); }
+  const n = PE.sel.length;
+  dk.innerHTML = `<div class="pd-t"><b>${n ? n + (n === 1 ? ' perfil' : ' perfiles') : 'Tocá para elegir'}</b><span class="sp"></span><button class="done" data-pd="done">Listo</button></div><div class="pd-z"><button data-pd="arch" class="pz" ${n ? '' : 'disabled'}><span>📦</span>Archivar</button><button data-pd="del" class="pz dg" ${n ? '' : 'disabled'}><span>🗑️</span>Eliminar</button></div><small>Arrastrá un perfil para moverlo, o soltalo sobre 📦 / 🗑️.</small>`;
+}
+function profBulk(k) {
+  const L = PE.sel.map(id => (store.profiles || []).find(p => p.id === id)).filter(Boolean), ok = L.filter(p => p.mine);
+  if (!L.length) return; if (!ok.length) return toast('Solo el dueño puede archivar o eliminar');
+  const go = () => { ok.forEach(p => { p.st = k === 'del' ? 'del' : 'arch'; backend.setProfSt(p.id, p.st); }); toast(k === 'del' ? 'Pasó a Eliminados' : 'Archivado'); PE.sel = PE.sel.filter(id => !ok.some(p => p.id === id)); render(); };
+  if (k === 'del') openModal({ title: '¿Eliminar?', body: `<p>“${esc(ok.length === 1 ? ok[0].name : ok.length + ' perfiles')}” pasa a Eliminados. Lo podés recuperar desde el historial.</p>`, actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, { label: 'Eliminar', cls: 'danger', fn: go }] }); else go();
+}
+(() => {
+  let t = 0, sx = 0, sy = 0, d = null, pend = null; const cl = () => clearTimeout(t);
+  const zoneAt = (x, y) => { const e = document.elementFromPoint(x, y); return e && e.closest('[data-pd=arch],[data-pd=del]'); };
+  document.addEventListener('pointerdown', e => {
+    const c = e.target.closest('.pch[data-id]'); if (!c || modalEl) return; sx = e.clientX; sy = e.clientY; cl();
+    if (PE.on) { pend = { c, id: c.dataset.id }; return; }
+    t = setTimeout(() => { window.__lp = 1; PE.on = true; PE.sel = [c.dataset.id]; if (navigator.vibrate) navigator.vibrate(15); render(); }, 450); });
+  document.addEventListener('pointermove', e => {
+    if (!d) { if (Math.hypot(e.clientX - sx, e.clientY - sy) > 8) cl(); if (!pend || Math.hypot(e.clientX - sx, e.clientY - sy) < 8) return;
+      d = { c: pend.c, id: pend.id, par: pend.c.parentNode, moved: true }; pend = null; window.__drag = true; if (!PE.sel.includes(d.id)) PE.sel = [d.id]; profDecor(); d.c.classList.add('floating'); d.c.style.pointerEvents = 'none'; }
+    const r0 = d.c.getBoundingClientRect(); d.c.style.transform = ''; const r = d.c.getBoundingClientRect(); d.c.style.transform = `translate(${e.clientX - (r.left + r.width / 2)}px,${e.clientY - (r.top + r.height / 2)}px) scale(1.08)`;
+    document.querySelectorAll('#pdock .pz').forEach(z => z.classList.toggle('hot', z === zoneAt(e.clientX, e.clientY)));
+    const tg = document.elementFromPoint(e.clientX, e.clientY), ch = tg && tg.closest('.pch[data-id]');
+    if (ch && ch !== d.c && ch.parentNode === d.par) { const kids = [...d.par.children], i = kids.indexOf(d.c), j = kids.indexOf(ch); d.par.insertBefore(d.c, j < i ? ch : ch.nextSibling); } });
+  const end = e => { cl(); pend = null; if (!d) return; const x = d; d = null; window.__drag = false; x.c.classList.remove('floating'); x.c.style.transform = ''; x.c.style.pointerEvents = ''; window.__lp = 1; setTimeout(() => { window.__lp = 0; }, 50);
+    const z = e && e.clientX != null ? zoneAt(e.clientX, e.clientY) : null; document.querySelectorAll('#pdock .pz').forEach(q => q.classList.remove('hot'));
+    if (z) { profBulk(z.dataset.pd); return; }
+    let ids = [...x.par.querySelectorAll('.pch[data-id]')].map(c => c.dataset.id); const grp = PE.sel.filter(i => i !== x.id && ids.includes(i));
+    if (grp.length) { const k = ids.indexOf(x.id); ids = ids.filter(i => !grp.includes(i)); ids.splice(ids.indexOf(x.id) + 1, 0, ...grp); }
+    lsSet('cuentas-prof-ord', ids); render(); };
+  document.addEventListener('pointerup', e => { end(e); if (window.__lp) setTimeout(() => { window.__lp = 0; }, 350); }); document.addEventListener('pointercancel', end);
+  document.addEventListener('touchmove', e => { if (window.__drag) e.preventDefault(); }, { passive: false });
   document.addEventListener('contextmenu', e => { if (e.target.closest('.pch')) e.preventDefault(); });
-  document.addEventListener('click', e => { if (window.__lp && e.target.closest('.pch')) { e.stopPropagation(); e.preventDefault(); } window.__lp = 0; }, true); })();
+  document.addEventListener('click', e => {
+    const z = e.target.closest('[data-pd]'); if (z) { e.stopPropagation(); e.preventDefault(); const k = z.dataset.pd; if (k === 'done') { PE.on = false; PE.sel = []; render(); } else profBulk(k); return; }
+    const c = e.target.closest('.pch[data-id]');
+    if (c && (PE.on || window.__lp)) { e.stopPropagation(); e.preventDefault(); if (PE.on && !window.__lp) { const id = c.dataset.id; PE.sel = PE.sel.includes(id) ? PE.sel.filter(i => i !== id) : [...PE.sel, id]; profDecor(); } window.__lp = 0; return; }
+    if (PE.on && e.target.closest('.pch.add')) { e.stopPropagation(); e.preventDefault(); } }, true);
+})();
 
 const userName = () => { const e = session.email || ''; const n = lsGet('cuentas-myname', '') || (store.names || {})[e] || session.name || (e ? e.split('@')[0] : 'vos'); const f = n.trim().split(/\s+/)[0] || n; return f.charAt(0).toUpperCase() + f.slice(1); };
 const avatarHTML = () => { const src = lsGet('cuentas-avatar', '') || session.photo || ''; return `<button class="avt" data-act="me" aria-label="Mi perfil">${src ? `<img src="${esc(src)}" alt="" referrerpolicy="no-referrer">` : `<span>${esc(userName().charAt(0).toUpperCase())}</span>`}</button>`; };
@@ -528,7 +570,7 @@ function render() {
   <main id="app" class="pg">${inMod ? compras.view() : view[tabNow]()}</main>
   ${fabOn ? '<button class="fab" data-act="fab" aria-label="Agregar">＋</button>' : ''}
   <nav class="tabbar" ${inMod ? 'hidden' : ''}>${tabs.map(([k, i]) => `<button class="tab ${tabNow === k ? 'on' : ''}" data-act="tab" data-k="${k}"><span class="ti">${i}</span><span class="tl">${esc(tabLabel(k))}</span></button>`).join('')}</nav>`;
-  ui._tab = tabNow; selDecor();
+  ui._tab = tabNow; selDecor(); profDecor();
   if (!backend.demo && !tour && !lsGet('cuentas-me-asked2', false) && !lsGet('cuentas-myname', '') && session.mode === 'app') { lsSet('cuentas-me-asked2', true); lsSet('cuentas-me-asked', true); setTimeout(() => { if (!modalEl) meModal(); }, 900); } else if (!backend.demo && !tour && !lsGet('cuentas-me-asked', false) && session.mode === 'app') { lsSet('cuentas-me-asked', true); setTimeout(() => { if (!modalEl) { const n = document.createElement('div'); n.className = 'toast tip3'; n.textContent = '📸 Tocá tu foto para cambiarla (y tu nombre)'; document.body.appendChild(n); setTimeout(() => n.remove(), 3500); } }, 900); }
   if (!tour && !lsGet('cuentas-tour2-' + store.type + '-' + myRole(), false)) { lsSet('cuentas-tour2-' + store.type + '-' + myRole(), true); startTour(); } else if (tour) tourApply();
 }
@@ -1240,7 +1282,7 @@ const TOUR_COUPLE = [
   { tab: 'gastos', s: '.selb', r: ['owner', 'admin', 'editor'], t: '☑️ Seleccionar: elegí varios gastos, fijos o ingresos y aplicá algo a todos juntos: marcar pagados, cambiar categoría, quitar pagos o eliminar.' },
   { tab: 'reportes', s: '[data-k=reportes]', r: ['owner', 'admin', 'viewer'], t: '📊 Reportes: presupuestos por categoría con aviso al pasarte, quién gastó de más y los últimos meses.' },
   { tab: 'mas', s: '[data-k=mas]', t: '⚙️ Más: tus metas y deudas, exportar a Excel, apariencia y el menú ⚙️ Parámetros con toda la configuración.', te: '⚙️ Más: exportar a Excel, apariencia, esta guía y cerrar sesión.', tv: '⚙️ Más: metas, deudas, exportar, apariencia y esta guía.' },
-  { tab: 'mas', s: '.pfb', t: '💞 Perfiles: tocá uno para cambiar (siempre 4 por fila). Mantené apretado para moverlo, archivarlo o eliminarlo. Abajo, “Ver historial” con C = completados, A = archivados y E = eliminados: tocá la letra para ver cuáles son.' },
+  { tab: 'mas', s: '.pfb', t: '💞 Perfiles: tocá uno para cambiar (siempre 4 por fila). Mantené apretado: se activa el modo edición, tocás para elegir varios, los arrastrás para ordenarlos y los soltás sobre 📦 (archivar) o 🗑️ (eliminar). Abajo, “Ver historial” con C = completados, A = archivados y E = eliminados: tocá la letra para ver cuáles son.' },
   { tab: 'mas', s: '[data-act=m-goals]', r: ['owner', 'admin', 'viewer'], t: '🎯 Metas de ahorro: cuánto falta y cuánto juntar por mes. 🤝 Deudas: quién le prestó a quién.' },
   { tab: 'mas', s: 'details.par summary', r: AD, par: 1, t: '⚙️ Parámetros: acá está toda la configuración (reparto, nombres, privacidad, presupuestos, accesos, actividad y respaldo). Queda plegado para que Más se vea limpio.' },
   { tab: 'mas', s: '[data-act=m-reparto]', r: AD, par: 1, t: '🧮 Cómo repartimos: proporcional al ingreso, mitad y mitad, % fijo o monto fijo por persona. Sumá más personas desde “Nombres y textos”, o dejá “Solo yo” si lo usás solo.' },

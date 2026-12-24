@@ -338,3 +338,18 @@ body.selmode .fab{display:none}body.selmode main{padding-bottom:170px}
 #mpop .mpi{display:flex;align-items:center;gap:10px;width:100%;border:0;background:transparent;color:var(--ink);font-size:16px;font-weight:600;padding:11px 12px;border-radius:12px;text-align:left}
 #mpop .mpi span{font-size:20px}#mpop .mpi.on{background:color-mix(in srgb,var(--accent) 16%,transparent)}
 .top .hola{cursor:pointer}
+
+.pgr4.wob>.pch:not(.floating):not(.add){animation:wob .25s infinite}
+.pedit .pch.add{opacity:.3;pointer-events:none}
+.pch.psel{outline:2.5px solid var(--pc,var(--accent));outline-offset:1px}
+.pch.psel::after{content:"✓";position:absolute;top:-6px;right:-4px;width:20px;height:20px;border-radius:50%;background:var(--pc,var(--accent));color:#fff;font-size:12px;display:grid;place-items:center}
+.pch{position:relative;touch-action:manipulation}.pedit .pch{touch-action:none}
+.pch.floating{z-index:60;position:relative;box-shadow:0 12px 28px rgba(0,0,0,.35)}
+#pdock{position:fixed;left:10px;right:10px;bottom:calc(14px + env(safe-area-inset-bottom));z-index:45;border-radius:24px;padding:12px;background:color-mix(in srgb,var(--card) 94%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 12px 38px rgba(10,30,50,.34);border:1px solid var(--line);color:var(--ink)}
+#pdock .pd-t{display:flex;align-items:center;gap:8px;margin-bottom:10px}#pdock .sp{flex:1}
+#pdock .done{border:0;border-radius:99px;padding:8px 18px;font-weight:700;color:#fff;background:var(--grad)}
+#pdock .pd-z{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#pdock .pz{border:1.5px dashed var(--line);background:var(--card);color:var(--ink);border-radius:18px;padding:14px 6px;font-weight:700;font-size:14px;display:flex;flex-direction:column;align-items:center;gap:4px}
+#pdock .pz span{font-size:28px}#pdock .pz.dg{color:#c0392b;border-color:#e6a3a3}
+#pdock .pz.hot{transform:scale(1.06);background:color-mix(in srgb,var(--accent) 18%,var(--card));border-style:solid}#pdock .pz.dg.hot{background:#fde3e1}
+#pdock .pz:disabled{opacity:.4}#pdock small{display:block;text-align:center;color:var(--mut);margin-top:8px;font-size:12px}
