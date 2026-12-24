@@ -333,3 +333,8 @@ body.selmode .fab{display:none}body.selmode main{padding-bottom:170px}
 
 .top .avt{border:2px solid rgba(255,255,255,.7);background:rgba(255,255,255,.22);color:#fff;border-radius:50%;width:34px;height:34px;padding:0;overflow:hidden;flex:none;font-weight:800;display:flex;align-items:center;justify-content:center}.avt img{width:100%;height:100%;object-fit:cover}
 .mepic{display:flex;justify-content:center;margin-bottom:10px}.mepic img,.mepic span{width:88px;height:88px;border-radius:50%;object-fit:cover;background:var(--grad);color:#fff;font-size:36px;font-weight:800;display:flex;align-items:center;justify-content:center}
+
+#mpop{position:fixed;left:12px;z-index:30;min-width:190px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:6px;box-shadow:0 14px 34px rgba(0,0,0,.28);animation:fi .12s}
+#mpop .mpi{display:flex;align-items:center;gap:10px;width:100%;border:0;background:transparent;color:var(--ink);font-size:16px;font-weight:600;padding:11px 12px;border-radius:12px;text-align:left}
+#mpop .mpi span{font-size:20px}#mpop .mpi.on{background:color-mix(in srgb,var(--accent) 16%,transparent)}
+.top .hola{cursor:pointer}

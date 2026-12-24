@@ -459,8 +459,13 @@ function meModal() {
 }
 const roleEmo = () => { const r = myRole(); if (r === 'owner') return '👑'; return (roleLbl(session.email) || '').split(' ')[0] || ''; };
 function modsModal() {
-  const ev = store.type === 'event', M = [['cuentas', '💸', 'Cuentas', 'Ingresos, gastos y reparto']]; if (!ev && isOwner()) M.push(['compras', '🛒', 'Compras', 'Súper, stock, menú y tickets']);
-  openModal({ title: 'Módulos', body: M.map(([k, i, t, d]) => `<button type="button" class="mrow ${(ui.mod || 'cuentas') === k ? 'on' : ''}" data-mod="${k}"><span class="mi">${i}</span><span class="mt">${t}<small>${d}</small></span><span class="ar">›</span></button>`).join('') + '<p class="mut sm">Más módulos van a ir sumándose acá.</p>', onOpen: el => el.addEventListener('click', e => { const b = e.target.closest('[data-mod]'); if (b) { ui.mod = b.dataset.mod; setUI(); closeModal(); render(); window.scrollTo(0, 0); } }) });
+  const old = document.getElementById('mpop'); if (old) { old.remove(); return; }
+  const ev = store.type === 'event', M = [['cuentas', '💸', 'Cuentas'], ['', '', '']].slice(0, 1); if (!ev && isOwner()) M.push(['compras', '🛒', 'Compras']);
+  const p = document.createElement('div'); p.id = 'mpop'; const h = document.querySelector('header.top'); p.style.top = (h ? h.getBoundingClientRect().bottom + 6 : 70) + 'px';
+  p.innerHTML = M.map(([k, i, t]) => `<button type="button" class="mpi ${(ui.mod || 'cuentas') === k ? 'on' : ''}" data-mod="${k}"><span>${i}</span>${t}</button>`).join('');
+  document.body.appendChild(p);
+  const off = e => { const b = e.target.closest('[data-mod]'); if (b && p.contains(b)) { ui.mod = b.dataset.mod; setUI(); p.remove(); document.removeEventListener('click', off, true); render(); window.scrollTo(0, 0); return; } if (e.target.closest('.hbm') && !p.isConnected) return; if (!p.contains(e.target)) { p.remove(); document.removeEventListener('click', off, true); if (e.target.closest('.hbm')) { e.stopPropagation(); e.preventDefault(); } } };
+  setTimeout(() => document.addEventListener('click', off, true), 0);
 }
 
 /* ---------- selección múltiple ---------- */
@@ -516,7 +521,7 @@ function render() {
   const ro = myRole(), inMod = ui.mod === 'compras' && !ev && isOwner();
   const fabOn = inMod ? false : ro === 'viewer' ? false : ro === 'editor' ? (ev ? tabNow === 'gastos' && store.people.length > 0 : (tabNow === 'gastos' && (ui.gtab === 'vars' ? has('gasto') : has('fijo'))) || (tabNow === 'ingresos' && has('ingreso'))) : ev ? ['personas', 'gastos'].includes(tabNow) && (tabNow === 'personas' || store.people.length) : ['ingresos', 'gastos'].includes(tabNow);
   root.innerHTML = `${backend.demo ? '<div class="banner">Modo demo: datos solo en este navegador.</div>' : ''}${usdOn() ? `<div class="banner usd">Viendo en dólares · 1 US$ = $${Math.round(fxRate()).toLocaleString('es-AR')} (${ui.fxMan ? 'tu cotización' : FXT[fxT()]}) · <button class="lnk" data-act="m-fx">Cambiar</button></div>` : ''}${ev && isPast({ closed: S().closed, end: S().end }) ? '<div class="banner past">🏁 Evento terminado: está en el historial con todos sus datos.</div>' : ''}
-  <header class="top"><button class="hbm" data-act="mods" aria-label="Módulos">☰</button>${avatarHTML()}<span class="hola">Hola ${esc(userName())} ${esc(roleEmo())}</span><span class="sp"></span>
+  <header class="top"><button class="hbm" data-act="mods" aria-label="Módulos">☰</button>${avatarHTML()}<span class="hola" data-act="me">Hola ${esc(userName())} ${esc(roleEmo())}</span><span class="sp"></span>
   <button class="calb" data-act="period" aria-label="Período" title="Elegir mes o período"><span>📅</span><small>${(ui.rng && (ui.rng.a || ui.rng.b)) ? 'rango' : esc(MONTHS_ES[+ui.month.split('-')[1] - 1].slice(0, 3).toLowerCase())}</small></button>
   <button class="curb" data-act="cur" aria-label="Moneda" title="Ver en dólares">${usdOn() ? 'US$' : '$'}</button>
   <button class="wand" id="wand" data-act="tour" aria-label="Guía">🪄</button></header>
@@ -524,7 +529,7 @@ function render() {
   ${fabOn ? '<button class="fab" data-act="fab" aria-label="Agregar">＋</button>' : ''}
   <nav class="tabbar" ${inMod ? 'hidden' : ''}>${tabs.map(([k, i]) => `<button class="tab ${tabNow === k ? 'on' : ''}" data-act="tab" data-k="${k}"><span class="ti">${i}</span><span class="tl">${esc(tabLabel(k))}</span></button>`).join('')}</nav>`;
   ui._tab = tabNow; selDecor();
-  if (!backend.demo && !tour && !lsGet('cuentas-me-asked', false) && session.mode === 'app') { lsSet('cuentas-me-asked', true); setTimeout(() => { if (!modalEl) { const n = document.createElement('div'); n.className = 'toast tip3'; n.textContent = '📸 Tocá tu foto para cambiarla (y tu nombre)'; document.body.appendChild(n); setTimeout(() => n.remove(), 3500); } }, 900); }
+  if (!backend.demo && !tour && !lsGet('cuentas-me-asked2', false) && !lsGet('cuentas-myname', '') && session.mode === 'app') { lsSet('cuentas-me-asked2', true); lsSet('cuentas-me-asked', true); setTimeout(() => { if (!modalEl) meModal(); }, 900); } else if (!backend.demo && !tour && !lsGet('cuentas-me-asked', false) && session.mode === 'app') { lsSet('cuentas-me-asked', true); setTimeout(() => { if (!modalEl) { const n = document.createElement('div'); n.className = 'toast tip3'; n.textContent = '📸 Tocá tu foto para cambiarla (y tu nombre)'; document.body.appendChild(n); setTimeout(() => n.remove(), 3500); } }, 900); }
   if (!tour && !lsGet('cuentas-tour2-' + store.type + '-' + myRole(), false)) { lsSet('cuentas-tour2-' + store.type + '-' + myRole(), true); startTour(); } else if (tour) tourApply();
 }
 
