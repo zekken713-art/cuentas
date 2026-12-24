@@ -353,3 +353,8 @@ body.selmode .fab{display:none}body.selmode main{padding-bottom:170px}
 #pdock .pz span{font-size:28px}#pdock .pz.dg{color:#c0392b;border-color:#e6a3a3}
 #pdock .pz.hot{transform:scale(1.06);background:color-mix(in srgb,var(--accent) 18%,var(--card));border-style:solid}#pdock .pz.dg.hot{background:#fde3e1}
 #pdock .pz:disabled{opacity:.4}#pdock small{display:block;text-align:center;color:var(--mut);margin-top:8px;font-size:12px}
+
+#pghost{position:fixed;left:0;top:0;z-index:80;pointer-events:none;filter:drop-shadow(0 12px 18px rgba(0,0,0,.35))}
+#pghost .pch{animation:none!important}
+#pghost .pbd{position:absolute;right:-10px;top:-14px;min-width:22px;height:22px;border-radius:99px;background:#e0364f;color:#fff;font-size:12px;font-weight:700;display:grid;place-items:center;padding:0 5px}
+.pch.pgh{opacity:.25}
