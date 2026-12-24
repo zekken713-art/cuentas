@@ -41,8 +41,53 @@ export const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036
 const AMT = '-?\\d{1,3}(?:[.,]\\d{3})*[.,]\\d{2}|-?\\d+[.,]\\d{2}';
 export const monto = s => { const t = String(s).replace(/[^\d.,-]/g, ''), m = t.match(/^(-?[\d.,]*?)[.,](\d{2})$/); return m ? parseFloat(m[1].replace(/[.,]/g, '') + '.' + m[2]) || 0 : plata(t); };
 const SKIP = /\b(sub ?total|total|i\.?v\.?a|cuit|cae|visa|master\w*|debito|credito|tarjeta|efectivo|vuelto|cambio|pago|ahorr\w+|descuento\w*|desc|promo\w*|bonif\w*|ticket|factura|fecha|hora|caja|cajero|redondeo|percep\w*|impuesto\w*|transparencia|contado|suma|recibi\w*|cuotas?|puntos)\b/;
+
+/* ---------- formatos de ticket ----------
+   Cada formato: { id, name, test(texto), parse(texto) → { lines, total, check } }.
+   Para sumar otro formato: agregarlo a FORMATS (se prueba en orden; si ninguno reconoce, se usa el genérico). */
+const num = s => { const t = String(s).replace(/\s/g, ''); const m = t.match(/^(-?[\d.,]*?)[.,](\d{1,4})$/); return m ? parseFloat(m[1].replace(/[.,]/g, '') + '.' + m[2]) : parseFloat(t.replace(/[.,]/g, '')) || 0; };
+const fixCode = c => c.replace(/[OoCcDQ]/g, '0').replace(/[Il|]/g, '1').replace(/S/g, '5').replace(/B/g, '8');
+const eanOk = c => c.length === 13 && (10 - c.slice(0, 12).split('').reduce((a, d, i) => a + (+d) * (i % 2 ? 3 : 1), 0) % 10) % 10 === +c[12];
+const r2 = n => Math.round(n * 100) / 100;
+// Changomas / Más Online: "cant x precio" arriba (solo si cant>1 o kg), nombre, código + IVA + total a la derecha, y descuentos debajo
+const CHANGOMAS = {
+  id: 'changomas', name: 'Changomas',
+  test: t => /\(\s*\d{1,2}[.,]\d{2}\s*%\s*\)/.test(t) && /(subtotal sin descuentos|mas ?club|factura b)/i.test(t) || (t.match(/\(\s*\d{1,2}[.,]\d{2}\s*%\s*\)/g) || []).length >= 2,
+  parse(text) {
+    const items = []; let q = null, lastText = '', cur = null, sub = 0, desc = 0, total = 0, foot = false;
+    const AM = '\\d[\\d.,]*[.,]\\d{2}';
+    for (const raw of String(text || '').split('\n')) {
+      const s = raw.replace(/\s+/g, ' ').replace(/[|_~"“”]+/g, '').trim(); if (s.length < 2) continue;
+      const low = norm(s);
+      let m;
+      if ((m = low.match(new RegExp(`^subtotal sin descuentos\\D*(${AM})`)))) { sub = num(m[1]); foot = true; continue; }
+      if ((m = low.match(new RegExp(`^descuento(?:s)? por promocion\\D*(${AM})`)))) { desc = num(m[1]); foot = true; continue; }
+      if ((m = low.match(new RegExp(`^total\\D*(${AM})$`)))) { total = num(m[1]); foot = true; continue; }
+      if (foot) continue;
+      if ((m = s.match(/^(\d+(?:[.,]\d{1,4})?)\s*[xX×]\s*\$?\s*(\d[\d.,]*)$/))) { q = { q: num(m[1]), p: num(m[2]) }; continue; }
+      if ((m = s.match(new RegExp(`^(?:[A-Z]\\s+)?([\\dOoCcIlSB]{8,14})\\s*\\(\\s*(\\d{1,2}[.,]\\d{2})\\s*%\\s*\\)\\s*(?:\\$?\\s*(${AM}))?$`)))) {
+        const bc = fixCode(m[1]); cur = { name: lastText.replace(/^[A-Z]\s+(?=[A-Z]{2})/, ''), bc, ok: eanOk(bc), iva: num(m[2]), list: m[3] ? num(m[3]) : null, q: q ? q.q : 1, ul: q ? q.p : null, disc: 0, dn: [], kg: !!q && !Number.isInteger(q.q) };
+        items.push(cur); q = null; lastText = ''; continue;
+      }
+      if ((m = s.match(new RegExp(`^\\$?\\s*(${AM})$`))) && cur && cur.list == null) { cur.list = num(m[1]); continue; }
+      if ((m = s.match(new RegExp(`^(.*?)\\s*\\$?\\s*-\\s*(${AM})$`))) && cur) { cur.disc = r2(cur.disc + num(m[2])); cur.dn.push(m[1].replace(/[$\s]+$/, '').trim()); continue; }
+      if ((s.match(/[A-Za-zÁÉÍÓÚÑ]/g) || []).length >= 3) lastText = s;
+    }
+    const lines = [], tl = items.reduce((a, i) => a + (i.list || 0), 0), td = items.reduce((a, i) => a + i.disc, 0);
+    for (const i of items) {
+      const list = i.list || 0, net = r2(list - i.disc); if (!i.name || list <= 0) continue;
+      const qn = i.q || 1, ul = i.ul || r2(list / qn);
+      if (net <= 0.5) continue; // regalos (100%) y redondeos
+      lines.push({ name: i.name, q: qn, p: r2(net / qn), pl: ul, d: i.disc, dn: i.dn.join(' · '), bc: i.bc, t: net, kg: i.kg });
+    }
+    const calc = r2(tl - td), ok = total ? Math.abs(calc - total) <= 1 : null;
+    return { lines, total, check: { sub, desc, total, calc, ok, items: items.length, read: lines.length } };
+  }
+};
+export const FORMATS = [CHANGOMAS];
 // Texto leído de un ticket → { lines: [{name, q, p}], total }
 export function parseTicket(text) {
+  for (const f of FORMATS) { if (f.test(String(text || ''))) { const r = f.parse(text); if (r.lines.length) return { ...r, format: f.id }; } }
   const out = []; let pend = null, total = 0;
   for (const raw of String(text || '').split('\n')) {
     const s = raw.replace(/\s+/g, ' ').trim(); if (s.length < 3) continue;
@@ -68,7 +113,7 @@ export function parseTicket(text) {
 }
 // Une los renglones de varias fotos y saca lo que se repite entre el final de una y el comienzo de la otra
 export function joinPages(pages) {
-  const key = l => norm(l.name) + '|' + l.q + '|' + l.p; let out = [];
+  const key = l => (l.bc || norm(l.name)) + '|' + l.q + '|' + l.p + '|' + (l.d || 0); let out = [];
   for (const p of pages) { let k = Math.min(out.length, p.length); while (k && !p.slice(0, k).every((l, i) => key(l) === key(out[out.length - k + i]))) k--; out = [...out, ...p.slice(k)]; }
   return out;
 }
@@ -358,7 +403,7 @@ export function initCompras(ctx) {
     const body = (places().length ? fld('¿Dónde?', chips('place', places().map(p => [p.id, esc(p.name)]), place0)) : '') +
       fld('Fecha', `<input type="date" name="date" value="${esc(v0 ? v0.date : old ? old.date : today())}"${locked ? ' disabled' : ''}>`) +
       `<div data-lines></div><div class="cquick"><input type="text" name="add" list="${dl}" placeholder="Agregar producto" aria-label="Agregar producto" autocomplete="off"><button type="button" class="btn" data-add aria-label="Agregar">＋</button></div><datalist id="${dl}">${[...P()].sort(byName).map(p => `<option value="${esc(p.name)}">`).join('')}</datalist>` +
-      more('Foto del ticket', '<div class="cshot"><label class="btn">Elegir fotos<input type="file" accept="image/*" multiple data-shot></label></div><div class="mut" data-ost role="status"></div>') +
+      more('Foto del ticket', '<div class="cshot"><label class="btn">📷 Sacar foto<input type="file" accept="image/*" capture="environment" data-shot></label><label class="btn sec">🖼️ Elegir fotos<input type="file" accept="image/*" multiple data-shot></label></div><p class="mut sm">Sacá una foto por tramo del ticket; podés repetir las veces que quieras, se van sumando.</p><div class="mut" data-ost role="status"></div>') +
       more('Pegar un ticket', fld('Un producto por renglón', '<textarea name="tk" rows="5" placeholder="Leche; 6; 1.850"></textarea>', 'Nombre; cantidad; precio de cada uno.') + '<button type="button" class="btn sec" data-tk>Sumar a la compra</button>') +
       `<div class="card hero ctotal"><label for="cmp-tot">Total pagado</label><input id="cmp-tot" type="text" inputmode="decimal" name="total"${locked ? ' disabled' : ''}><div class="mut" data-sum></div></div>` +
       (isNewCost ? fld('Gasto', chips('cost', [['new', 'Crear'], ['link', 'Ya lo cargué'], ['no', 'Sin gasto']], old ? 'no' : 'new')) : '') +
@@ -375,23 +420,27 @@ export function initCompras(ctx) {
             o.className = 'cdiff ' + (c ? c.pct < 0 ? 'ok' : c.pct > 0 ? 'bad' : '' : ''); o.innerHTML = c ? `<b>${c.pct === 0 ? 'Igual' : Math.abs(c.pct) + '% ' + (c.pct < 0 ? 'más barato' : 'más caro')}</b><small>${fmt(c.was.v)}${c.was.k === 'un' ? '' : '/' + c.was.k} el ${dm(c.d)}</small>` : ''; });
         };
         const draw = () => { box.innerHTML = lines.map(lineHTML).join(''); recalc(); };
-        const add = (name, q, p) => {
-          name = name.trim(); if (!name) return; let pr = P().find(x => norm(x.name) === norm(name) || (x.alias || []).includes(norm(name)));
-          const same = lines.find(l => pr ? l.pid === pr.id : norm(l.name) === norm(name)); if (same) { same.q = r3(same.q + (q || 1)); if (p) same.p = p; return; }
-          lines.push(pr ? newLine(pr, q, p || undefined) : { pid: uid(), isNew: true, name, q: q || 1, p: p || 0, size: 1, unit: 'un' });
+        const add = (name, q, p, ex) => {
+          name = name.trim(); if (!name) return; ex = ex || {}; const on0 = ex.bc && cat && cat.by.get(ex.bc);
+          let pr = (ex.bc && P().find(x => x.ean === ex.bc)) || P().find(x => norm(x.name) === norm(name) || (x.alias || []).includes(norm(name)));
+          if (!pr && on0 && on0[1]) name = on0[1];
+          const extra = ex.bc ? { bc: ex.bc, pl: ex.pl, d: ex.d || 0, dn: ex.dn || '' } : {};
+          const same = lines.find(l => pr ? l.pid === pr.id : norm(l.name) === norm(name)); if (same) { same.q = r3(same.q + (q || 1)); if (p) same.p = p; Object.assign(same, extra); return; }
+          lines.push({ ...(pr ? newLine(pr, q, p || undefined) : { pid: uid(), isNew: true, name, q: q || 1, p: p || 0, size: 1, unit: ex.kg ? 'kg' : 'un' }), ...extra });
         };
         const sync = () => { const c = v0 ? 'new' : gc(el, 'cost'); el.querySelectorAll('[data-c]').forEach(x => x.classList.toggle('hid', x.dataset.c !== c || locked)); if (!catTouched && !v0) { const i = el.querySelector('[name=cat]'), g = lastCat(gc(el, 'place')); if (g) i.value = g; } };
         box.addEventListener('change', e => { if (!e.target.matches('[data-map]') || !e.target.value) return; const i = +e.target.closest('.cline').dataset.i, l = lines[i], p = prod(e.target.value), o = lines.find(x => x.pid === p.id), al = [...((o && o.al) || []), norm(l.name)]; if (o) { o.q = r3(o.q + l.q); o.al = al; lines.splice(i, 1); } else lines[i] = { ...newLine(p, l.q, l.p || undefined), al }; draw(); });
-        const shot = el.querySelector('[data-shot]'), ost = el.querySelector('[data-ost]');
-        shot.addEventListener('change', async () => {
+        const ost = el.querySelector('[data-ost]');
+        el.querySelectorAll('[data-shot]').forEach(shot => shot.addEventListener('change', async () => {
           const F = [...shot.files]; if (!F.length) return; shot.disabled = true;
           try {
             const R = []; for (let i = 0; i < F.length; i++) R.push(parseTicket(await ctx.ocr(F[i], pc => { ost.textContent = `Leyendo foto ${i + 1} de ${F.length}${pc ? ` · ${pc}%` : '…'}`; })));
-            const L = joinPages(R.map(r => r.lines)), t = Math.max(0, ...R.map(r => r.total)); L.forEach(x => add(x.name, x.q, x.p)); if (t && !manual) { manual = true; tot.value = Math.round(t); }
-            ost.textContent = L.length ? `${L.length} renglones leídos. Revisalos antes de guardar.` : 'No pude leer productos. Probá con más luz y el ticket estirado.'; draw();
+            const L = joinPages(R.map(r => r.lines)), t = Math.max(0, ...R.map(r => r.total)); if (L.some(x => x.bc)) await loadCat().catch(() => { }); L.forEach(x => add(x.name, x.q, x.p, x)); if (t && !manual) { manual = true; tot.value = Math.round(t); }
+            const sm = L.reduce((a, x) => a + (x.t || 0), 0), ck = t && L.some(x => x.t) ? (Math.abs(sm - t) <= 1 ? ' ✓ La suma coincide con el total del ticket.' : ` Ojo: los productos suman ${fmt(sm)} y el ticket dice ${fmt(t)}; falta leer alguna parte o algún renglón.`) : '';
+            ost.textContent = L.length ? `${L.length} renglones leídos.${ck} Revisalos antes de guardar.` : 'No pude leer productos. Probá con más luz y el ticket estirado.'; draw();
           } catch (e) { console.error(e); ost.textContent = 'No se pudo leer. Revisá la conexión y probá de nuevo.'; }
           shot.disabled = false; shot.value = '';
-        });
+        }));
         box.addEventListener('input', e => { if (e.target.matches('[data-map]')) return; const l = lines[+e.target.closest('.cline').dataset.i]; if ('q' in e.target.dataset) l.q = Math.max(0, plata(e.target.value)); else l.p = Math.max(0, plata(e.target.value)); recalc(); });
         box.addEventListener('click', e => { const b = e.target.closest('[data-rm]'); if (!b) return; lines.splice(+b.closest('.cline').dataset.i, 1); draw(); });
         const ai = el.querySelector('[name=add]'), go = () => { add(ai.value); ai.value = ''; draw(); ai.focus(); };
@@ -427,7 +476,8 @@ export function initCompras(ctx) {
           }
           if (cost === 'keep' && !locked) { const fid = await saveFile(el, 'file', v0.fid || ''); ops.push(['upd', 'vars', v0.id, { amt: total, date, cat, fid, buy: bid, ...(v0.kind === 'comun' ? { paidBy: who } : { p: who === 'C' ? 'A' : who }) }]); }
           const d = stockDelta(old ? old.lines : [], L);
-          L.filter(l => l.isNew).forEach(l => { ops.push(['set', 'prods', { id: l.pid, name: l.name, mode: 'n', qty: l.q, min: 0, cat: '', place, size: 1, unit: 'un' }]); delete d[l.pid]; });
+          L.filter(l => l.isNew).forEach(l => { ops.push(['set', 'prods', { id: l.pid, name: l.name, mode: 'n', qty: l.q, min: 0, cat: '', place, size: 1, unit: l.unit || 'un', ...(l.bc ? { ean: l.bc } : {}) }]); delete d[l.pid]; });
+          L.filter(l => !l.isNew && l.bc && prod(l.pid) && !prod(l.pid).ean).forEach(l => ops.push(['upd', 'prods', l.pid, { ean: l.bc }]));
           Object.entries(d).forEach(([pid, q]) => { const p = prod(pid); if (!p) return; if (p.mode === 'lvl') { if (q > 0) ops.push(['upd', 'prods', pid, { lvl: 2, want: false }]); return; } ops.push(['inc', 'prods', pid, 'qty', q]); if (q > 0 && p.want) ops.push(['upd', 'prods', pid, { want: false }]); });
           L.filter(l => l.al && prod(l.pid)).forEach(l => ops.push(['upd', 'prods', l.pid, { alias: [...new Set([...(prod(l.pid).alias || []), ...l.al])].slice(-20) }]));
           ops.push(['set', 'buys', b]); commit(ops);
