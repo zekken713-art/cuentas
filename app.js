@@ -8,6 +8,7 @@ const num = v => { const x = parseFloat(String(v).replace(',', '.')); return isF
 const MONTHS_ES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const curMonth = () => new Date().toISOString().slice(0, 7);
 const monthLabel = m => { const [y, mo] = m.split('-'); return MONTHS_ES[+mo - 1] + ' ' + y; };
+const nextMonth = m => { let [y, mo] = m.split('-').map(Number); mo++; if (mo > 12) { mo = 1; y++; } return y + '-' + String(mo).padStart(2, '0'); };
 const prevMonth = m => { let [y, mo] = m.split('-').map(Number); mo--; if (!mo) { mo = 12; y--; } return y + '-' + String(mo).padStart(2, '0'); };
 const $ = id => document.getElementById(id);
 const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
@@ -250,10 +251,19 @@ const myRole = () => { if (backend && backend.demo) { const r = new URLSearchPar
 const isAdmin = () => { const r = myRole(); return r === 'owner' || r === 'admin'; };
 const isOwner = () => myRole() === 'owner';
 const OWN = ['vars', 'items', 'pays', 'incomes', 'fixed', 'goals', 'debts'];
-const PERMS = { gasto: 'Cargar gastos', ingreso: 'Cargar ingresos', fijo: 'Gastos fijos', pagar: 'Marcar pagos', meta: 'Metas', deuda: 'Deudas', ver: 'Ver balance y reportes' };
+const PG = [['gasto', '🧾', 'gastos variables'], ['fijo', '📌', 'gastos fijos'], ['ingreso', '💵', 'ingresos'], ['pagar', '✅', 'pagos'], ['meta', '🎯', 'metas'], ['deuda', '🤝', 'deudas']];
+const PV = { v: 'Ver', c: 'Cargar', e: 'Editar', d: 'Eliminar' };
+const PEXTRA = { rep: 'Ver balance y reportes', act: 'Ver la actividad', any: 'Editar y borrar lo que cargaron otros' };
+const PALL = [...PG.flatMap(([g]) => Object.keys(PV).map(a => g + ':' + a)), ...Object.keys(PEXTRA)];
 const PCOL = { vars: 'gasto', items: 'gasto', incomes: 'ingreso', fixed: 'fijo', pays: 'pagar', goals: 'meta', debts: 'deuda' };
-const permsOf = () => { const r = myRole(); if (r === 'owner' || r === 'admin') return Object.keys(PERMS); if (r === 'viewer') return ['ver']; if (backend && backend.demo) { const q = new URLSearchParams(location.search).get('perms'); if (q) return q.split(','); } return (store.perms || {})[session.email] || ['gasto', 'pagar']; };
-const has = k => permsOf().includes(k);
+const LEG = { gasto: 'gasto:c', ingreso: 'ingreso:c', fijo: 'fijo:c', pagar: 'pagar:c', meta: 'meta:c', deuda: 'deuda:c', ver: 'rep' };
+const expandP = l => { const o = new Set(l || []); (l || []).forEach(k => { if (PG.some(x => x[0] === k)) Object.keys(PV).forEach(a => o.add(k + ':' + a)); if (k === 'ver') { PG.forEach(([g]) => o.add(g + ':v')); o.add('rep'); } }); return [...o]; };
+const permsOf = () => { const r = myRole(); if (r === 'owner' || r === 'admin') return PALL; if (r === 'viewer') return expandP(['ver']); if (backend && backend.demo) { const q = new URLSearchParams(location.search).get('perms'); if (q) return expandP(q.split(',')); } return expandP((store.perms || {})[session.email] || ['gasto', 'pagar']); };
+const has = k => permsOf().includes(LEG[k] || k);
+const hasAny = g => Object.keys(PV).some(a => has(g + ':' + a));
+const allRoles = () => ({ admin: { name: 'Administrador', emoji: '🛡️', fixed: 1, d: 'Carga, edita y borra todo. Ve ingresos, ajustes y actividad. No maneja accesos.' }, viewer: { name: 'Solo ver', emoji: '👁️', fixed: 1, d: 'Mira balance, gastos y reportes. No cambia nada.' }, ...(store.rolesDef || {}) });
+const roleIdOf = e => { const b = (store.roles || {})[e] || 'admin'; if (b === 'admin' || b === 'viewer') return b; const r = (store.roleOf || {})[e]; return (store.rolesDef || {})[r] ? r : 'custom'; };
+const roleLbl = e => { if (e === store.owner) return '👑 Dueño'; const r = allRoles()[roleIdOf(e)]; return r ? r.emoji + ' ' + r.name : '✍️ Personalizado'; };
 const mdiff = (a, b) => { const [y1, m1] = a.split('-').map(Number), [y2, m2] = b.split('-').map(Number); return (y2 - y1) * 12 + m2 - m1; };
 const occurs = (it, m) => (it.rep === 'monthly') ? (it.m <= m && (!it.to || it.to >= m)) : it.m === m;
 function incomesOf(m, src) { return (src || store.incomes).filter(i => occurs(i, m)); }
@@ -359,8 +369,8 @@ const HELP = {
 function help(k) { const h = HELP[k]; openModal({ title: h[0], body: `<div class="txt">${h[1]}</div>`, actions: [{ label: 'Entendido', fn: () => { } }] }); }
 
 /* ================= UI: pantallas ================= */
-const tabsFor = ev => { const t = ev ? EVENT_TABS : COUPLE_TABS.filter(x => x[0] !== 'compras' || isOwner()); return (!ev && myRole() === 'editor') ? t.filter(x => x[0] === 'mas' || (x[0] === 'gastos' && (has('gasto') || has('fijo') || has('pagar'))) || (x[0] === 'ingresos' && has('ingreso')) || (['resumen', 'reportes'].includes(x[0]) && has('ver'))) : t; };
-const COUPLE_TABS = [['resumen', '🏠'], ['ingresos', '💵'], ['gastos', '🧾'], ['compras', '🛒'], ['reportes', '📊'], ['mas', '⚙️']];
+const tabsFor = ev => { const t = ev ? EVENT_TABS : COUPLE_TABS.filter(x => x[0] !== 'compras'); return (!ev && myRole() === 'editor') ? t.filter(x => x[0] === 'mas' || (x[0] === 'gastos' && (hasAny('gasto') || hasAny('fijo') || hasAny('pagar'))) || (x[0] === 'ingresos' && hasAny('ingreso')) || (['resumen', 'reportes'].includes(x[0]) && has('rep'))) : t; };
+const COUPLE_TABS = [['resumen', '🏠'], ['ingresos', '💵'], ['gastos', '🧾'], ['reportes', '📊'], ['mas', '⚙️']];
 const EVENT_TABS = [['personas', '👥'], ['gastos', '🧾'], ['saldos', '⚖️'], ['mas', '⚙️']];
 const OLD_TAB = { fijos: 'gastos', variables: 'gastos', comparar: 'resumen', ajustes: 'mas' };
 const tabLabel = k => S().labels[k] || defLabels()[k] || k;
@@ -377,7 +387,7 @@ document.addEventListener('focusout', () => { if (renderPending) setTimeout(() =
 function createFormHTML(has) {
   return fld('¿Cuántas personas lo van a administrar?', chips('npe', [['1', '🙋 Solo yo'], ['2', '👫 Dos'], ['3', '👥 Más de dos']], '2'), 'Podés compartirlo ahora o después, y cambiar permisos cuando quieras.') +
     `<div data-sec="shr" class="">${fld('Compartir con (mail de Google, opcional)', `<input type="text" inputmode="email" name="smail" placeholder="nombre@gmail.com">`)}${fld('¿Qué puede hacer?', chips('srole', [['admin', '🛡 Admin'], ['editor', '✍️ Solo cargar'], ['viewer', '👁 Solo ver']], 'admin'))}</div>` +
-    fld('¿Qué querés armar?', chips('ptype', [['couple', '💞 Pareja o grupo fijo<small>reparto mensual, podés sumar personas</small>'], ['event', '🎉 Evento o viaje<small>por días</small>']], 'couple')) +
+    fld('¿Qué querés armar?', chips('ptype', [['couple', '👤 Fijo<small>reparto mensual, sumás personas cuando quieras</small>'], ['event', '✈️ Eventual<small>viaje, salida o evento por días</small>']], 'couple')) +
     fld('Nombre', inp('pname', '', `placeholder="${has ? 'Ej: Viaje a Bariloche' : 'Nuestro hogar'}"`)) +
     `<div data-sec="evd" class="hid"><div class="two">${fld('Desde (opcional)', '<input type="date" name="start">')}${fld('Hasta (opcional)', '<input type="date" name="end">')}</div><div class="hnt">Cuando pasa la fecha final, el evento se guarda solo en el historial con todos sus datos.</div></div>`;
 }
@@ -393,6 +403,12 @@ function profilesModal() {
   });
 }
 
+const userName = () => { const e = session.email || ''; const n = (store.names || {})[e] || session.name || (e ? e.split('@')[0] : 'vos'); const f = n.trim().split(/\s+/)[0] || n; return f.charAt(0).toUpperCase() + f.slice(1); };
+const roleEmo = () => { const r = myRole(); if (r === 'owner') return '👑'; return (roleLbl(session.email) || '').split(' ')[0] || ''; };
+function modsModal() {
+  const ev = store.type === 'event', M = [['cuentas', '💸', 'Cuentas', 'Ingresos, gastos y reparto']]; if (!ev && isOwner()) M.push(['compras', '🛒', 'Compras', 'Súper, stock, menú y tickets']);
+  openModal({ title: 'Módulos', body: M.map(([k, i, t, d]) => `<button type="button" class="mrow ${(ui.mod || 'cuentas') === k ? 'on' : ''}" data-mod="${k}"><span class="mi">${i}</span><span class="mt">${t}<small>${d}</small></span><span class="ar">›</span></button>`).join('') + '<p class="mut sm">Más módulos van a ir sumándose acá.</p>', onOpen: el => el.addEventListener('click', e => { const b = e.target.closest('[data-mod]'); if (b) { ui.mod = b.dataset.mod; setUI(); closeModal(); render(); window.scrollTo(0, 0); } }) });
+}
 function render() {
   document.body.classList.toggle('solo', typeof isSolo === 'function' && !!store && !!store.settings && isSolo());
   applyTheme();
@@ -417,16 +433,16 @@ function render() {
   if (ev && cur0 === 'ajustes') cur0 = 'mas';
   const tabNow = tabs.some(t => t[0] === cur0) ? cur0 : tabs[0][0];
   const view = ev ? { personas: vPersonas, gastos: vGastosEv, saldos: vSaldos, mas: vMas } : { resumen: vResumen, ingresos: vIngresos, gastos: vGastos, compras: compras.view, reportes: vReportes, mas: vMas };
-  const ro = myRole();
-  const fabOn = ro === 'viewer' ? false : ro === 'editor' ? (ev ? tabNow === 'gastos' && store.people.length > 0 : (tabNow === 'gastos' && (ui.gtab === 'vars' ? has('gasto') : has('fijo'))) || (tabNow === 'ingresos' && has('ingreso'))) : ev ? ['personas', 'gastos'].includes(tabNow) && (tabNow === 'personas' || store.people.length) : ['ingresos', 'gastos'].includes(tabNow);
+  const ro = myRole(), inMod = ui.mod === 'compras' && !ev && isOwner();
+  const fabOn = inMod ? false : ro === 'viewer' ? false : ro === 'editor' ? (ev ? tabNow === 'gastos' && store.people.length > 0 : (tabNow === 'gastos' && (ui.gtab === 'vars' ? has('gasto') : has('fijo'))) || (tabNow === 'ingresos' && has('ingreso'))) : ev ? ['personas', 'gastos'].includes(tabNow) && (tabNow === 'personas' || store.people.length) : ['ingresos', 'gastos'].includes(tabNow);
   root.innerHTML = `${backend.demo ? '<div class="banner">Modo demo: datos solo en este navegador.</div>' : ''}${usdOn() ? `<div class="banner usd">Viendo en dólares · 1 US$ = $${Math.round(fxRate()).toLocaleString('es-AR')} (${ui.fxMan ? 'tu cotización' : FXT[fxT()]}) · <button class="lnk" data-act="m-fx">Cambiar</button></div>` : ''}${ev && isPast({ closed: S().closed, end: S().end }) ? '<div class="banner past">🏁 Evento terminado: está en el historial con todos sus datos.</div>' : ''}
-  <header class="top"><button class="ttl" data-act="profiles"><span class="emo">${esc(S().emoji)}</span><span class="tt">${esc(S().title)}</span>${backend.demo ? '' : '<span class="car">▾</span>'}</button>
+  <header class="top"><button class="hbm" data-act="mods" aria-label="Módulos">☰</button><span class="hola">Hola ${esc(userName())} ${esc(roleEmo())}</span><span class="sp"></span>
+  <button class="calb" data-act="period" aria-label="Período" title="Elegir mes o período"><span>📅</span><small>${(ui.rng && (ui.rng.a || ui.rng.b)) ? 'rango' : esc(MONTHS_ES[+ui.month.split('-')[1] - 1].slice(0, 3).toLowerCase())}</small></button>
   <button class="curb" data-act="cur" aria-label="Moneda" title="Ver en dólares">${usdOn() ? 'US$' : '$'}</button>
-  <button class="wand" id="wand" data-act="tour" aria-label="Guía">🪄</button>
-  ${ev ? '' : `<div class="mnav"><button data-act="mprev" aria-label="Mes anterior">‹</button><button class="ml" data-act="period">${(ui.rng && (ui.rng.a || ui.rng.b)) ? esc(dm(ui.rng.a) || '…') + ' – ' + esc(dm(ui.rng.b) || '…') : esc(mesLargo(ui.month))}</button><button data-act="mnext" aria-label="Mes siguiente">›</button></div>`}</header>
-  <main id="app" class="pg">${view[tabNow]()}</main>
+  <button class="wand" id="wand" data-act="tour" aria-label="Guía">🪄</button></header>
+  <main id="app" class="pg">${inMod ? compras.view() : view[tabNow]()}</main>
   ${fabOn ? '<button class="fab" data-act="fab" aria-label="Agregar">＋</button>' : ''}
-  <nav class="tabbar">${tabs.map(([k, i]) => `<button class="tab ${tabNow === k ? 'on' : ''}" data-act="tab" data-k="${k}"><span class="ti">${i}</span><span class="tl">${esc(tabLabel(k))}</span></button>`).join('')}</nav>`;
+  <nav class="tabbar" ${inMod ? 'hidden' : ''}>${tabs.map(([k, i]) => `<button class="tab ${tabNow === k ? 'on' : ''}" data-act="tab" data-k="${k}"><span class="ti">${i}</span><span class="tl">${esc(tabLabel(k))}</span></button>`).join('')}</nav>`;
   ui._tab = tabNow;
   if (!tour && !lsGet('cuentas-tour2-' + store.type + '-' + myRole(), false)) { lsSet('cuentas-tour2-' + store.type + '-' + myRole(), true); startTour(); } else if (tour) tourApply();
 }
@@ -741,13 +757,19 @@ function vMas() {
   const row = (k, i, t, sub) => `<button class="mrow" data-act="m-${k}"><span class="mi">${i}</span><span class="mt">${t}<small>${sub}</small></span><span class="ar">›</span></button>`;
   const sec = (t, rows) => rows.filter(Boolean).length ? `<h3 class="sec-t">${t}</h3>${rows.filter(Boolean).join('')}` : '';
   const view = ad || ro === 'viewer';
-  return `<div class="card acc"><span class="lf">${esc(S().emoji)}</span><span class="lt"><b>${esc(S().title)}</b><small>${backend.demo ? 'Modo demo' : esc(session.email)}</small></span><span class="role">${ow ? '👑 ' : ''}${ROLES[ro]}</span></div>
+  const pr = store.profiles || [], act_ = pr.filter(p => !isPast(p)), pc = p => `<button class="pcard ${p.id === store.activeId ? 'on' : ''}" data-act="prof-sw" data-id="${p.id}"><span class="pe">${p.type === 'event' ? '✈️' : '👤'}</span><b>${esc(p.name)}</b><small>${p.type === 'event' ? 'Eventual' : 'Fijo'}</small></button>`;
+  const pfb = `<div class="card pfb"><button class="pft" data-act="${backend.demo ? '' : 'prof-tog'}"><span class="lf">${esc(S().emoji)}</span><span class="lt"><small>Perfil</small><b>${esc(S().title)}</b></span>${backend.demo ? '' : `<span class="car">${ui.pdrop ? '▴' : '▾'}</span>`}</button>${ui.pdrop && !backend.demo ? `<div class="pgrid">${act_.map(pc).join('')}<button class="pcard add" data-act="prof-new"><span class="pe">＋</span><b>Nuevo</b><small>Fijo o Eventual</small></button></div><button class="lnk" data-act="profiles">Ver historial</button>` : ''}</div>`;
+  const accC = `<div class="card acc"><span class="lf">${esc(S().emoji)}</span><span class="lt"><b>${esc(S().title)}</b><small>${backend.demo ? 'Modo demo' : esc(session.email)}</small></span><span class="role">${ow ? '👑 ' : ''}${ROLES[ro]}</span></div>`;
+  return `${pfb}
   <div class="menu">
-  ${ad ? sec('Este perfil', [ev ? '' : row('reparto', '🧮', isSolo() ? 'Presupuesto y ahorro' : 'Cómo repartimos', isSolo() ? 'Gastos variables y fondo' : esc(METHODS[S().method])), row('names', '✏️', 'Nombres y textos', ev ? 'Título, fechas, categorías' : 'Título, nombres, colores, categorías'), ev ? (S().closed ? row('reopen', '♻️', 'Reabrir evento', 'Vuelve a los perfiles activos') : row('close', '🏁', 'Terminar y guardar en historial', 'Queda con todos sus datos')) : '']) : ''}
-  ${!ev && view ? sec('Plata', [row('goals', '🎯', 'Metas de ahorro', 'Cuánto falta y cuánto por mes'), row('debts', '🤝', 'Deudas entre ustedes', 'Quién prestó y cuánto falta'), ro !== 'viewer' ? row('accts', '🏦', 'Cuentas y ahorros', 'Saldo anotado a mano, privado si querés') : '', ow ? row('start', '🏁', 'Saldo inicial y reinicio', S().start ? 'Desde ' + monthLabel(S().start.m) : 'Empezar a contar de cero') : '', ow ? row('priv', '🔒', 'Privacidad total', S().privOn ? 'Activada: cada uno ve solo lo suyo' : 'Apagada: vos ves lo de la otra persona') : '', ad ? row('budgets', '📏', 'Presupuesto por categoría', 'Aviso cuando te pasás') : '']) : ''}
-  ${!backend.demo && ow ? sec('Personas y accesos', [row('share', '👥', 'Compartir y permisos', 'Quién entra y qué puede hacer')]) : ''}
-  ${sec('Datos', [row('export', '📤', 'Exportar a Excel', 'Archivo CSV con todos los movimientos'), ad ? row('log', '🕵️', 'Actividad', 'Quién cargó, editó o borró qué') : '', ad ? row('backup', '💾', 'Respaldo', 'Copiar o importar tus datos') : ''])}
+  ${ad ? `<details class="par"><summary>⚙️ Parámetros</summary>${sec('Este perfil', [ev ? '' : row('reparto', '🧮', isSolo() ? 'Presupuesto y ahorro' : 'Cómo repartimos', isSolo() ? 'Gastos variables y fondo' : esc(METHODS[S().method])), row('names', '✏️', 'Nombres y textos', ev ? 'Título, fechas, categorías' : 'Título, nombres, colores, categorías'), ev ? (S().closed ? row('reopen', '♻️', 'Reabrir evento', 'Vuelve a los perfiles activos') : row('close', '🏁', 'Terminar y guardar en historial', 'Queda con todos sus datos')) : ''])}
+  ${!ev && view ? sec('Plata y privacidad', [ow ? row('start', '🏁', 'Saldo inicial y reinicio', S().start ? 'Desde ' + monthLabel(S().start.m) : 'Empezar a contar de cero') : '', ow ? row('priv', '🔒', 'Privacidad total', S().privOn ? 'Activada: cada uno ve solo lo suyo' : 'Apagada: vos ves lo de la otra persona') : '', row('budgets', '📏', 'Presupuesto por categoría', 'Aviso cuando te pasás')]) : ''}
+  ${ow ? sec('Personas y roles', [row('share', '👥', 'Personas, roles y permisos', 'Quién entra y qué puede hacer, ítem por ítem')]) : ''}
+  ${sec('Datos y control', [row('log', '🕵️', 'Actividad', 'Quién cargó, editó o borró qué'), row('backup', '💾', 'Respaldo', 'Copiar o importar tus datos')])}</details>` : ''}
+  ${!ev && view ? sec('Plata', [row('goals', '🎯', 'Metas de ahorro', 'Cuánto falta y cuánto por mes'), row('debts', '🤝', 'Deudas entre ustedes', 'Quién prestó y cuánto falta'), ro !== 'viewer' ? row('accts', '🏦', 'Cuentas y ahorros', 'Saldo anotado a mano, privado si querés') : '']) : ''}
+  ${sec('Datos', [row('export', '📤', 'Exportar a Excel', 'Archivo CSV con todos los movimientos'), !ad && has('act') ? row('log', '🕵️', 'Actividad', 'Quién cargó, editó o borró qué') : ''])}
   ${sec('En este teléfono', [row('fx', '💵', 'Cotización del dólar', usdOn() ? 'Viendo en dólares · $' + Math.round(fxRate()) : 'Elegí cuál usar y tocá $ arriba'), row('look', '🎨', 'Apariencia', 'Colores, fondos y letra'), row('help', '🪄', 'Guía paso a paso', 'Cómo funciona la app')])}
+  ${accC}
   ${backend.demo ? '' : sec('Cuenta', [row('out', '🚪', 'Cerrar sesión', esc(session.email))])}</div>`;
 }
 function periodModal() {
@@ -756,8 +778,8 @@ function periodModal() {
   const pre = [['Este mes', m + '-01', m + '-' + pad(last)], ['1 al 15', m + '-01', m + '-15'], ['16 a fin de mes', m + '-16', m + '-' + pad(last)], ['Últimos 30 días', d30, todayStr()]];
   openModal({
     title: '📅 Período',
-    body: `<div class="chips">${pre.map(p => `<button type="button" class="chip" data-pre="${p[1]}|${p[2]}">${p[0]}</button>`).join('')}</div><div class="two" style="margin-top:12px">${fld('Desde', `<input type="date" name="a" value="${esc(rg.a || '')}">`)}${fld('Hasta', `<input type="date" name="b" value="${esc(rg.b || '')}">`)}</div><p class="mut sm">Ingresos y fijos se siguen calculando por mes; los gastos variables y el resumen de Inicio usan tus fechas.</p>`,
-    onOpen: el => el.addEventListener('click', e => { const b = e.target.closest('[data-pre]'); if (!b) return; const [x, z] = b.dataset.pre.split('|'); el.querySelector('[name=a]').value = x; el.querySelector('[name=b]').value = z; }),
+    body: `<div class="mn2"><button type="button" class="btn sec" data-pm="-1">‹</button><b>${esc(monthLabel(m))}</b><button type="button" class="btn sec" data-pm="1">›</button></div><div class="chips">${pre.map(p => `<button type="button" class="chip" data-pre="${p[1]}|${p[2]}">${p[0]}</button>`).join('')}</div><div class="two" style="margin-top:12px">${fld('Desde', `<input type="date" name="a" value="${esc(rg.a || '')}">`)}${fld('Hasta', `<input type="date" name="b" value="${esc(rg.b || '')}">`)}</div><p class="mut sm">Ingresos y fijos se siguen calculando por mes; los gastos variables y el resumen de Inicio usan tus fechas.</p>`,
+    onOpen: el => el.addEventListener('click', e => { const pm = e.target.closest('[data-pm]'); if (pm) { ui.rng = {}; ui.month = pm.dataset.pm === '1' ? nextMonth(ui.month) : prevMonth(ui.month); setUI(); closeModal(); render(); periodModal(); return; } const b = e.target.closest('[data-pre]'); if (!b) return; const [x, z] = b.dataset.pre.split('|'); el.querySelector('[name=a]').value = x; el.querySelector('[name=b]').value = z; }),
     actions: [{ label: 'Todo el mes', cls: 'sec', fn: () => { ui.rng = {}; setUI(); render(); } }, { label: 'Aplicar', fn: el => { const a_ = gv(el, 'a'), b_ = gv(el, 'b'); ui.rng = (a_ || b_) ? { a: a_, b: b_ } : {}; if (a_ || b_) ui.month = (a_ || b_).slice(0, 7); setUI(); render(); } }]
   });
 }
@@ -820,29 +842,67 @@ function lookModal() {
     actions: [{ label: 'Restaurar', cls: 'sec', fn: () => { theme = { ...DEFAULT_THEME }; save(); render(); } }, { label: 'Listo', fn: () => { render(); } }]
   });
 }
+const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
 function shareModal() {
-  const order = ['editor', 'viewer', 'admin'];
-  const EXPL = `<div class="rtab"><div><b>👑 Dueño</b> (vos)<small>Todo, y es el único que da o quita accesos.</small></div><div><b>🛡 Admin</b><small>Carga, edita y borra todo. Ve ingresos, ajustes y actividad. No maneja accesos.</small></div><div><b>✍️ Colaborador</b><small>Carga gastos y tickets y marca pagos. Edita solo lo que cargó él. No ve ingresos ni ajustes.</small></div><div><b>👁 Solo ver</b><small>Mira balance, gastos y reportes. No cambia nada.</small></div></div>`;
   const draw = el => {
-    el.querySelector('.sh-b').innerHTML = EXPL + `<p class="mut">Perfil: <b>${esc(store.hhName)}</b>. Entran con su cuenta de Google:</p><div>${(store.members || []).map(e => { const r = e === store.owner ? 'owner' : ((store.roles || {})[e] || 'admin'); return `<div class="mem"><span class="mm">${esc(e)}${e === session.email ? ' <small>(vos)</small>' : ''}</span>${e === store.owner ? `<small>👑 ${ROLES[r]}</small>` : `<button class="chp" data-role="${esc(e)}">${ROLES[r]}${r === 'editor' ? ' · ' + ((store.perms || {})[e] || ['gasto', 'pagar']).length + ' permisos' : ''} ✎</button><button class="x" data-rm="${esc(e)}">✕</button>`}</div>`; }).join('')}</div>` +
-      fld('Mail de Google de la persona', `<input type="text" inputmode="email" name="mail" placeholder="nombre@gmail.com">`) + fld('¿Qué puede hacer?', chips('role', [['editor', '✍️ Personalizado'], ['viewer', '👁 Solo ver'], ['admin', '🛡 Admin']], 'editor'), 'Después tocás su rol para elegir permisos uno por uno (solo gastos, solo ingresos, metas…).') + `<button class="btn" data-add>Dar acceso</button>`;
+    const R = allRoles(), mem = store.members || [];
+    el.querySelector('.sh-b').innerHTML = `<h3 class="sub">Personas</h3>` + mem.map(e => { const nmx = (store.names || {})[e]; return `<div class="mem"><span class="mm"><b>${esc(nmx || e)}</b>${nmx ? `<small>${esc(e)}</small>` : ''}${e === session.email ? ' <small>(vos)</small>' : ''}</span>${e === store.owner ? `<small>👑 Dueño</small>` : `<button class="chp" data-role="${esc(e)}">${esc(roleLbl(e))} ✎</button><button class="x" data-inv="${esc(e)}" aria-label="Invitar por mail">✉️</button><button class="x" data-rm="${esc(e)}" aria-label="Quitar">✕</button>`}</div>`; }).join('') +
+      `<button type="button" class="addp" data-addperson>＋ Agregar persona</button><h3 class="sub">Roles</h3><p class="mut sm">Vos definís cada rol y qué puede hacer, ítem por ítem.</p>` +
+      Object.entries(R).map(([k, r]) => r.fixed ? `<div class="rtab1"><b>${r.emoji} ${esc(r.name)}</b><small>${esc(r.d)}</small></div>` : `<button type="button" class="mrow" data-rol="${esc(k)}"><span class="mi">${esc(r.emoji || '✍️')}</span><span class="mt">${esc(r.name)}<small>${expandP(r.perms).filter(x => x.includes(':')).length} permisos</small></span><span class="ar">›</span></button>`).join('') +
+      `<button type="button" class="addp" data-newrol>＋ Crear rol</button>`;
   };
-  const el = openModal({ title: 'Compartir y permisos', body: '', actions: [{ label: 'Cerrar', cls: 'sec', fn: () => { } }] });
+  const el = openModal({ title: 'Personas y roles', body: '', actions: [{ label: 'Cerrar', cls: 'sec', fn: () => { } }] });
   draw(el);
   el.addEventListener('click', e => {
-    if (e.target.closest('[data-add]')) { const m = gv(el, 'mail').trim().toLowerCase(); if (!/^\S+@\S+\.\S+$/.test(m)) return toast('Mail inválido'); const role = gc(el, 'role') || 'editor'; store.members = [...new Set([...(store.members || []), m])]; backend.addMember(m, role); store.roles = { ...store.roles, [m]: role }; draw(el); toast('Listo'); return; }
+    if (e.target.closest('[data-addperson]')) { closeModal(); setTimeout(() => memberModal(), 60); return; }
+    if (e.target.closest('[data-newrol]')) { closeModal(); setTimeout(() => rolModal(), 60); return; }
+    const rl = e.target.closest('[data-rol]'); if (rl) { closeModal(); setTimeout(() => rolModal(rl.dataset.rol), 60); return; }
+    const iv = e.target.closest('[data-inv]'); if (iv) { closeModal(); setTimeout(() => inviteModal(iv.dataset.inv), 60); return; }
     const r = e.target.closest('[data-rm]'); if (r) { store.members = store.members.filter(x => x !== r.dataset.rm); backend.removeMember(r.dataset.rm); draw(el); return; }
-    const c = e.target.closest('[data-role]'); if (c) { closeModal(); permModal(c.dataset.role); }
+    const c = e.target.closest('[data-role]'); if (c) { closeModal(); setTimeout(() => memberModal(c.dataset.role), 60); }
   });
 }
-function permModal(e) {
-  const cur = (store.roles || {})[e] || 'admin', pm = (store.perms || {})[e] || ['gasto', 'pagar'];
+function memberModal(e) {
+  const nw = !e, R = allRoles(), cur = nw ? (Object.keys(R).find(k => !R[k].fixed) || 'viewer') : roleIdOf(e);
   openModal({
-    title: 'Permisos de ' + esc(e),
-    body: fld('Rol', chips('role', [['admin', '🛡 Admin'], ['editor', '✍️ Personalizado'], ['viewer', '👁 Solo ver']], cur), 'Admin: todo menos dar accesos. Solo ver: mira, no cambia nada. Personalizado: elegís qué puede hacer.') +
-      `<div data-sec="pm" class="${cur === 'editor' ? '' : 'hid'}">${fld('Puede', chips('perm', Object.entries(PERMS), pm, true), 'Solo edita lo que cargó él. Lo demás lo ve o no según lo que elijas.')}</div>`,
-    onOpen: el => el.addEventListener('chip', ev => { if (ev.target.dataset.name === 'role') el.querySelector('[data-sec=pm]').classList.toggle('hid', gc(el, 'role') !== 'editor'); }),
-    actions: [{ label: 'Cancelar', cls: 'sec', fn: () => setTimeout(shareModal, 60) }, { label: 'Guardar', fn: el => { const r = gc(el, 'role') || 'editor'; backend.setRole(e, r); if (r === 'editor') backend.setPerms(e, gc(el, 'perm') || []); toast('Permisos guardados'); setTimeout(shareModal, 60); } }]
+    title: nw ? 'Agregar persona' : 'Persona',
+    body: fld('Nombre', inp('pname', nw ? '' : (store.names || {})[e] || '', 'placeholder="Cómo la llamás"')) + (nw ? fld('Mail de Google', '<input type="text" inputmode="email" name="mail" placeholder="nombre@gmail.com">', 'Con ese mail entra a la app.') : `<p class="mut">${esc(e)}</p>`) +
+      fld('Rol', chips('role', Object.entries(R).map(([k, r]) => [k, esc(r.emoji + ' ' + r.name)]), cur)),
+    actions: [{ label: 'Cancelar', cls: 'sec', fn: () => setTimeout(shareModal, 60) }, {
+      label: nw ? 'Dar acceso' : 'Guardar', fn: el => {
+        const m = nw ? gv(el, 'mail').trim().toLowerCase() : e; if (nw && !/^\S+@\S+\.\S+$/.test(m)) { toast('Mail inválido'); return false; }
+        const rid = gc(el, 'role') || cur, def = R[rid], base = rid === 'admin' ? 'admin' : rid === 'viewer' ? 'viewer' : 'editor';
+        if (nw) { store.members = [...new Set([...(store.members || []), m])]; backend.addMember(m, base); }
+        backend.setRole(m, base); if (base === 'editor') backend.setPerms(m, def ? def.perms : ((store.perms || {})[m] || []));
+        store.names = { ...(store.names || {}), [m]: gv(el, 'pname').trim() }; store.roleOf = { ...(store.roleOf || {}), [m]: rid };
+        backend.setMeta({ names: store.names, roleOf: store.roleOf }); toast('Listo'); setTimeout(() => nw ? inviteModal(m) : shareModal(), 60);
+      }
+    }]
+  });
+}
+function inviteModal(m) {
+  const nmx = (store.names || {})[m] || '', url = location.origin + location.pathname, txt = `Hola${nmx ? ' ' + nmx : ''}! Te invité a “${store.hhName || S().title}” en Cuentas. Entrá acá con tu cuenta de Google (${m}): ${url}`;
+  openModal({
+    title: 'Invitar a ' + esc(nmx || m), body: `<p class="mut">La app no manda mails sola: se abre tu mail con el mensaje listo y lo enviás vos.</p><div class="note">${esc(txt)}</div><div class="row2"><a class="btn" href="mailto:${m}?subject=${encodeURIComponent('Invitación a Cuentas')}&body=${encodeURIComponent(txt)}">✉️ Abrir mi mail</a><a class="btn sec" href="https://wa.me/?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener">💬 WhatsApp</a></div>`,
+    actions: [{ label: 'Copiar mensaje', cls: 'sec', fn: () => { try { navigator.clipboard.writeText(txt); toast('Copiado'); } catch (x) { } return false; } }, { label: 'Listo', fn: () => setTimeout(shareModal, 60) }]
+  });
+}
+function rolModal(id) {
+  const old = (store.rolesDef || {})[id], r = old || { name: '', emoji: '✍️', perms: [] }, on = new Set(expandP(r.perms)), key = k => 'p_' + k.replace(':', '_');
+  const TPL = { col: expandP(['gasto', 'pagar']), ver: expandP(['ver']), all: PALL, '': [] };
+  openModal({
+    title: old ? 'Rol' : 'Nuevo rol',
+    body: fld('Nombre del rol', inp('rname', r.name, 'placeholder="Ej: Hermano, Contador, Visita…"')) + fld('Emoji', inp('remo', r.emoji, 'maxlength="4"')) + fld('Empezar desde', chips('tpl', [['', 'Vacío'], ['col', 'Colaborador'], ['ver', 'Solo ver'], ['all', 'Todo']], '')) +
+      PG.map(([g, ic, nmx]) => `<div class="pgrp"><b>${ic} ${cap(nmx)}</b>${Object.entries(PV).map(([a, l]) => sw(key(g + ':' + a), on.has(g + ':' + a), (g === 'pagar' && a === 'c' ? 'Marcar' : l) + ' ' + nmx)).join('')}</div>`).join('') +
+      `<div class="pgrp"><b>🔎 Otros accesos</b>${Object.entries(PEXTRA).map(([k, l]) => sw(key(k), on.has(k), l)).join('')}</div>`,
+    onOpen: el => el.addEventListener('chip', ev => { if (ev.target.dataset.name !== 'tpl') return; const t = new Set(TPL[gc(el, 'tpl')] || []); PALL.forEach(k => { const c = el.querySelector(`[name=${key(k)}]`); if (c) c.checked = t.has(k); }); }),
+    actions: [old && { label: 'Borrar', cls: 'danger', fn: () => { if (Object.values(store.roleOf || {}).some(x => x === id)) { toast('Hay personas con este rol: cambiales el rol antes'); return false; } const d = { ...store.rolesDef }; delete d[id]; store.rolesDef = d; backend.setMeta({ rolesDef: d }); setTimeout(shareModal, 60); } }, { label: 'Cancelar', cls: 'sec', fn: () => setTimeout(shareModal, 60) }, {
+      label: 'Guardar', fn: el => {
+        const name = gv(el, 'rname').trim(); if (!name) { toast('Poné un nombre'); return false; }
+        const perms = PALL.filter(k => gb(el, key(k))), rid = old ? id : uid(), d = { ...(store.rolesDef || {}), [rid]: { name, emoji: gv(el, 'remo').trim() || '✍️', perms } };
+        store.rolesDef = d; backend.setMeta({ rolesDef: d }); Object.entries(store.roleOf || {}).forEach(([m, x]) => { if (x === rid) backend.setPerms(m, perms); }); toast('Rol guardado'); setTimeout(shareModal, 60);
+      }
+    }].filter(Boolean)
   });
 }
 function backupModal() {
@@ -1080,31 +1140,35 @@ let tour = null;
 const ALL = ['owner', 'admin', 'editor', 'viewer'], AD = ['owner', 'admin'];
 const TOUR_COUPLE = [
   { t: '👋 ¡Hola! Te muestro la app paso a paso. Soy tu guía y me adapto a lo que podés hacer vos.', te: '👋 ¡Hola! Tenés acceso de <b>colaborador</b>: cargás gastos y tickets. Te muestro cómo.', tv: '👋 ¡Hola! Tenés acceso de <b>solo ver</b>: mirás todo sin cambiar nada. Te muestro dónde.' },
-  { s: '.top .ttl', t: 'Acá cambiás de perfil: tu hogar, un viaje, un evento. Los terminados quedan en el Historial.' },
-  { s: '.mnav', t: 'Elegí el mes. Cada mes tiene sus ingresos y gastos.' },
+  { s: '.hbm', r: AD, t: '☰ Menú de módulos: pasás de Cuentas a Compras (y a los que se sumen). Al lado ves tu nombre y el emoji de tu rol.' },
+  { s: '.calb', t: '📅 Elegí el mes (con ‹ ›) o un rango de fechas. Cada mes tiene sus ingresos y gastos.' },
   { s: '.curb', t: '💵 Tocá el $ para ver todo en dólares (y otra vez para volver). En dólares, mantenelo apretado para cargar el valor del día y la fecha: la app promedia tus cargas.' },
-  { tab: 'resumen', s: '.bal', r: ['owner', 'admin', 'viewer'], t: '🏠 Inicio: el balance del mes. Cuánto entra, cuánto sale y cuánto queda, comparado con el mes anterior.' },
+  { tab: 'resumen', s: '.bal', r: ['owner', 'admin', 'viewer'], t: '🏠 Inicio: ingresos, gastos y lo que te queda este mes. Tocá “Cuentas del mes” para ver cómo se calcula, paso a paso.' },
   { tab: 'resumen', s: '.qa', r: ['owner', 'admin', 'viewer'], t: '⚡ Atajos: cargá un gasto, ingreso o fijo, mirá pagos, metas, deudas, mandá el resumen por WhatsApp o exportá a Excel.', tv: '⚡ Atajos: reportes, WhatsApp y exportar a Excel.' },
   { tab: 'resumen', s: '.cfgt', r: ['owner', 'admin', 'viewer'], t: '✏️ Personalizá Inicio: tocá Editar (o mantené apretados los atajos) para ocultar, ordenar y elegir qué paneles ver. En los ingresos y gastos, deslizá una fila a la derecha para ajustar el monto y a la izquierda para borrar.' },
   { tab: 'resumen', s: '.priv', r: ALL, t: '🔒 Mi espacio privado: lo que cargues con el candado 🔒 lo ves solo vos, ni el administrador. No suma a lo común. Ahí van tus ingresos, gastos, cuentas y ahorros propios.' },
   { tab: 'ingresos', s: '[data-k=ingresos]', r: ['owner', 'admin', 'viewer'], t: '💵 Ingresos: lo que cobra cada uno. Marcalo “todos los meses” o “en cuotas”.', tv: '💵 Ingresos: lo que cobra cada uno. Acá solo mirás.' },
   { tab: 'gastos', s: '[data-k=gastos]', t: '🧾 Gastos: fijos (alquiler, luz) y variables (súper). Mensuales o en cuotas, con aumentos y día de vencimiento. Marcalos pagados y adjuntá el comprobante.', te: '🧾 Gastos: cargá tus gastos variables con su ticket y marcá los fijos como pagados. Editás solo lo que cargaste vos.', tv: '🧾 Gastos: mirás los gastos y sus comprobantes.' },
   { tab: 'reportes', s: '[data-k=reportes]', r: ['owner', 'admin', 'viewer'], t: '📊 Reportes: presupuestos por categoría con aviso al pasarte, quién gastó de más y los últimos meses.' },
-  { tab: 'mas', s: '[data-k=mas]', t: '⚙️ Más: reparto, nombres, metas, deudas, presupuestos, actividad, exportar, respaldo y apariencia.', te: '⚙️ Más: exportar a Excel, apariencia, esta guía y cerrar sesión.', tv: '⚙️ Más: metas, deudas, exportar, apariencia y esta guía.' },
+  { tab: 'mas', s: '[data-k=mas]', t: '⚙️ Más: tus metas y deudas, exportar a Excel, apariencia y el menú ⚙️ Parámetros con toda la configuración.', te: '⚙️ Más: exportar a Excel, apariencia, esta guía y cerrar sesión.', tv: '⚙️ Más: metas, deudas, exportar, apariencia y esta guía.' },
+  { tab: 'mas', s: '.pfb', t: '👤 Perfil: tocá el nombre para cambiar entre tus perfiles. Fijo (hogar, reparto mensual) o ✈️ Eventual (viaje o evento).' },
   { tab: 'mas', s: '[data-act=m-goals]', r: ['owner', 'admin', 'viewer'], t: '🎯 Metas de ahorro: cuánto falta y cuánto juntar por mes. 🤝 Deudas: quién le prestó a quién.' },
-  { tab: 'mas', s: '[data-act=m-share]', r: ['owner'], t: '👑 Sos el dueño: solo vos das accesos. Elegís Admin, Colaborador o Solo ver, y ahí mismo se explica qué puede hacer cada uno.' },
-  { tab: 'mas', s: '[data-act=m-log]', r: AD, t: '🕵️ Actividad: quién cargó, editó o borró cada cosa.' },
+  { tab: 'mas', s: 'details.par summary', r: AD, par: 1, t: '⚙️ Parámetros: acá está toda la configuración (reparto, nombres, privacidad, presupuestos, accesos, actividad y respaldo). Queda plegado para que Más se vea limpio.' },
+  { tab: 'mas', s: '[data-act=m-reparto]', r: AD, par: 1, t: '🧮 Cómo repartimos: proporcional al ingreso, mitad y mitad, % fijo o monto fijo por persona. Sumá más personas desde “Nombres y textos”, o dejá “Solo yo” si lo usás solo.' },
+  { tab: 'mas', s: '[data-act=m-share]', r: ['owner'], par: 1, t: '👥 Personas, roles y permisos: cargás a cada persona con nombre y mail y le mandás la invitación (se abre tu mail con el mensaje listo). Creás roles con el nombre que quieras y elegís, ítem por ítem, qué puede ver, cargar, editar o borrar.' },
+  { tab: 'mas', s: '[data-act=m-log]', r: AD, par: 1, t: '🕵️ Actividad: quién cargó, editó o borró cada cosa.' },
+  { s: '.hbm', r: ['owner'], t: '🛒 En ☰ está el módulo Compras: lista del súper con precios de Changomas, menú de la semana y ticket por foto.' },
   { s: '#wand', t: '🪄 Esta varita te vuelve a mostrar la guía cuando quieras. ¡Listo!' }
 ];
 const TOUR_EVENT = [
   { t: '👋 ¡Hola! Te muestro cómo armar un evento o viaje, paso a paso.', te: '👋 ¡Hola! Tenés acceso de <b>colaborador</b>: cargás gastos y tickets del evento.', tv: '👋 ¡Hola! Tenés acceso de <b>solo ver</b>: mirás gastos y saldos.' },
-  { s: '.top .ttl', t: 'Acá cambiás de perfil o creás otro evento. Los terminados quedan en el Historial.' },
+  { s: '.calb', t: '📅 Tu período. Cambiás de perfil (o creás uno nuevo) desde Más, arriba de todo.' },
   { s: '.curb', t: '💵 Tocá el $ para ver todo en dólares. En dólares, mantenelo apretado para cargar el valor del día.' },
   { tab: 'personas', s: '[data-k=personas]', t: '👥 Personas: agregá a todos (no necesitan cuenta) y tildá qué días estuvo cada uno.', te: '👥 Personas: quiénes van y qué días.', tv: '👥 Personas: quiénes van y qué días.' },
   { tab: 'gastos', s: '[data-k=gastos]', t: '🧾 Gastos: cada compra, quién pagó, qué día y quiénes consumieron. Podés cargar en otra moneda (dólares) con su cotización y adjuntar el ticket.', te: '🧾 Gastos: cargá tus compras con ticket. Editás solo lo que cargaste vos.', tv: '🧾 Gastos: mirás las compras y tickets.' },
   { tab: 'saldos', s: '[data-k=saldos]', t: '⚖️ Saldos: quién le paga a quién. Marcá los pagos con comprobante y mandá el reporte por WhatsApp.', tv: '⚖️ Saldos: quién le paga a quién.' },
-  { tab: 'mas', s: '[data-k=mas]', t: '⚙️ Más: fechas, nombres, exportar a Excel, actividad y “Terminar” para guardarlo en el historial.', te: '⚙️ Más: exportar a Excel, apariencia y esta guía.', tv: '⚙️ Más: exportar a Excel, apariencia y esta guía.' },
-  { tab: 'mas', s: '[data-act=m-share]', r: ['owner'], t: '👑 Sos el dueño: solo vos das accesos. Para un amigo del viaje elegí Colaborador (carga gastos) o Solo ver. Ahí se explica qué puede hacer cada rol.' },
+  { tab: 'mas', s: '[data-k=mas]', t: '⚙️ Más: exportar a Excel y el menú ⚙️ Parámetros (fechas, nombres, accesos, actividad y “Terminar” para guardarlo en el historial).', te: '⚙️ Más: exportar a Excel, apariencia y esta guía.', tv: '⚙️ Más: exportar a Excel, apariencia y esta guía.' },
+  { tab: 'mas', s: '[data-act=m-share]', r: ['owner'], par: 1, t: '👥 Personas, roles y permisos: cargás a cada amigo con nombre y mail, le mandás la invitación y elegís qué puede ver o cargar (o creás un rol propio).' },
   { s: '#wand', t: '🪄 Esta varita te vuelve a mostrar la guía cuando quieras. ¡Listo!' }
 ];
 const stText = st => { const r = myRole(); return (r === 'editor' && st.te) || (r === 'viewer' && st.tv) || st.t; };
@@ -1118,7 +1182,8 @@ function tourGo(i) {
 function tourApply() {
   if (!tour) return; const st = tour.steps[tour.i], last = tour.i === tour.steps.length - 1;
   document.querySelectorAll('.tour-hl').forEach(e => e.classList.remove('tour-hl'));
-  const tg = st.s ? document.querySelector(st.s) : null; if (tg) tg.classList.add('tour-hl');
+  const dt = document.querySelector('details.par'); if (dt) dt.open = !!st.par;
+  const tg = st.s ? document.querySelector(st.s) : null; if (tg) { tg.classList.add('tour-hl'); if (st.par) tg.scrollIntoView({ block: 'center' }); }
   let el = $('tour'); if (!el) { el = document.createElement('div'); el.id = 'tour'; document.body.appendChild(el); }
   const top = tg && tg.getBoundingClientRect().top < 220;
   el.className = tg ? '' : 'dim';
@@ -1181,7 +1246,10 @@ const ACT = {
   mprev: () => { ui.rng = {}; ui.month = prevMonth(ui.month); setUI(); render(); },
   mnext: () => { let [y, m] = ui.month.split('-').map(Number); m++; if (m > 12) { m = 1; y++; } ui.rng = {}; ui.month = y + '-' + String(m).padStart(2, '0'); setUI(); render(); },
   mnow: () => { ui.month = curMonth(); setUI(); render(); },
-  profiles: () => { if (!backend.demo) profilesModal(); },
+  profiles: () => { if (!backend.demo) profilesModal(); }, mods: () => modsModal(),
+  'prof-tog': () => { ui.pdrop = !ui.pdrop; render(); },
+  'prof-sw': t => { ui.pdrop = false; if (t.dataset.id !== store.activeId) backend.switchTo(t.dataset.id); else render(); },
+  'prof-new': () => newProfileModal(),
   fab: () => { const ev = store.type === 'event', t = ui._tab; if (ev) return t === 'personas' ? personModal() : itemModal(); if (t === 'ingresos') incomeModal(); else ui.gtab === 'vars' ? varModal() : fixedModal(); },
   addinc: () => incomeModal(), addfix: () => fixedModal(), addvar: () => varModal(), addpe: () => personModal(), addit: () => itemModal(),
   'inc-edit': t => incomeModal(t.dataset.id), 'fx-edit': t => (isAdmin() || has('fijo')) ? fixedModal(t.dataset.id) : fxPayModal(t.dataset.id), 'vr-edit': t => varModal(t.dataset.id), 'pe-edit': t => personModal(t.dataset.id), 'it-edit': t => itemModal(t.dataset.id), 'pe-det': t => personDetail(t.dataset.id),
@@ -1215,7 +1283,7 @@ function localBackend() {
     mineDel(id) { store.mine = store.mine.filter(x => x.id !== id); persist(); render(); return Promise.resolve(); },
     putFile(id, o) { const f = lsGet('cuentas-files', {}); f[id] = o; lsSet('cuentas-files', f); return Promise.resolve(); },
     getFile(id) { return Promise.resolve(lsGet('cuentas-files', {})[id]); }, delFile(id) { const f = lsGet('cuentas-files', {}); delete f[id]; lsSet('cuentas-files', f); },
-    login() { }, logout() { }, createHome() { }, addMember() { }, removeMember() { }, setRole() { }, setPerms() { }, switchTo() { },
+    login() { }, logout() { }, createHome() { }, addMember(e, r) { store.members = [...new Set([...(store.members || []), e])]; store.roles = { ...store.roles, [e]: r }; }, removeMember(e) { store.members = (store.members || []).filter(x => x !== e); }, setRole(e, r) { store.roles = { ...store.roles, [e]: r }; }, setPerms(e, p) { store.perms = { ...store.perms, [e]: p }; }, setMeta(o) { Object.assign(store, o); }, switchTo() { },
     logAdd(e) { const l = lsGet('cuentas-log', []); l.unshift(e); lsSet('cuentas-log', l.slice(0, 60)); }, getLog() { return Promise.resolve(lsGet('cuentas-log', [])); }
   };
 }
@@ -1258,6 +1326,7 @@ async function firebaseBackend(cfg) {
     async getLog() { const q = fsM.query(fsM.collection(db, 'households', hid, 'log'), fsM.orderBy('t', 'desc'), fsM.limit(60)); const sn = await fsM.getDocs(q); return sn.docs.map(d => d.data()); },
     setRole(e, role) { store.roles = { ...store.roles, [e]: role }; fsM.updateDoc(hhRef(), { roles: store.roles }).catch(err); },
     setPerms(e, p) { store.perms = { ...store.perms, [e]: p }; fsM.updateDoc(hhRef(), { perms: store.perms }).catch(err); },
+    setMeta(o) { Object.assign(store, o); fsM.updateDoc(hhRef(), o).catch(err); },
     async login() {
       const provider = new authM.GoogleAuthProvider();
       try { await authM.signInWithPopup(auth, provider); }
@@ -1295,7 +1364,7 @@ async function firebaseBackend(cfg) {
       const d = snap.data();
       if (!(d.members || []).includes(session.email)) { be.logout(); return; }
       store.type = d.type === 'event' ? 'event' : 'couple';
-      mergeSettings(d.settings, store.type); store.members = d.members || []; store.roles = d.roles || {}; store.perms = d.perms || {}; store.owner = d.owner || (d.members || [])[0] || ''; store.hhName = d.name || '';
+      mergeSettings(d.settings, store.type); store.members = d.members || []; store.roles = d.roles || {}; store.perms = d.perms || {}; store.rolesDef = d.rolesDef || {}; store.roleOf = d.roleOf || {}; store.names = d.names || {}; store.owner = d.owner || (d.members || [])[0] || ''; store.hhName = d.name || '';
       session.mode = 'app'; session.msg = '';
       scheduleRender(); migrateAccts();
     }, e => { console.error(e); }));
@@ -1307,7 +1376,7 @@ async function firebaseBackend(cfg) {
   backend = be;
   authM.onAuthStateChanged(auth, async user => {
     if (!user) { unsubQ(); unsubs.forEach(u => u()); unsubs = []; hid = null; store.profiles = []; session = { mode: 'login', email: '', msg: session.msg || '' }; render(); return; }
-    session.email = (user.email || '').toLowerCase();
+    session.email = (user.email || '').toLowerCase(); session.name = user.displayName || '';
     const q = fsM.query(fsM.collection(db, 'households'), fsM.where('members', 'array-contains', session.email));
     unsubQ(); unsubQ = fsM.onSnapshot(q, snap => {
       store.profiles = snap.docs.map(d => ({ id: d.id, name: d.data().name || 'Perfil', type: d.data().type === 'event' ? 'event' : 'couple', end: d.data().end || '', closed: !!d.data().closed })).sort((a, b) => a.name.localeCompare(b.name));
@@ -1321,14 +1390,14 @@ async function firebaseBackend(cfg) {
 
 /* ================= permisos ================= */
 function lockBackend() {
-  const u = backend.upsert.bind(backend), r = backend.remove.bind(backend), ss = backend.saveSettings.bind(backend), sr = backend.setRole.bind(backend), sp = backend.setPerms.bind(backend), am = backend.addMember.bind(backend), rm = backend.removeMember.bind(backend);
-  const can = (col, id) => { const ro = myRole(); if (ro === 'admin' || ro === 'owner') return true; if (ro === 'viewer' || !OWN.includes(col) || !has(PCOL[col])) return false; const old = (store[col] || []).find(x => x.id === id); return !old || old.cb === session.email; };
+  const u = backend.upsert.bind(backend), r = backend.remove.bind(backend), ss = backend.saveSettings.bind(backend), sr = backend.setRole.bind(backend), sp = backend.setPerms.bind(backend), sm = backend.setMeta.bind(backend), am = backend.addMember.bind(backend), rm = backend.removeMember.bind(backend);
+  const can = (col, id, act) => { const ro = myRole(); if (ro === 'admin' || ro === 'owner') return true; if (ro === 'viewer' || !OWN.includes(col)) return false; const old = (store[col] || []).find(x => x.id === id); if (!has(PCOL[col] + ':' + (old ? act : 'c'))) return false; return !old || old.cb === session.email || has('any'); };
   const no = () => toast('Tu rol no permite esto');
   const lg = (a, c, it) => { if (it.grp && !/\(1\//.test(it.desc || '')) return; try { backend.logAdd({ t: Date.now(), who: session.email || 'demo', act: a, col: c, d: it.desc || it.name || '' }); } catch (e) { } };
-  backend.upsert = (c, it) => { if (!can(c, it.id)) return no(); const nw = !store[c].some(x => x.id === it.id); if (!backend.demo && OWN.includes(c) && !it.cb && nw) it = { ...it, cb: session.email }; lg(nw ? 'cargó' : 'editó', c, it); return u(c, it); };
-  backend.remove = (c, id) => { if (!can(c, id)) return no(); lg('borró', c, store[c].find(x => x.id === id) || {}); return r(c, id); };
+  backend.upsert = (c, it) => { if (!can(c, it.id, 'e')) return no(); const nw = !store[c].some(x => x.id === it.id); if (!backend.demo && OWN.includes(c) && !it.cb && nw) it = { ...it, cb: session.email }; lg(nw ? 'cargó' : 'editó', c, it); return u(c, it); };
+  backend.remove = (c, id) => { if (!can(c, id, 'd')) return no(); lg('borró', c, store[c].find(x => x.id === id) || {}); return r(c, id); };
   backend.saveSettings = () => isAdmin() ? ss() : no();
-  backend.setPerms = (e, p) => isOwner() ? sp(e, p) : no(); backend.setRole = (e, r) => isOwner() ? sr(e, r) : no(); backend.addMember = (e, r) => isOwner() ? am(e, r) : no(); backend.removeMember = e => isOwner() ? rm(e) : no();
+  backend.setMeta = o => isOwner() ? sm(o) : no(); backend.setPerms = (e, p) => isOwner() ? sp(e, p) : no(); backend.setRole = (e, r) => isOwner() ? sr(e, r) : no(); backend.addMember = (e, r) => isOwner() ? am(e, r) : no(); backend.removeMember = e => isOwner() ? rm(e) : no();
 }
 
 /* ================= compras y stock (solo el dueño, por ahora) ================= */
