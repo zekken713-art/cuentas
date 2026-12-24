@@ -176,7 +176,8 @@ export function initCompras(ctx) {
     // El servidor puede tardar o no haber señal: no se espera, solo se avisa si rechaza
     Promise.resolve(ctx.backend().batch(ops)).catch(e => { console.error(e); toast('No se pudo guardar'); });
   };
-  const allVars = () => [...store.vars, ...(store.mine || []).filter(x => x.k === 'vars')];
+  const EV = () => store.type === 'event', XC = () => EV() ? 'items' : 'vars', XS = () => EV() ? store.items : store.vars;
+  const allVars = () => EV() ? store.items : [...store.vars, ...(store.mine || []).filter(x => x.k === 'vars')];
   // El gasto es la única fuente del total, la fecha y quién pagó: si se edita o borra desde Gastos, acá se ve igual
   const linked = b => b.var ? allVars().filter(v => v.id === b.var || (b.grp && v.grp === b.grp)) : [];
   const buyTotal = b => { const v = linked(b); return v.length ? v.reduce((s, x) => s + x.amt, 0) : (b.total || 0); };
@@ -397,8 +398,8 @@ export function initCompras(ctx) {
     const place0 = old ? old.place : placeName(pl0) ? pl0 : '', lastCat = pl => { const b = [...B()].sort((a, c) => a.date < c.date ? 1 : -1).find(x => x.place === pl && linked(x).length); return b ? linked(b)[0].cat || '' : ''; };
     let manual = old ? Math.abs(buyTotal(old) - lineSum(old.lines)) > 1 : false, dupOk = false, catTouched = false;
     const isNewCost = !v0, dl = 'cmp-dl';
-    const alone = String(S().nPeople) === '1';
-    const free = () => { const t = taken(id); return store.vars.filter(v => !t.has(v.id)).sort((a, b) => a.date < b.date ? 1 : -1).slice(0, 40); };
+    const alone = !EV() && String(S().nPeople) === '1';
+    const free = () => { const t = taken(id); return XS().filter(v => !t.has(v.id)).sort((a, b) => (a.date || '') < (b.date || '') ? 1 : -1).slice(0, 40); };
     const lineHTML = (l, i) => `<div class="cline" data-i="${i}"><div class="cl1"><b>${esc(l.name)}</b><button type="button" class="x" data-rm aria-label="Quitar ${esc(l.name)}">✕</button></div><div class="cl2"><label>Cantidad<input type="text" inputmode="decimal" data-q value="${esc(String(l.q).replace('.', ','))}"></label><label>Precio c/u<input type="text" inputmode="decimal" data-p value="${l.p ? esc(String(l.p).replace('.', ',')) : ''}" placeholder="0"></label><span class="cdiff"></span></div>${l.isNew && P().length ? `<select class="csel cmap" data-map aria-label="Qué producto es ${esc(l.name)}"><option value="">Producto nuevo</option>${[...P()].sort(byName).map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select>` : ''}</div>`;
     const body = (places().length ? fld('¿Dónde?', chips('place', places().map(p => [p.id, esc(p.name)]), place0)) : '') +
       fld('Fecha', `<input type="date" name="date" value="${esc(v0 ? v0.date : old ? old.date : today())}"${locked ? ' disabled' : ''}>`) +
@@ -408,7 +409,7 @@ export function initCompras(ctx) {
       `<div class="card hero ctotal"><label for="cmp-tot">Total pagado</label><input id="cmp-tot" type="text" inputmode="decimal" name="total"${locked ? ' disabled' : ''}><div class="mut" data-sum></div></div>` +
       (isNewCost ? fld('Gasto', chips('cost', [['new', 'Crear'], ['link', 'Ya lo cargué'], ['no', 'Sin gasto']], old ? 'no' : 'new')) : '') +
       `<div data-c="link">${fld('¿Cuál es?', `<select name="link" class="csel">${free().map(v => `<option value="${esc(v.id)}">${dm(v.date)} · ${esc(v.desc)} · ${esc(fmt(v.amt))}</option>`).join('')}</select>`)}</div>` +
-      `<div data-c="new">${alone ? '' : fld('¿Quién pagó?', chips('who', [...ctx.people(), ['C', personName('C')]], v0 ? (v0.kind === 'comun' ? v0.paidBy : v0.p) : 'A'))}${fld('Categoría', inp('cat', v0 ? v0.cat : lastCat(place0)) + sugs('cat', S().categories || []))}${more('Comprobante y cuotas', fileFld('file', v0 && v0.fid) + (v0 ? '' : fld('Cuotas', numInp('n', '', '1'))))}</div><div data-dup></div>`;
+      `<div data-c="new">${alone ? '' : fld('¿Quién pagó?', chips('who', EV() ? store.people.map(p => [p.id, esc(p.name)]) : [...ctx.people(), ['C', personName('C')]], v0 ? (EV() || v0.kind === 'comun' ? v0.paidBy : v0.p) : EV() ? ((store.people[0] || {}).id || '') : 'A'))}${fld('Categoría', inp('cat', v0 ? v0.cat : lastCat(place0)) + sugs('cat', S().categories || []))}${more('Comprobante y cuotas', fileFld('file', v0 && v0.fid) + (v0 ? '' : fld('Cuotas', numInp('n', '', '1'))))}</div><div data-dup></div>`;
     openModal({
       title: old ? 'Compra' : 'Registrar compra', body,
       onOpen: el => {
@@ -455,26 +456,26 @@ export function initCompras(ctx) {
         label: 'Guardar', fn: async el => {
           const pend = gv(el, 'add').trim(); if (pend) { toast('Tocá ＋ para agregar ' + pend); return false; }
           const L = lines.filter(l => l.q > 0), total = plata(gv(el, 'total')), date = gv(el, 'date') || today(), place = places().length ? gc(el, 'place') : old ? old.place : '';
-          const cost = v0 ? 'keep' : gc(el, 'cost'), link = cost === 'link' ? store.vars.find(v => v.id === gv(el, 'link')) : null;
+          const cost = v0 ? 'keep' : gc(el, 'cost'), link = cost === 'link' ? XS().find(v => v.id === gv(el, 'link')) : null;
           if (!L.length && !total) { toast('Agregá un producto o el total'); return false; }
           if ((cost === 'new' || (cost === 'keep' && !locked)) && !total) { toast('Poné el total'); return false; }
           if (cost === 'link' && !link) { toast('Elegí el gasto'); return false; }
           if (cost === 'new' && !dupOk) {
-            const t = taken(id), near = store.vars.find(v => !t.has(v.id) && v.date === date && Math.abs(v.amt - total) <= Math.max(1, total * .01));
+            const t = taken(id), near = XS().find(v => !t.has(v.id) && (EV() || v.date === date) && Math.abs(v.amt - total) <= Math.max(1, total * .01));
             if (near) { const d = el.querySelector('[data-dup]'); d.innerHTML = `<div class="card cdup"><b>¿Es este gasto?</b><p>${dm(near.date)} · ${esc(near.desc)} · ${fmt(near.amt)}</p><div class="cbtns"><button type="button" class="btn sm" data-dk="${esc(near.id)}">Sí, es ese</button><button type="button" class="btn sec sm" data-dk="other">No, es otro</button></div></div>`; d.scrollIntoView({ block: 'center' }); return false; }
           }
-          const bid = old ? id : uid(), ops = [], who = alone ? 'A' : gc(el, 'who') || 'A', cat = gv(el, 'cat').trim();
+          const bid = old ? id : uid(), ops = [], who = alone ? 'A' : gc(el, 'who') || (EV() ? ((store.people[0] || {}).id || '') : 'A'), cat = gv(el, 'cat').trim();
           const b = { id: bid, date, place, total, lines: L.map(({ isNew, al, ...l }) => l), var: old && v0 ? old.var : '', grp: (old && v0 && old.grp) || '' };
-          if (cost === 'link') { b.var = link.id; b.grp = link.grp || ''; ops.push(['upd', 'vars', link.id, { buy: bid }]); }
+          if (cost === 'link') { b.var = link.id; b.grp = link.grp || ''; ops.push(['upd', XC(), link.id, { buy: bid }]); }
           if (cost === 'new') {
-            const fid = await saveFile(el, 'file', ''), n = Math.max(1, Math.min(60, Math.round(plata(gv(el, 'n'))) || 1)), desc = placeName(place) || 'Compra', me = ctx.email(), base = { cat, kind: 'comun', paidBy: who, p: 'A', pd: true, buy: bid, ...(me ? { cb: me } : {}) };
-            if (n === 1) { b.var = uid(); ops.push(['set', 'vars', { id: b.var, ...base, desc, amt: total, date, fid }]); }
+            const fid = await saveFile(el, 'file', ''), n = Math.max(1, Math.min(60, Math.round(plata(gv(el, 'n'))) || 1)), desc = placeName(place) || 'Compra', me = ctx.email(), base = { cat, ...(EV() ? { paidBy: who, day: 'all' } : { kind: 'comun', paidBy: who, p: 'A', pd: true }), buy: bid, ...(me ? { cb: me } : {}) };
+            if (n === 1) { b.var = uid(); ops.push(['set', XC(), { id: b.var, ...base, desc, amt: total, date, fid }]); }
             else {
               b.grp = uid(); const per = Math.round(total / n * 100) / 100, day = String(Math.min(+date.slice(8), 28)).padStart(2, '0');
-              for (let k = 0; k < n; k++) { const vid = uid(); if (!k) b.var = vid; ops.push(['set', 'vars', { id: vid, ...base, grp: b.grp, desc: `${desc} (${k + 1}/${n})`, amt: k === n - 1 ? Math.round((total - per * (n - 1)) * 100) / 100 : per, date: k ? ctx.addM(date.slice(0, 7), k) + '-' + day : date, fid: k ? '' : fid }]); }
+              for (let k = 0; k < n; k++) { const vid = uid(); if (!k) b.var = vid; ops.push(['set', XC(), { id: vid, ...base, grp: b.grp, desc: `${desc} (${k + 1}/${n})`, amt: k === n - 1 ? Math.round((total - per * (n - 1)) * 100) / 100 : per, date: k ? ctx.addM(date.slice(0, 7), k) + '-' + day : date, fid: k ? '' : fid }]); }
             }
           }
-          if (cost === 'keep' && !locked) { const fid = await saveFile(el, 'file', v0.fid || ''); ops.push(['upd', 'vars', v0.id, { amt: total, date, cat, fid, buy: bid, ...(v0.kind === 'comun' ? { paidBy: who } : { p: who === 'C' ? 'A' : who }) }]); }
+          if (cost === 'keep' && !locked) { const fid = await saveFile(el, 'file', v0.fid || ''); ops.push(['upd', XC(), v0.id, { amt: total, date, cat, fid, buy: bid, ...(EV() || v0.kind === 'comun' ? { paidBy: who } : { p: who === 'C' ? 'A' : who }) }]); }
           const d = stockDelta(old ? old.lines : [], L);
           L.filter(l => l.isNew).forEach(l => { ops.push(['set', 'prods', { id: l.pid, name: l.name, mode: 'n', qty: l.q, min: 0, cat: '', place, size: 1, unit: l.unit || 'un', ...(l.bc ? { ean: l.bc } : {}) }]); delete d[l.pid]; });
           L.filter(l => !l.isNew && l.bc && prod(l.pid) && !prod(l.pid).ean).forEach(l => ops.push(['upd', 'prods', l.pid, { ean: l.bc }]));
@@ -494,7 +495,7 @@ export function initCompras(ctx) {
         label: 'Borrar', cls: 'danger', fn: el => {
           const ops = [['del', 'buys', b.id]];
           if (gb(el, 'st')) Object.entries(stockDelta(b.lines, [])).forEach(([pid, q]) => { const p = prod(pid); if (p && p.mode !== 'lvl') ops.push(['inc', 'prods', pid, 'qty', Math.max(q, -(p.qty || 0))]); });
-          vs.forEach(v => ops.push(gb(el, 'vr') ? ['del', 'vars', v.id] : ['upd', 'vars', v.id, { buy: '' }])); commit(ops);
+          vs.forEach(v => ops.push(gb(el, 'vr') ? ['del', XC(), v.id] : ['upd', XC(), v.id, { buy: '' }])); commit(ops);
         }
       }]
     });

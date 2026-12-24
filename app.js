@@ -251,7 +251,7 @@ const myRole = () => { if (backend && backend.demo) { const r = new URLSearchPar
 const isAdmin = () => { const r = myRole(); return r === 'owner' || r === 'admin'; };
 const isOwner = () => myRole() === 'owner';
 const OWN = ['vars', 'items', 'pays', 'incomes', 'fixed', 'goals', 'debts'];
-const PG = [['gasto', '🧾', 'gastos variables'], ['fijo', '📌', 'gastos fijos'], ['ingreso', '💵', 'ingresos'], ['pagar', '✅', 'pagos'], ['meta', '🎯', 'metas'], ['deuda', '🤝', 'deudas']];
+const PG = [['gasto', '🧾', 'gastos variables'], ['fijo', '📌', 'gastos fijos'], ['ingreso', '💵', 'ingresos'], ['pagar', '✅', 'pagos'], ['meta', '🎯', 'metas'], ['deuda', '🤝', 'deudas'], ['compras', '🛒', 'compras y comidas']];
 const PV = { v: 'Ver', c: 'Cargar', e: 'Editar', d: 'Eliminar' };
 const PEXTRA = { rep: 'Ver balance y reportes', act: 'Ver la actividad', any: 'Editar y borrar lo que cargaron otros' };
 const PALL = [...PG.flatMap(([g]) => Object.keys(PV).map(a => g + ':' + a)), ...Object.keys(PEXTRA)];
@@ -259,6 +259,7 @@ const PCOL = { vars: 'gasto', items: 'gasto', incomes: 'ingreso', fixed: 'fijo',
 const LEG = { gasto: 'gasto:c', ingreso: 'ingreso:c', fijo: 'fijo:c', pagar: 'pagar:c', meta: 'meta:c', deuda: 'deuda:c', ver: 'rep' };
 const expandP = l => { const o = new Set(l || []); (l || []).forEach(k => { if (PG.some(x => x[0] === k)) Object.keys(PV).forEach(a => o.add(k + ':' + a)); if (k === 'ver') { PG.forEach(([g]) => o.add(g + ':v')); o.add('rep'); } }); return [...o]; };
 const permsOf = () => { const r = myRole(); if (r === 'owner' || r === 'admin') return PALL; if (r === 'viewer') return expandP(['ver']); if (backend && backend.demo) { const q = new URLSearchParams(location.search).get('perms'); if (q) return expandP(q.split(',')); } return expandP((store.perms || {})[session.email] || ['gasto', 'pagar']); };
+const canMod = () => permsOf().some(k => k.startsWith('compras:'));
 const has = k => permsOf().includes(LEG[k] || k);
 const hasAny = g => Object.keys(PV).some(a => has(g + ':' + a));
 const allRoles = () => ({ admin: { name: 'Administrador', emoji: '🛡️', fixed: 1, d: 'Carga, edita y borra todo. Ve ingresos, ajustes y actividad. No maneja accesos.' }, viewer: { name: 'Solo ver', emoji: '👁️', fixed: 1, d: 'Mira balance, gastos y reportes. No cambia nada.' }, ...(store.rolesDef || {}) });
@@ -502,7 +503,7 @@ function meModal() {
 const roleEmo = () => { const r = myRole(); if (r === 'owner') return '👑'; return (roleLbl(session.email) || '').split(' ')[0] || ''; };
 function modsModal() {
   const old = document.getElementById('mpop'); if (old) { old.remove(); return; }
-  const ev = store.type === 'event', M = [['cuentas', '💸', 'Cuentas'], ['', '', '']].slice(0, 1); if (!ev && isOwner()) M.push(['compras', '🛒', 'Compras']);
+  const ev = store.type === 'event', M = [['cuentas', '💸', 'Cuentas'], ['', '', '']].slice(0, 1); if (canMod()) M.push(['compras', '🛒', 'Compras']);
   const p = document.createElement('div'); p.id = 'mpop'; const h = document.querySelector('header.top'); p.style.top = (h ? h.getBoundingClientRect().bottom + 6 : 70) + 'px';
   p.innerHTML = M.map(([k, i, t]) => `<button type="button" class="mpi ${(ui.mod || 'cuentas') === k ? 'on' : ''}" data-mod="${k}"><span>${i}</span>${t}</button>`).join('');
   document.body.appendChild(p);
@@ -560,7 +561,7 @@ function render() {
   if (ev && cur0 === 'ajustes') cur0 = 'mas';
   const tabNow = tabs.some(t => t[0] === cur0) ? cur0 : tabs[0][0];
   const view = ev ? { personas: vPersonas, gastos: vGastosEv, saldos: vSaldos, mas: vMas } : { resumen: vResumen, ingresos: vIngresos, gastos: vGastos, compras: compras.view, reportes: vReportes, mas: vMas };
-  const ro = myRole(), inMod = ui.mod === 'compras' && !ev && isOwner();
+  const ro = myRole(), inMod = ui.mod === 'compras' && canMod();
   const fabOn = inMod ? false : ro === 'viewer' ? false : ro === 'editor' ? (ev ? tabNow === 'gastos' && store.people.length > 0 : (tabNow === 'gastos' && (ui.gtab === 'vars' ? has('gasto') : has('fijo'))) || (tabNow === 'ingresos' && has('ingreso'))) : ev ? ['personas', 'gastos'].includes(tabNow) && (tabNow === 'personas' || store.people.length) : ['ingresos', 'gastos'].includes(tabNow);
   root.innerHTML = `${backend.demo ? '<div class="banner">Modo demo: datos solo en este navegador.</div>' : ''}${usdOn() ? `<div class="banner usd">Viendo en dólares · 1 US$ = $${Math.round(fxRate()).toLocaleString('es-AR')} (${ui.fxMan ? 'tu cotización' : FXT[fxT()]}) · <button class="lnk" data-act="m-fx">Cambiar</button></div>` : ''}${ev && isPast({ closed: S().closed, end: S().end }) ? '<div class="banner past">🏁 Evento terminado: está en el historial con todos sus datos.</div>' : ''}
   <header class="top"><button class="hbm" data-act="mods" aria-label="Módulos">☰</button>${avatarHTML()}<span class="hola" data-act="me">Hola ${esc(userName())} ${esc(roleEmo())}</span><span class="sp"></span>
@@ -1288,12 +1289,13 @@ const TOUR_COUPLE = [
   { tab: 'mas', s: '[data-act=m-reparto]', r: AD, par: 1, t: '🧮 Cómo repartimos: proporcional al ingreso, mitad y mitad, % fijo o monto fijo por persona. Sumá más personas desde “Nombres y textos”, o dejá “Solo yo” si lo usás solo.' },
   { tab: 'mas', s: '[data-act=m-share]', r: ['owner'], par: 1, t: '👥 Personas, roles y permisos: cargás a cada persona con nombre y mail y le mandás la invitación (se abre tu mail con el mensaje listo). Creás roles con el nombre que quieras y elegís, ítem por ítem, qué puede ver, cargar, editar o borrar.' },
   { tab: 'mas', s: '[data-act=m-log]', r: AD, par: 1, t: '🕵️ Actividad: quién cargó, editó o borró cada cosa.' },
-  { s: '.hbm', r: ['owner'], t: '🛒 En ☰ está el módulo Compras: lista del súper con precios de Changomas, menú de la semana y ticket por foto: sacás una o varias fotos y la app lee los productos, descuentos y el total.' },
+  { s: '.hbm', r: AD, t: '🛒 En ☰ está el módulo Compras (también en viajes y eventos). Vos decidís quién lo usa: en Más → Compartir, cada rol tiene su tilde “compras y comidas” (ver, cargar, editar, eliminar). Lista del súper con precios de Changomas, menú de la semana y ticket por foto: sacás una o varias fotos y la app lee los productos, descuentos y el total.' },
   { s: '#wand', t: '🪄 Esta varita te vuelve a mostrar la guía cuando quieras. ¡Listo!' }
 ];
 const TOUR_EVENT = [
   { t: '👋 ¡Hola! Te muestro cómo armar un evento o viaje, paso a paso.', te: '👋 ¡Hola! Tenés acceso de <b>colaborador</b>: cargás gastos y tickets del evento.', tv: '👋 ¡Hola! Tenés acceso de <b>solo ver</b>: mirás gastos y saldos.' },
   { s: '.calb', t: '📅 Tu período. Cambiás de perfil (o creás uno nuevo) desde Más, arriba de todo.' },
+  { s: '.hbm', r: AD, t: '🛒 En ☰ también está Compras para el evento: lista, stock, menú y ticket por foto. El gasto queda cargado con quién pagó. Quién puede usarlo lo definís en los roles (“compras y comidas”).' },
   { s: '.curb', t: '💵 Tocá el $ para ver todo en dólares. En dólares, mantenelo apretado para cargar el valor del día.' },
   { tab: 'personas', s: '[data-k=personas]', t: '👥 Personas: agregá a todos (no necesitan cuenta) y tildá qué días estuvo cada uno.', te: '👥 Personas: quiénes van y qué días.', tv: '👥 Personas: quiénes van y qué días.' },
   { tab: 'gastos', s: '[data-k=gastos]', t: '🧾 Gastos: cada compra, quién pagó, qué día y quiénes consumieron. Podés cargar en otra moneda (dólares) con su cotización y adjuntar el ticket.', te: '🧾 Gastos: cargá tus compras con ticket. Editás solo lo que cargaste vos.', tv: '🧾 Gastos: mirás las compras y tickets.' },
@@ -1536,7 +1538,7 @@ function lockBackend() {
 }
 
 /* ================= compras y stock (solo el dueño, por ahora) ================= */
-const compras = initCompras({ store, ui, setUI, render, toast, openModal, closeModal, uid, esc, fmt, fld, inp, numInp, chips, sw, sugs, gv, gb, gc, fileFld, saveFile, personName, addM, backend: () => backend, canUse: () => isOwner(), email: () => session.email, people: () => pch(), softRender: scheduleRender, ocr: ocrTicket });
+const compras = initCompras({ store, ui, setUI, render, toast, openModal, closeModal, uid, esc, fmt, fld, inp, numInp, chips, sw, sugs, gv, gb, gc, fileFld, saveFile, personName, addM, backend: () => backend, canUse: () => ['c', 'e', 'd'].some(a => has('compras:' + a)), email: () => session.email, people: () => pch(), softRender: scheduleRender, ocr: ocrTicket });
 
 /* ================= arranque ================= */
 async function start() {
