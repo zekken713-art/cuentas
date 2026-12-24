@@ -358,3 +358,14 @@ body.selmode .fab{display:none}body.selmode main{padding-bottom:170px}
 #pghost .pch{animation:none!important}
 #pghost .pbd{position:absolute;right:-10px;top:-14px;min-width:22px;height:22px;border-radius:99px;background:#e0364f;color:#fff;font-size:12px;font-weight:700;display:grid;place-items:center;padding:0 5px}
 .pch.pgh{opacity:.25}
+
+.cmp.nc [data-cmp=new],.cmp.nc [data-cmp=paste],.cmp.nc [data-cmp=buy],.cmp.ne [data-cmp=buy],.cmp.ne [data-cmp=less],.cmp.ne [data-cmp=more],.cmp.ne [data-cmp=menu-want],.cmp.ne [data-cmp=dishes],.cmp.ne [data-cmp=places],.cmp.ne .cadd{display:none!important}
+.cmp.ne [data-cmp=lvl],.cmp.ne [data-cmp=edit],.cmp.ne [data-cmp=day],.cmp.ne [data-cmp=buy-edit]{pointer-events:none}
+.li.ro{cursor:default}.li.ro .ch,.li.ro .ar{display:none}
+.banner.start{background:linear-gradient(135deg,#fff3d6,#ffe3b0);color:#6b4a00;display:flex;align-items:center;gap:8px;justify-content:space-between}
+.banner.start button{border:0;border-radius:99px;padding:6px 12px;font-weight:700;background:#6b4a00;color:#fff;flex:none}
+
+.banner.bday{background:linear-gradient(135deg,#ffe3f0,#ffd0e6);color:#8a1d52;display:flex;align-items:center;gap:8px;justify-content:space-between}
+.banner.bday .bwa{border-radius:99px;padding:6px 12px;font-weight:700;background:#25d366;color:#fff;text-decoration:none;flex:none}
+.mem .cl{display:block;opacity:.8}
+.row2 a.btn{text-decoration:none}

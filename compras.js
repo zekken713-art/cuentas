@@ -172,7 +172,7 @@ export function initCompras(ctx) {
   const st = () => ui.cmp || (ui.cmp = {});
   const setSt = o => { ui.cmp = { ...st(), ...o }; setUI(); render(); };
   const commit = ops => {
-    if (!ctx.canUse()) { toast('Tu rol no permite esto'); return; }
+    if (!ctx.canUse()) return;
     // El servidor puede tardar o no haber señal: no se espera, solo se avisa si rechaza
     Promise.resolve(ctx.backend().batch(ops)).catch(e => { console.error(e); toast('No se pudo guardar'); });
   };
@@ -251,7 +251,7 @@ export function initCompras(ctx) {
   }
   function view() {
     const t = ['stock', 'falta', 'menu', 'compras'].includes(st().t) ? st().t : 'falta';
-    return `<div class="cmp"><div class="seg">${[['falta', 'Falta'], ['stock', 'Stock'], ['menu', 'Menú'], ['compras', 'Compras']].map(([k, l]) => `<button class="${t === k ? 'on' : ''}" data-cmp="t" data-k="${k}">${l}</button>`).join('')}</div>${{ stock: vStock, falta: vFalta, menu: vMenu, compras: vCompras }[t]()}${t === 'falta' || t === 'menu' ? '' : `<button class="fab" data-cmp="${t === 'stock' ? 'new' : 'buy'}" aria-label="Agregar">＋</button>`}</div>`;
+    return `<div class="cmp ${['c', 'e', 'd'].filter(a => !ctx.can(a)).map(a => 'n' + a).join(' ')}"><div class="seg">${[['falta', 'Falta'], ['stock', 'Stock'], ['menu', 'Menú'], ['compras', 'Compras']].map(([k, l]) => `<button class="${t === k ? 'on' : ''}" data-cmp="t" data-k="${k}">${l}</button>`).join('')}</div>${{ stock: vStock, falta: vFalta, menu: vMenu, compras: vCompras }[t]()}${t === 'falta' || t === 'menu' ? '' : `<button class="fab" data-cmp="${t === 'stock' ? 'new' : 'buy'}" aria-label="Agregar">＋</button>`}</div>`;
   }
 
   /* ---------- menú ---------- */
@@ -510,7 +510,7 @@ export function initCompras(ctx) {
     new: () => prodModal(), edit: b => prodModal(b.dataset.id), paste: () => pasteModal(), places: () => places().length ? placesModal() : placeModal(), day: b => dayModal(+b.dataset.k), dishes: () => dishesModal(),
     'menu-want': () => { const L = [...new Set(DAYS.flatMap((_, i) => lacks(i)))].filter(p => !missing(p)); commit(L.map(p => ['upd', 'prods', p.id, { want: true }])); toast(`${L.length} en Falta`); }, buy: () => buyModal(), 'buy-edit': b => buyModal(b.dataset.id)
   };
-  document.addEventListener('click', e => { const b = e.target.closest('[data-cmp]'); if (b && ACT[b.dataset.cmp] && ctx.canUse()) ACT[b.dataset.cmp](b); });
+  document.addEventListener('click', e => { const b = e.target.closest('[data-cmp]'); if (b && ACT[b.dataset.cmp] && (['t', 'cat', 'place', 'tick'].includes(b.dataset.cmp) || ctx.canUse())) ACT[b.dataset.cmp](b); });
   document.addEventListener('input', e => {
     if (!e.target.matches('[data-cmpq]')) return; const q = norm(e.target.value);
     document.querySelectorAll('.cgrp').forEach(g => { let any = false; g.querySelectorAll('.crow').forEach(r => { const ok = r.dataset.n.includes(q); r.classList.toggle('hid', !ok); any = any || ok; }); g.classList.toggle('hid', !any); });
