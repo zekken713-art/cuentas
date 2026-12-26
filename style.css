@@ -369,3 +369,4 @@ body.selmode .fab{display:none}body.selmode main{padding-bottom:170px}
 .banner.bday .bwa{border-radius:99px;padding:6px 12px;font-weight:700;background:#25d366;color:#fff;text-decoration:none;flex:none}
 .mem .cl{display:block;opacity:.8}
 .row2 a.btn{text-decoration:none}
+.tabbar[hidden]{display:none}
