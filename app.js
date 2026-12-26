@@ -340,6 +340,7 @@ function openModal({ title, body, actions = [], onOpen }) {
   tipify(el);
   el.addEventListener('click', e => {
     if (e.target === el || e.target.closest('[data-close]')) return closeModal();
+    const ra = e.target.closest('[data-act=goal-edit],[data-act=debt-edit],[data-act=acct-edit]'); if (ra && el.contains(ra)) { const a = ra.dataset.act, d = { ...ra.dataset }; closeModal(); setTimeout(() => ACT[a]({ dataset: d }), 60); return; }
     const ch = e.target.closest('.chip');
     if (ch) {
       const g = ch.parentElement;
@@ -494,8 +495,8 @@ const shrinkPic = file => new Promise((ok, no) => { const u = URL.createObjectUR
 function meModal() {
   let pic = lsGet('cuentas-avatar', '');
   const el = openModal({
-    title: 'Mi perfil', body: `<div class="mepic" data-pv></div><div class="cshot"><label class="btn sec">📷 Subir foto<input type="file" accept="image/*" data-pic></label><button type="button" class="btn sec" data-nopic>Usar la de Google</button></div>` + fld('¿Cómo querés que te diga?', inp('myname', lsGet('cuentas-myname', ''), `placeholder="${esc(userName())}"`), 'Es el nombre que ves en “Hola …”. Queda en este teléfono.') + `<div class="two">${fld('Teléfono', `<input type="tel" inputmode="tel" name="mytel" value="${esc(((lsGet('cuentas-contact', null) || (store.contacts || {})[session.email] || {}).tel) || '')}" placeholder="11 5555 5555">`)}${fld('Cumpleaños', `<input type="date" name="mybday" value="${esc(((lsGet('cuentas-contact', null) || (store.contacts || {})[session.email] || {}).bday) || '')}">`)}</div><p class="mut sm">Teléfono y cumpleaños los ven las personas de este perfil: sirven para avisarles y saludarte el día de tu cumple.</p>`,
-    actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, { label: 'Guardar', fn: e2 => { lsSet('cuentas-myname', gv(e2, 'myname').trim()); lsSet('cuentas-avatar', pic); const ct = { tel: gv(e2, 'mytel').trim(), bday: gv(e2, 'mybday') }; lsSet('cuentas-contact', ct); if (session.email) backend.setContact(session.email, ct); render(); } }]
+    title: 'Mi perfil', body: `<div class="mepic" data-pv></div><div class="cshot"><label class="btn sec">📷 Subir foto<input type="file" accept="image/*" data-pic></label><button type="button" class="btn sec" data-nopic>Usar la de Google</button></div>` + fld('¿Cómo querés que te diga?', inp('myname', lsGet('cuentas-myname', ''), `placeholder="${esc(userName())}"`), 'Es el nombre que ves en “Hola …”. Se guarda en tu cuenta.') + `<div class="two">${fld('Teléfono', `<input type="tel" inputmode="tel" name="mytel" value="${esc(((lsGet('cuentas-contact', null) || (store.contacts || {})[session.email] || {}).tel) || '')}" placeholder="11 5555 5555">`)}${fld('Cumpleaños', `<input type="date" name="mybday" value="${esc(((lsGet('cuentas-contact', null) || (store.contacts || {})[session.email] || {}).bday) || '')}">`)}</div><p class="mut sm">Teléfono y cumpleaños los ven las personas de este perfil: sirven para avisarles y saludarte el día de tu cumple.</p>`,
+    actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, { label: 'Guardar', fn: e2 => { lsSet('cuentas-myname', gv(e2, 'myname').trim()); lsSet('cuentas-avatar', pic); const ct = { tel: gv(e2, 'mytel').trim(), bday: gv(e2, 'mybday'), pic, nm: gv(e2, 'myname').trim() }; lsSet('cuentas-contact', ct); lsSet('cuentas-sync-in', 1); if (session.email) backend.setContact(session.email, ct); render(); } }]
   });
   const pv = () => { const src = pic || session.photo || ''; el.querySelector('[data-pv]').innerHTML = src ? `<img src="${esc(src)}" alt="" referrerpolicy="no-referrer">` : `<span>${esc(userName().charAt(0).toUpperCase())}</span>`; }; pv();
   el.querySelector('[data-pic]').addEventListener('change', async e => { const f = e.target.files[0]; if (!f) return; try { pic = await shrinkPic(f); pv(); } catch (x) { toast('No pude leer esa foto'); } });
@@ -544,6 +545,7 @@ function selDo(a) {
   done('Listo');
 }
 function render() {
+  if (store.type !== 'event' && typeof S().start === 'string') { S().begin = S().start; delete S().start; }
   document.body.classList.toggle('solo', typeof isSolo === 'function' && !!store && !!store.settings && isSolo());
   applyTheme();
   const root = $('root');
@@ -569,7 +571,7 @@ function render() {
   const view = ev ? { personas: vPersonas, gastos: vGastosEv, saldos: vSaldos, mas: vMas } : { resumen: vResumen, ingresos: vIngresos, gastos: vGastos, compras: compras.view, reportes: vReportes, mas: vMas };
   const ro = myRole(), inMod = ui.mod === 'compras' && canMod();
   const fabOn = inMod ? false : ro === 'viewer' ? false : ro === 'editor' ? (ev ? tabNow === 'gastos' && store.people.length > 0 : (tabNow === 'gastos' && (ui.gtab === 'vars' ? has('gasto') : has('fijo'))) || (tabNow === 'ingresos' && has('ingreso'))) : ev ? ['personas', 'gastos'].includes(tabNow) && (tabNow === 'personas' || store.people.length) : ['ingresos', 'gastos'].includes(tabNow);
-  const stB = (() => { const st = S().start; if (!st || st <= todayStr()) return ''; const n = Math.ceil((new Date(st) - new Date(todayStr())) / 864e5); if (ev === false && !(ui.sj || {})[store.activeId]) { ui.sj = { ...(ui.sj || {}), [store.activeId]: 1 }; if (ui.month < st.slice(0, 7)) ui.month = st.slice(0, 7); } return `<div class="banner start"><span>🚀 Arranca el ${st.slice(8, 10)}/${st.slice(5, 7)}/${st.slice(0, 4)} (${n === 1 ? 'mañana' : 'en ' + n + ' días'}). Ya podés ir cargando.</span>${ev ? '' : '<button data-act="go-start">Ir a ese mes</button>'}</div>`; })();
+  const stB = (() => { const st = ev ? S().start : S().begin; if (typeof st !== 'string' || !st || st <= todayStr()) return ''; const n = Math.ceil((new Date(st) - new Date(todayStr())) / 864e5); if (ev === false && !(ui.sj || {})[store.activeId]) { ui.sj = { ...(ui.sj || {}), [store.activeId]: 1 }; if (ui.month < st.slice(0, 7)) ui.month = st.slice(0, 7); } return `<div class="banner start"><span>🚀 Arranca el ${st.slice(8, 10)}/${st.slice(5, 7)}/${st.slice(0, 4)} (${n === 1 ? 'mañana' : 'en ' + n + ' días'}). Ya podés ir cargando.</span>${ev ? '' : '<button data-act="go-start">Ir a ese mes</button>'}</div>`; })();
   const bdB = bdays().map(b => { const me = b.e === session.email, nmx = (store.names || {})[b.e] || (b.e || '').split('@')[0]; return me ? (b.when === 'hoy' ? `<div class="banner bday"><span>🎂🎉 ¡Feliz cumple, ${esc(userName())}!</span></div>` : '') : `<div class="banner bday"><span>🎂 ${b.when === 'hoy' ? 'Hoy' : 'Mañana'} cumple <b>${esc(nmx)}</b></span>${b.tel ? `<a class="bwa" href="https://wa.me/${waNum(b.tel)}?text=${encodeURIComponent('¡Feliz cumple! 🎂🎉')}" target="_blank" rel="noopener">💬 Saludar</a>` : ''}</div>`; }).join('');
   root.innerHTML = `${backend.demo ? '<div class="banner">Modo demo: datos solo en este navegador.</div>' : ''}${stB}${bdB}${usdOn() ? `<div class="banner usd">Viendo en dólares · 1 US$ = $${Math.round(fxRate()).toLocaleString('es-AR')} (${ui.fxMan ? 'tu cotización' : FXT[fxT()]}) · <button class="lnk" data-act="m-fx">Cambiar</button></div>` : ''}${ev && isPast({ closed: S().closed, end: S().end }) ? '<div class="banner past">🏁 Evento terminado: está en el historial con todos sus datos.</div>' : ''}
   <header class="top"><button class="hbm" data-act="mods" aria-label="Módulos">☰</button>${avatarHTML()}<span class="hola" data-act="me">Hola ${esc(userName())} ${esc(roleEmo())}</span><span class="sp"></span>
@@ -940,7 +942,7 @@ function namesModal(draft) {
     title: 'Nombres y textos',
     body: `<div class="nhead"><button type="button" class="emb" data-emoji>${esc(v('emoji', P.emoji))}</button><input type="hidden" name="emoji" value="${esc(v('emoji', P.emoji))}">${fld('Nombre', inp('title', v('title', P.title)))}${fld('Moneda', `<select name="currency">${opts.map(o => `<option value="${esc(o[0])}" ${o[0] === cur ? 'selected' : ''}>${esc(o[1])}</option>`).join('')}</select>`)}</div>` +
       (ev ? `<div class="two">${fld('Desde', `<input type="date" name="start" value="${esc(P.start || '')}">`)}${fld('Hasta', `<input type="date" name="end" value="${esc(P.end || '')}">`)}</div>` + fld('Días del evento (separados por coma)', inp('days', (P.days || []).join(', ')), 'Si cambiás las fechas, los días se arman solos. Podés escribirlos a mano también.') :
-        fld('Empieza el', `<input type="date" name="cstart" value="${esc(P.start || '')}">`, 'Podés cargar antes de esta fecha. Dejalo vacío si ya empezó.') + `<h3 class="sub">Personas</h3>${person('A', v('nameA', P.nameA), v('colorA', P.colorA))}${isSolo() ? '' : person('B', v('nameB', P.nameB), v('colorB', P.colorB))}${xs.map(personX).join('')}<button type="button" class="addp" data-addp>＋ Agregar persona</button>`) +
+        fld('Empieza el', `<input type="date" name="cstart" value="${esc(P.begin || '')}">`, 'Podés cargar antes de esta fecha. Dejalo vacío si ya empezó.') + `<h3 class="sub">Personas</h3>${person('A', v('nameA', P.nameA), v('colorA', P.colorA))}${isSolo() ? '' : person('B', v('nameB', P.nameB), v('colorB', P.colorB))}${xs.map(personX).join('')}<button type="button" class="addp" data-addp>＋ Agregar persona</button>`) +
       `<details class="mini"><summary>Categorías de gasto</summary>${fld('Una por coma', inp('cats', v('cats', (P.categories || []).join(', '))), 'Sirven para ordenar los gastos y armar presupuestos y reportes. Es opcional.')}</details>` +
       `<details class="mini"><summary>Nombre de las pestañas</summary><div class="two">${tabs.map(k => fld(esc(defLabels()[k]), inp('lbl_' + k, tabLabel(k)))).join('')}</div></details>`,
     onOpen: el => el.addEventListener('click', e => {
@@ -955,7 +957,7 @@ function namesModal(draft) {
       label: 'Guardar', fn: el => {
         P.title = gv(el, 'title').trim() || P.title; P.emoji = gv(el, 'emoji').trim() || P.emoji; P.currency = gv(el, 'currency') || '$';
         P.categories = gv(el, 'cats').split(',').map(s => s.trim()).filter(Boolean);
-        if (ev) { const st = gv(el, 'start'), en = gv(el, 'end'), chg = st !== (P.start || '') || en !== (P.end || ''); P.start = st; P.end = en; let d = gv(el, 'days').split(',').map(s => s.trim()).filter(Boolean); if (chg && st && en && en >= st) d = daysFromRange(st, en); P.days = d.length ? d : ['Día 1']; } else { P.start = gv(el, 'cstart'); P.nameA = gv(el, 'nameA').trim() || 'Persona 1'; if (!isSolo()) { P.nameB = gv(el, 'nameB').trim() || 'Persona 2'; P.colorB = gv(el, 'colorB'); } P.colorA = gv(el, 'colorA'); P.extra = [...el.querySelectorAll('[name^=xname_]')].map(i => { const id = i.name.slice(6); return { id, name: i.value.trim() || 'Persona', color: el.querySelector(`[name=xcolor_${id}]`).value, mail: ((el.querySelector(`[name=xmail_${id}]`) || {}).value || '').trim().toLowerCase() }; }); }
+        if (ev) { const st = gv(el, 'start'), en = gv(el, 'end'), chg = st !== (P.start || '') || en !== (P.end || ''); P.start = st; P.end = en; let d = gv(el, 'days').split(',').map(s => s.trim()).filter(Boolean); if (chg && st && en && en >= st) d = daysFromRange(st, en); P.days = d.length ? d : ['Día 1']; } else { P.begin = gv(el, 'cstart'); P.nameA = gv(el, 'nameA').trim() || 'Persona 1'; if (!isSolo()) { P.nameB = gv(el, 'nameB').trim() || 'Persona 2'; P.colorB = gv(el, 'colorB'); } P.colorA = gv(el, 'colorA'); P.extra = [...el.querySelectorAll('[name^=xname_]')].map(i => { const id = i.name.slice(6); return { id, name: i.value.trim() || 'Persona', color: el.querySelector(`[name=xcolor_${id}]`).value, mail: ((el.querySelector(`[name=xmail_${id}]`) || {}).value || '').trim().toLowerCase() }; }); }
         tabs.forEach(k => { P.labels[k] = gv(el, 'lbl_' + k).trim() || defLabels()[k]; });
         backend.saveSettings(); render();
       }
@@ -1392,7 +1394,7 @@ const ACT = {
   gtab: t => { ui.gtab = t.dataset.k; setUI(); render(); },
   mprev: () => { ui.rng = {}; ui.month = prevMonth(ui.month); setUI(); render(); },
   mnext: () => { let [y, m] = ui.month.split('-').map(Number); m++; if (m > 12) { m = 1; y++; } ui.rng = {}; ui.month = y + '-' + String(m).padStart(2, '0'); setUI(); render(); },
-  mnow: () => { ui.month = curMonth(); setUI(); render(); }, 'go-start': () => { if (S().start) { ui.rng = {}; ui.month = S().start.slice(0, 7); setUI(); render(); } },
+  mnow: () => { ui.month = curMonth(); setUI(); render(); }, 'go-start': () => { if (typeof S().begin === 'string' && S().begin) { ui.rng = {}; ui.month = S().begin.slice(0, 7); setUI(); render(); } },
   profiles: () => historyModal(), mods: () => modsModal(), me: () => meModal(),
   'hist-q': t => profListModal(t.dataset.s),
   'prof-sw': t => { if (t.dataset.id !== store.activeId) backend.switchTo(t.dataset.id); else render(); },
@@ -1446,7 +1448,8 @@ async function firebaseBackend(cfg) {
     import(`https://www.gstatic.com/firebasejs/${V}/firebase-firestore.js`)
   ]);
   const app = appM.initializeApp(cfg);
-  const auth = authM.getAuth(app);
+  let auth; try { auth = authM.initializeAuth(app, { persistence: [authM.indexedDBLocalPersistence, authM.browserLocalPersistence, authM.browserSessionPersistence], popupRedirectResolver: authM.browserPopupRedirectResolver }); } catch (e) { auth = authM.getAuth(app); }
+  try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) { }
   let db;
   try { db = fsM.initializeFirestore(app, { localCache: fsM.persistentLocalCache() }); } catch (e) { db = fsM.getFirestore(app); }
   let hid = null, unsubs = [], unsubQ = () => { };
@@ -1480,10 +1483,10 @@ async function firebaseBackend(cfg) {
     replaceMember(o, n) { const mv = m => { const x = { ...(m || {}) }; if (o in x) { x[n] = x[o]; delete x[o]; } return x; }; store.members = (store.members || []).map(x => x === o ? n : x); store.roles = mv(store.roles); store.perms = mv(store.perms); store.names = mv(store.names); store.roleOf = mv(store.roleOf); store.contacts = mv(store.contacts); return fsM.updateDoc(hhRef(), { members: store.members, roles: store.roles, perms: store.perms, names: store.names, roleOf: store.roleOf, contacts: store.contacts }).catch(err); },
     setProfSt(id, st) { fsM.updateDoc(fsM.doc(db, 'households', id), { st }).catch(err); },
     async login() {
-      const provider = new authM.GoogleAuthProvider();
+      const provider = new authM.GoogleAuthProvider(); const lm = lsGet('cuentas-lastmail', ''); provider.setCustomParameters(lm ? { login_hint: lm } : { prompt: 'select_account' });
       try { await authM.signInWithPopup(auth, provider); }
       catch (e) {
-        if (['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment'].includes(e.code)) await authM.signInWithRedirect(auth, provider);
+        if (['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment', 'auth/web-storage-unsupported'].includes(e.code)) await authM.signInWithRedirect(auth, provider);
         else { session.msg = 'No se pudo entrar: ' + (e.code || e.message); render(); }
       }
     },
@@ -1491,7 +1494,7 @@ async function firebaseBackend(cfg) {
     async createHome(name, type, extra) {
       type = type === 'event' ? 'event' : 'couple';
       const ref = fsM.doc(fsM.collection(db, 'households'));
-      const settings = defaultSettings(type); if (type === 'event') { settings.title = name; if (extra && extra.start && extra.end && extra.end >= extra.start) { settings.start = extra.start; settings.end = extra.end; settings.days = daysFromRange(extra.start, extra.end); } else if (extra && extra.start) settings.start = extra.start; } else if (extra && extra.start) settings.start = extra.start;
+      const settings = defaultSettings(type); if (type === 'event') { settings.title = name; if (extra && extra.start && extra.end && extra.end >= extra.start) { settings.start = extra.start; settings.end = extra.end; settings.days = daysFromRange(extra.start, extra.end); } else if (extra && extra.start) settings.start = extra.start; } else if (extra && extra.start) settings.begin = extra.start;
       lsSet('cuentas-active', ref.id);
       const sh = extra && extra.share; settings.nPeople = (extra && extra.npe) || '2'; if (settings.nPeople === '1' && type !== 'event') settings.nameA = 'Yo';
       try { await fsM.setDoc(ref, { name, type, members: sh ? [session.email, sh.mail] : [session.email], roles: sh ? { [sh.mail]: sh.role } : {}, owner: session.email, settings, end: settings.end || '', closed: false, createdAt: Date.now() }); }
@@ -1518,7 +1521,8 @@ async function firebaseBackend(cfg) {
       store.type = d.type === 'event' ? 'event' : 'couple';
       mergeSettings(d.settings, store.type); store.members = d.members || []; store.roles = d.roles || {}; store.perms = d.perms || {}; store.rolesDef = d.rolesDef || {}; store.roleOf = d.roleOf || {}; store.names = d.names || {}; store.contacts = d.contacts || {}; store.owner = d.owner || (d.members || [])[0] || ''; store.hhName = d.name || '';
       session.mode = 'app'; session.msg = '';
-      { const lc = lsGet('cuentas-contact', null), mc = (store.contacts || {})[session.email]; if (lc && (lc.tel || lc.bday) && (!mc || mc.tel !== lc.tel || mc.bday !== lc.bday) && !window.__ctSync) { window.__ctSync = 1; be.setContact(session.email, lc); } }
+      { let lc = lsGet('cuentas-contact', null); const mc = (store.contacts || {})[session.email]; if (mc && !lsGet('cuentas-sync-in', 0)) { lsSet('cuentas-sync-in', 1); if (mc.pic && !lsGet('cuentas-avatar', '')) lsSet('cuentas-avatar', mc.pic); if (mc.nm && !lsGet('cuentas-myname', '')) lsSet('cuentas-myname', mc.nm); if (!lc) { lc = { tel: mc.tel || '', bday: mc.bday || '' }; lsSet('cuentas-contact', lc); } }
+        if (lc) { lc = { ...lc, pic: lsGet('cuentas-avatar', ''), nm: lsGet('cuentas-myname', '') }; if ((lc.tel || lc.bday || lc.pic || lc.nm) && (!mc || mc.tel !== lc.tel || mc.bday !== lc.bday || (mc.pic || '') !== lc.pic || (mc.nm || '') !== lc.nm) && window.__ctSync !== id) { window.__ctSync = id; be.setContact(session.email, lc); } } else if (lsGet('cuentas-avatar', '') && !mc && window.__ctSync !== id) { window.__ctSync = id; be.setContact(session.email, { tel: '', bday: '', pic: lsGet('cuentas-avatar', ''), nm: lsGet('cuentas-myname', '') }); } scheduleRender(); }
       scheduleRender(); migrateAccts();
     }, e => { console.error(e); }));
     COLS.forEach(col => unsubs.push(fsM.onSnapshot(fsM.collection(db, 'households', id, col), snap => {
@@ -1529,7 +1533,7 @@ async function firebaseBackend(cfg) {
   backend = be;
   authM.onAuthStateChanged(auth, async user => {
     if (!user) { unsubQ(); unsubs.forEach(u => u()); unsubs = []; hid = null; store.profiles = []; session = { mode: 'login', email: '', msg: session.msg || '' }; render(); return; }
-    session.email = (user.email || '').toLowerCase(); session.name = user.displayName || ''; session.photo = user.photoURL || '';
+    session.email = (user.email || '').toLowerCase(); lsSet('cuentas-lastmail', session.email); session.name = user.displayName || ''; session.photo = user.photoURL || '';
     const q = fsM.query(fsM.collection(db, 'households'), fsM.where('members', 'array-contains', session.email));
     unsubQ(); unsubQ = fsM.onSnapshot(q, snap => {
       store.profiles = snap.docs.map(d => ({ id: d.id, name: d.data().name || 'Perfil', type: d.data().type === 'event' ? 'event' : 'couple', end: d.data().end || '', closed: !!d.data().closed, st: d.data().st || '', mine: (d.data().owner || (d.data().members || [])[0]) === session.email })).sort((a, b) => a.name.localeCompare(b.name));
