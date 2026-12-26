@@ -72,7 +72,9 @@ const S = () => store.settings;
 const EXTRA = () => S().extra || [];
 const isSolo = () => store.type !== 'event' && (S() || {}).nPeople === '1' && !EXTRA().length;
 const PIDS = () => isSolo() ? ['A'] : ['A', 'B', ...EXTRA().map(e => e.id)];
-const nm = p => p === 'A' ? S().nameA : p === 'B' ? S().nameB : ((EXTRA().find(e => e.id === p) || {}).name || (p === 'C' ? 'Cuenta común' : 'Cuenta común'));
+const cOf = p => { try { return (store.contacts || {})[emailOf(p)] || {}; } catch (e) { return {}; } };
+const nm = p => (p !== 'C' && cOf(p).nm) || nm0(p);
+const nm0 = p => p === 'A' ? S().nameA : p === 'B' ? S().nameB : ((EXTRA().find(e => e.id === p) || {}).name || (p === 'C' ? 'Cuenta común' : 'Cuenta común'));
 const pch = () => PIDS().map(i => [i, esc(nm(i))]);
 const sumP = o => PIDS().reduce((q, i) => q + (o[i] || 0), 0);
 const cur = () => S().currency || '$';
@@ -211,8 +213,8 @@ function applyTheme() {
   r.setAttribute('data-mode', theme.mode === 'dark' ? 'dark' : 'light');
   r.style.setProperty('--accent', theme.accent);
   r.style.setProperty('--font', (FONTS[theme.font] || FONTS.system)[1]);
-  r.style.setProperty('--a', S().colorA || '#2f6fed');
-  r.style.setProperty('--b', S().colorB || '#d9468f');
+  r.style.setProperty('--a', cOf('A').col || S().colorA || '#2f6fed');
+  r.style.setProperty('--b', cOf('B').col || S().colorB || '#d9468f');
   const bg = theme.mode === 'dark' ? shade(theme.bg, -0.88) : theme.bg;
   r.style.setProperty('--bg', bg);
   const gl = theme.mode === 'dark' ? ['rgba(13,148,136,.22)', 'rgba(245,184,61,.10)'] : ['rgba(13,148,136,.20)', 'rgba(245,184,61,.22)'];
@@ -228,7 +230,7 @@ function shade(hex, amt) { // amt negativo oscurece hacia casi negro
 }
 
 /* ================= UI: ayudas ================= */
-const pColor = p => p === 'A' ? 'var(--a)' : p === 'B' ? 'var(--b)' : ((EXTRA().find(e => e.id === p) || {}).color || 'var(--mut)');
+const pColor = p => p === 'A' ? 'var(--a)' : p === 'B' ? 'var(--b)' : (cOf(p).col) || ((EXTRA().find(e => e.id === p) || {}).color || 'var(--mut)');
 const dot = p => `<i class="dot" style="background:${pColor(p)}"></i>`;
 const chips = (name, opts, val, multi) => `<div class="chips" data-name="${name}" ${multi ? 'data-multi="1"' : ''}>${opts.map(([v, l]) => `<button type="button" class="chip ${(multi ? (val || []).map(String).includes(String(v)) : String(val) === String(v)) ? 'on' : ''}" data-v="${esc(v)}">${l}</button>`).join('')}</div>`;
 const fld = (label, inner, hint) => `<div class="fld"><label>${label}${hint ? ' <button type="button" class="ii" data-tip aria-label="Más info">i</button>' : ''}</label>${hint ? `<div class="hnt tip hid">${hint}</div>` : ''}${inner}</div>`;
@@ -492,11 +494,12 @@ function profBulk(k) {
 const userName = () => { const e = session.email || ''; const n = lsGet('cuentas-myname', '') || (store.names || {})[e] || session.name || (e ? e.split('@')[0] : 'vos'); const f = n.trim().split(/\s+/)[0] || n; return f.charAt(0).toUpperCase() + f.slice(1); };
 const avatarHTML = () => { const src = lsGet('cuentas-avatar', '') || session.photo || ''; return `<button class="avt" data-act="me" aria-label="Mi perfil">${src ? `<img src="${esc(src)}" alt="" referrerpolicy="no-referrer">` : `<span>${esc(userName().charAt(0).toUpperCase())}</span>`}</button>`; };
 const shrinkPic = file => new Promise((ok, no) => { const u = URL.createObjectURL(file), i = new Image(); i.onload = () => { const z = 128, c = document.createElement('canvas'); c.width = c.height = z; const k = Math.max(z / i.width, z / i.height), w = i.width * k, h = i.height * k; c.getContext('2d').drawImage(i, (z - w) / 2, (z - h) / 2, w, h); URL.revokeObjectURL(u); ok(c.toDataURL('image/jpeg', .82)); }; i.onerror = () => no(new Error('No es una foto')); i.src = u; });
+const myDefCol = () => { const p = PIDS().find(i => emailOf(i) && String(emailOf(i)).toLowerCase() === session.email); return p === 'A' ? (S().colorA || '#2f6fed') : p === 'B' ? (S().colorB || '#d9468f') : ((EXTRA().find(e => e.id === p) || {}).color || '#2563eb'); };
 function meModal() {
   let pic = lsGet('cuentas-avatar', '');
   const el = openModal({
-    title: 'Mi perfil', body: `<div class="mepic" data-pv></div><div class="cshot"><label class="btn sec">📷 Subir foto<input type="file" accept="image/*" data-pic></label><button type="button" class="btn sec" data-nopic>Usar la de Google</button></div>` + fld('¿Cómo querés que te diga?', inp('myname', lsGet('cuentas-myname', ''), `placeholder="${esc(userName())}"`), 'Es el nombre que ves en “Hola …”. Se guarda en tu cuenta.') + `<div class="two">${fld('Teléfono', `<input type="tel" inputmode="tel" name="mytel" value="${esc(((lsGet('cuentas-contact', null) || (store.contacts || {})[session.email] || {}).tel) || '')}" placeholder="11 5555 5555">`)}${fld('Cumpleaños', `<input type="date" name="mybday" value="${esc(((lsGet('cuentas-contact', null) || (store.contacts || {})[session.email] || {}).bday) || '')}">`)}</div><p class="mut sm">Teléfono y cumpleaños los ven las personas de este perfil: sirven para avisarles y saludarte el día de tu cumple.</p>`,
-    actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, { label: 'Guardar', fn: e2 => { lsSet('cuentas-myname', gv(e2, 'myname').trim()); lsSet('cuentas-avatar', pic); const ct = { tel: gv(e2, 'mytel').trim(), bday: gv(e2, 'mybday'), pic, nm: gv(e2, 'myname').trim() }; lsSet('cuentas-contact', ct); lsSet('cuentas-sync-in', 1); if (session.email) backend.setContact(session.email, ct); render(); } }]
+    title: 'Mi perfil', body: `<div class="mepic" data-pv></div><div class="cshot"><label class="btn sec">📷 Subir foto<input type="file" accept="image/*" data-pic></label><button type="button" class="btn sec" data-nopic>Usar la de Google</button></div>` + fld('¿Cómo querés que te diga?', inp('myname', lsGet('cuentas-myname', ''), `placeholder="${esc(userName())}"`), 'Es el nombre que ves en “Hola …”. Se guarda en tu cuenta.') + `<div class="two">${fld('Teléfono', `<input type="tel" inputmode="tel" name="mytel" value="${esc(((lsGet('cuentas-contact', null) || (store.contacts || {})[session.email] || {}).tel) || '')}" placeholder="11 5555 5555">`)}${fld('Cumpleaños', `<input type="date" name="mybday" value="${esc(((lsGet('cuentas-contact', null) || (store.contacts || {})[session.email] || {}).bday) || '')}">`)}</div>${fld('Mi color', `<input type="color" name="mycol" value="${esc(((store.contacts || {})[session.email] || {}).col || myDefCol())}">`)}${fld('Mi saldo inicial (si se cuenta desde una fecha)', numInp('mysb', ((store.contacts || {})[session.email] || {}).sb ?? '', '0'))}<p class="mut sm">Teléfono y cumpleaños los ven las personas de este perfil: sirven para avisarles y saludarte el día de tu cumple.</p>`,
+    actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, { label: 'Guardar', fn: e2 => { lsSet('cuentas-myname', gv(e2, 'myname').trim()); lsSet('cuentas-avatar', pic); const ct = { tel: gv(e2, 'mytel').trim(), bday: gv(e2, 'mybday'), pic, nm: gv(e2, 'myname').trim(), col: gv(e2, 'mycol') === myDefCol() && !((store.contacts || {})[session.email] || {}).col ? '' : gv(e2, 'mycol'), sb: gv(e2, 'mysb') === '' ? '' : num(gv(e2, 'mysb')) }; lsSet('cuentas-contact', ct); lsSet('cuentas-sync-in', 1); if (session.email) backend.setContact(session.email, ct); render(); } }]
   });
   const pv = () => { const src = pic || session.photo || ''; el.querySelector('[data-pv]').innerHTML = src ? `<img src="${esc(src)}" alt="" referrerpolicy="no-referrer">` : `<span>${esc(userName().charAt(0).toUpperCase())}</span>`; }; pv();
   el.querySelector('[data-pic]').addEventListener('change', async e => { const f = e.target.files[0]; if (!f) return; try { pic = await shrinkPic(f); pv(); } catch (x) { toast('No pude leer esa foto'); } });
@@ -593,7 +596,7 @@ const empty = (icon, title, text, btn) => `<div class="empty"><div class="ei">${
 const li = (act, id, left, title, sub, right, cls) => `<button class="li ${cls || ''}" data-act="${act}" data-id="${esc(id)}">${left ? `<span class="lf">${left}</span>` : ''}<span class="lt"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span><span class="lr">${right || ''}</span></button>`;
 
 /* ---------- Pareja: Inicio ---------- */
-const accum = m => { const st = S().start; if (!st || !st.m || m < st.m) return null; const o = Object.fromEntries(PIDS().map(i => [i, +st[i] || 0])); let x = st.m, n = 0; while (x <= m && n++ < 60) { const k = compute(x); PIDS().forEach(i => { o[i] += k.left[i]; }); x = addM(x, 1); } return o; };
+const accum = m => { const st = S().start; if (!st || !st.m || m < st.m) return null; const o = Object.fromEntries(PIDS().map(i => [i, cOf(i).sb != null && cOf(i).sb !== '' ? +cOf(i).sb || 0 : +st[i] || 0])); let x = st.m, n = 0; while (x <= m && n++ < 60) { const k = compute(x); PIDS().forEach(i => { o[i] += k.left[i]; }); x = addM(x, 1); } return o; };
 function startModal() {
   const st = S().start || { m: curMonth(), A: '', B: '' };
   openModal({ title: '🏁 Saldo inicial y reinicio', body: fld('Empezar a contar desde', `<input type="month" name="m" value="${esc(st.m)}">`, 'No se borra nada: los meses anteriores quedan guardados y se ven en Reportes. Desde este mes se suma lo que sobra de cada mes al saldo inicial de cada uno.') + PIDS().map(i => fld('Saldo inicial de ' + personName(i), numInp('s_' + i, st[i], '0'))).join(''),
@@ -1522,7 +1525,7 @@ async function firebaseBackend(cfg) {
       mergeSettings(d.settings, store.type); store.members = d.members || []; store.roles = d.roles || {}; store.perms = d.perms || {}; store.rolesDef = d.rolesDef || {}; store.roleOf = d.roleOf || {}; store.names = d.names || {}; store.contacts = d.contacts || {}; store.owner = d.owner || (d.members || [])[0] || ''; store.hhName = d.name || '';
       session.mode = 'app'; session.msg = '';
       { let lc = lsGet('cuentas-contact', null); const mc = (store.contacts || {})[session.email]; if (mc && !lsGet('cuentas-sync-in', 0)) { lsSet('cuentas-sync-in', 1); if (mc.pic && !lsGet('cuentas-avatar', '')) lsSet('cuentas-avatar', mc.pic); if (mc.nm && !lsGet('cuentas-myname', '')) lsSet('cuentas-myname', mc.nm); if (!lc) { lc = { tel: mc.tel || '', bday: mc.bday || '' }; lsSet('cuentas-contact', lc); } }
-        if (lc) { lc = { ...lc, pic: lsGet('cuentas-avatar', ''), nm: lsGet('cuentas-myname', '') }; if ((lc.tel || lc.bday || lc.pic || lc.nm) && (!mc || mc.tel !== lc.tel || mc.bday !== lc.bday || (mc.pic || '') !== lc.pic || (mc.nm || '') !== lc.nm) && window.__ctSync !== id) { window.__ctSync = id; be.setContact(session.email, lc); } } else if (lsGet('cuentas-avatar', '') && !mc && window.__ctSync !== id) { window.__ctSync = id; be.setContact(session.email, { tel: '', bday: '', pic: lsGet('cuentas-avatar', ''), nm: lsGet('cuentas-myname', '') }); } scheduleRender(); }
+        if (lc) { lc = { col: (mc || {}).col || '', sb: (mc || {}).sb ?? '', ...lc, pic: lsGet('cuentas-avatar', ''), nm: lsGet('cuentas-myname', '') }; if ((lc.tel || lc.bday || lc.pic || lc.nm) && (!mc || mc.tel !== lc.tel || mc.bday !== lc.bday || (mc.pic || '') !== lc.pic || (mc.nm || '') !== lc.nm || (mc.col || '') !== (lc.col || '') || (mc.sb ?? '') !== (lc.sb ?? '')) && window.__ctSync !== id) { window.__ctSync = id; be.setContact(session.email, lc); } } else if (lsGet('cuentas-avatar', '') && !mc && window.__ctSync !== id) { window.__ctSync = id; be.setContact(session.email, { tel: '', bday: '', pic: lsGet('cuentas-avatar', ''), nm: lsGet('cuentas-myname', '') }); } scheduleRender(); }
       scheduleRender(); migrateAccts();
     }, e => { console.error(e); }));
     COLS.forEach(col => unsubs.push(fsM.onSnapshot(fsM.collection(db, 'households', id, col), snap => {
