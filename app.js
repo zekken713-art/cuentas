@@ -75,7 +75,8 @@ const PIDS = () => isSolo() ? ['A'] : ['A', 'B', ...EXTRA().map(e => e.id)];
 const cOf = p => { try { return (store.contacts || {})[emailOf(p)] || {}; } catch (e) { return {}; } };
 const nm = p => (p !== 'C' && cOf(p).nm) || nm0(p);
 const nm0 = p => p === 'A' ? S().nameA : p === 'B' ? S().nameB : ((EXTRA().find(e => e.id === p) || {}).name || (p === 'C' ? 'Cuenta común' : 'Cuenta común'));
-const pch = () => PIDS().map(i => [i, esc(nm(i))]);
+const bothL = () => PIDS().length > 2 ? 'Todos' : 'Ambos';
+const pch = () => PIDS().map(i => [i, (cOf(i).pic ? `<img class="cpic" src="${esc(cOf(i).pic)}" alt="" referrerpolicy="no-referrer">` : '') + esc(nm(i))]);
 const sumP = o => PIDS().reduce((q, i) => q + (o[i] || 0), 0);
 const cur = () => S().currency || '$';
 const FXT = { mine: '📒 Mi promedio', oficial: 'Oficial', blue: 'Blue', bolsa: 'MEP', contadoconliqui: 'CCL', tarjeta: 'Tarjeta', mayorista: 'Mayorista' };
@@ -253,10 +254,10 @@ const myRole = () => { if (backend && backend.demo) { const r = new URLSearchPar
 const isAdmin = () => { const r = myRole(); return r === 'owner' || r === 'admin'; };
 const isOwner = () => myRole() === 'owner';
 const OWN = ['vars', 'items', 'pays', 'incomes', 'fixed', 'goals', 'debts'];
-const PG = [['gasto', '🧾', 'gastos variables'], ['fijo', '📌', 'gastos fijos'], ['ingreso', '💵', 'ingresos'], ['pagar', '✅', 'pagos'], ['meta', '🎯', 'metas'], ['deuda', '🤝', 'deudas'], ['compras', '🛒', 'compras y comidas']];
+const PG = [['gasto', '🧾', 'gastos variables'], ['fijo', '📌', 'gastos fijos'], ['ingreso', '💵', 'ingresos'], ['pagar', '✅', 'pagos'], ['meta', '🎯', 'metas'], ['deuda', '🤝', 'deudas'], ['compras', '🛒', 'compras y comidas'], ['cuenta', '🏦', 'cuentas y ahorros']];
 const PV = { v: 'Ver', c: 'Cargar', e: 'Editar', d: 'Eliminar' };
-const PEXTRA = { rep: 'Ver balance y reportes', act: 'Ver la actividad', any: 'Editar y borrar lo que cargaron otros', prm: 'Cambiar parámetros (reparto, nombres, moneda, cotización)', bud: 'Presupuestos por categoría' };
-const canP = () => isAdmin() || has('prm'), canB = () => isAdmin() || has('bud');
+const PEXTRA = { rep: 'Ver balance y reportes', act: 'Ver la actividad', any: 'Editar y borrar lo que cargaron otros', prm: 'Cambiar parámetros (reparto, nombres, moneda, cotización)', bud: 'Presupuestos por categoría', exp: 'Exportar a Excel', bak: 'Respaldo e importar datos' };
+const canP = () => isAdmin() || has('prm'), canB = () => isAdmin() || has('bud'), canA = () => isAdmin() || hasAny('cuenta'), canX = () => isAdmin() || has('exp');
 const PALL = [...PG.flatMap(([g]) => Object.keys(PV).map(a => g + ':' + a)), ...Object.keys(PEXTRA)];
 const PCOL = { vars: 'gasto', items: 'gasto', incomes: 'ingreso', fixed: 'fijo', pays: 'pagar', goals: 'meta', debts: 'deuda' };
 const LEG = { gasto: 'gasto:c', ingreso: 'ingreso:c', fijo: 'fijo:c', pagar: 'pagar:c', meta: 'meta:c', deuda: 'deuda:c', ver: 'rep' };
@@ -271,8 +272,29 @@ const roleLbl = e => { if (e === store.owner) return '👑 Dueño'; const r = al
 const mdiff = (a, b) => { const [y1, m1] = a.split('-').map(Number), [y2, m2] = b.split('-').map(Number); return (y2 - y1) * 12 + m2 - m1; };
 const occurs = (it, m) => (it.rep === 'monthly') ? (it.m <= m && (!it.to || it.to >= m)) : it.m === m;
 function incomesOf(m, src) { return (src || store.incomes).filter(i => occurs(i, m)); }
-const freqHTML = (rep0, n0, opts, extra) => fld('¿Cada cuánto?', chips('rep', opts, rep0)) + `<div data-sec="cu" class="${rep0 === 'cuotas' ? '' : 'hid'}"><div class="two">${fld('Cantidad de cuotas', numInp('n', n0 || '', '3'))}${fld('El monto de arriba es…', chips('mode', [['per', 'Por cuota'], ['total', 'El total']], 'per'))}</div></div>` + (extra || '');
-const freqBind = el => el.addEventListener('chip', e => { if (e.target.dataset.name !== 'rep') return; const r = gc(el, 'rep'); const au = el.querySelector('[data-sec=aum]'); if (au) au.classList.toggle('hid', r === 'cuotas'); el.querySelector('[data-sec=cu]').classList.toggle('hid', r !== 'cuotas'); const mo = el.querySelector('[data-sec=mo]'); if (mo) mo.classList.toggle('hid', r !== 'monthly'); });
+const rangeField = (na, nb, a, b, hint) => `<div class="rp" data-rp data-m="${esc(((a || b || todayStr()) + '').slice(0, 7))}"><input type="hidden" name="${na}" value="${esc(a || '')}"><input type="hidden" name="${nb}" value="${esc(b || '')}"><div class="rpc"></div>${hint ? `<div class="hnt">${hint}</div>` : ''}</div>`;
+function rpDraw(bx) {
+  const ins = bx.querySelectorAll('input[type=hidden]'), a = ins[0].value, b = ins[1].value, m = bx.dataset.m, [y, mo] = m.split('-').map(Number), last = new Date(y, mo, 0).getDate(), off = (new Date(y, mo - 1, 1).getDay() + 6) % 7, pad = n => String(n).padStart(2, '0');
+  const dd = x => x.slice(8, 10) + '/' + x.slice(5, 7);
+  let g = ['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(x => `<i class="rpw">${x}</i>`).join('') + '<i></i>'.repeat(off);
+  for (let d = 1; d <= last; d++) { const k = m + '-' + pad(d), c = [a && k === a ? 'st' : '', b && k === b ? 'en' : '', a && b && k > a && k < b ? 'mid' : '', k === todayStr() ? 'td' : ''].join(' '); g += `<button type="button" class="rpd ${c}" data-rpd="${k}">${d}</button>`; }
+  bx.querySelector('.rpc').innerHTML = `<div class="rpn"><button type="button" data-rpn="-1">‹</button><b>${esc(monthLabel(m))}</b><button type="button" data-rpn="1">›</button></div><div class="rpg">${g}</div><div class="rps">${a ? (b ? 'Del ' + dd(a) + ' al ' + dd(b) : 'Desde el ' + dd(a) + ' · tocá el día final') : 'Tocá el día de inicio'}${a ? ' <button type="button" class="lnk" data-rpc="1">Borrar</button>' : ''}</div>`;
+  bx.dataset.ok = '1';
+}
+new MutationObserver(() => document.querySelectorAll('[data-rp]:not([data-ok])').forEach(rpDraw)).observe(document.body || document.documentElement, { childList: true, subtree: true });
+document.addEventListener('click', e => {
+  const bx = e.target.closest('[data-rp]'); if (!bx) return; const ins = bx.querySelectorAll('input[type=hidden]');
+  const n = e.target.closest('[data-rpn]'), d = e.target.closest('[data-rpd]'), c = e.target.closest('[data-rpc]');
+  if (n) bx.dataset.m = addM(bx.dataset.m, +n.dataset.rpn);
+  else if (c) { ins[0].value = ''; ins[1].value = ''; }
+  else if (d) { const k = d.dataset.rpd, a = ins[0].value, b = ins[1].value; if (!a || b) { ins[0].value = k; ins[1].value = ''; } else if (k < a) { ins[0].value = k; } else { ins[1].value = k; } }
+  else return;
+  rpDraw(bx); bx.dispatchEvent(new Event('rp', { bubbles: true }));
+});
+const freqHTML = (rep0, n0, opts, extra) => `<div class="fld frq"><label>¿Cada cuánto?</label>${chips('rep', opts, rep0)}</div><div data-sec="cu" class="cuo ${rep0 === 'cuotas' ? '' : 'hid'}">${fld('Cantidad de cuotas', numInp('n', n0 || '', '3'))}<div class="fld"><label>El monto de arriba es…</label>${chips('mode', [['per', 'Por cuota'], ['total', 'El total']], 'per')}</div></div>` + (extra || '');
+const endSw = (on, to) => sw('hasend', on, 'Tiene fecha de fin') + `<div data-sec="endd" class="${on ? '' : 'hid'}">${fld('Hasta (fecha)', `<input type="date" name="to" value="${esc(to || '')}">`)}</div>`;
+const endBind = el => { const c = el.querySelector('[name=hasend]'), d = el.querySelector('[data-sec=endd]'); if (c && d) c.addEventListener('change', () => d.classList.toggle('hid', !c.checked)); };
+const freqBind = el => { endBind(el); el.addEventListener('chip', e => { if (e.target.dataset.name !== 'rep') return; const r = gc(el, 'rep'); const au = el.querySelector('[data-sec=aum]'); if (au) au.classList.toggle('hid', r === 'cuotas'); el.querySelector('[data-sec=cu]').classList.toggle('hid', r !== 'cuotas'); const mo = el.querySelector('[data-sec=mo]'); if (mo) mo.classList.toggle('hid', r !== 'monthly'); const ev_ = el.querySelector('[data-sec=ev]'); if (ev_) ev_.hidden = r !== 'once'; const fe = el.querySelector('[data-sec=fend]'); if (fe) fe.classList.toggle('hid', r === 'cuotas'); }); };
 const readCuotas = (el, amt) => { const n = Math.max(2, Math.min(60, Math.round(num(gv(el, 'n'))) || 2)); return { n, per: gc(el, 'mode') === 'total' ? Math.round(amt / n * 100) / 100 : amt }; };
 const delGrp = (col, it) => it.grp ? { label: 'Borrar todas las cuotas', cls: 'danger', fn: () => askDel('todas las cuotas', () => store[col].filter(x => x.grp === it.grp).forEach(x => backend.remove(col, x.id))) } : null;
 const todayStr = () => new Date().toISOString().slice(0, 10);
@@ -395,7 +417,7 @@ function createFormHTML(has) {
     fld('¿Qué querés armar?', chips('ptype', [['couple', '👤 Fijo<small>reparto mensual, sumás personas cuando quieras</small>'], ['event', '✈️ Eventual<small>viaje, salida o evento por días</small>']], 'couple')) +
     fld('Nombre', inp('pname', '', `placeholder="${has ? 'Ej: Viaje a Bariloche' : 'Nuestro hogar'}"`)) +
     `<div data-sec="cpd">${fld('Empieza el (opcional)', '<input type="date" name="cstart">', 'Podés ir cargando desde ya: el perfil queda listo para esa fecha.')}</div>` +
-    `<div data-sec="evd" class="hid"><div class="two">${fld('Desde (opcional)', '<input type="date" name="start">')}${fld('Hasta (opcional)', '<input type="date" name="end">')}</div><div class="hnt">Cuando pasa la fecha final, el evento se guarda solo en el historial con todos sus datos.</div></div>`;
+    `<div data-sec="evd" class="hid">${rangeField('start', 'end', '', '', 'Tocá el día de inicio y después el de fin, en el mismo calendario.')}<div class="hnt">Cuando pasa la fecha final, el evento se guarda solo en el historial con todos sus datos.</div></div>`;
 }
 const toggleCreate = el => { el.querySelector('[data-sec=evd]').classList.toggle('hid', gc(el, 'ptype') !== 'event'); el.querySelector('[data-sec=cpd]').classList.toggle('hid', gc(el, 'ptype') === 'event'); const n = gc(el, 'npe'); el.querySelector('[data-sec=shr]').classList.toggle('hid', n === '1'); };
 const doCreate = el => { const type = gc(el, 'ptype') || 'couple'; const sm = gv(el, 'smail').trim().toLowerCase(), npe = gc(el, 'npe') || '2'; backend.createHome(gv(el, 'pname').trim() || (type === 'event' ? 'Mi evento' : 'Nuestro hogar'), type, { start: type === 'event' ? gv(el, 'start') : gv(el, 'cstart'), end: gv(el, 'end'), npe, share: npe !== '1' && /^\S+@\S+\.\S+$/.test(sm) ? { mail: sm, role: gc(el, 'srole') || 'admin' } : null }); };
@@ -522,7 +544,7 @@ const SEL = { on: false, k: '', ids: {} };
 const selK = () => { if (store.type === 'event') return ''; const t = ui._tab; return t === 'ingresos' ? 'incomes' : t === 'gastos' ? (ui.gtab === 'vars' ? 'vars' : 'fixed') : ''; };
 const selBtn = () => myRole() === 'viewer' ? '' : `<button class="selb" data-act="sel-on">☑️ Seleccionar</button>`;
 const SELA = { vars: [['paid', '✅', 'Pagados'], ['unpaid', '⏳', 'Sin pagar'], ['cat', '🏷️', 'Categoría'], ['del', '🗑️', 'Eliminar']], fixed: [['pay', '✅', 'Pagar este mes'], ['unpay', '↩️', 'Quitar pago'], ['del', '🗑️', 'Eliminar']], incomes: [['counts', '🧮', 'Cuenta'], ['nocounts', '🚫', 'No cuenta'], ['del', '🗑️', 'Eliminar']] };
-const PBTN = { addvar: () => has('gasto:c'), addinc: () => has('ingreso:c'), addfix: () => has('fijo:c'), 'm-fx': () => canP(), 'm-budgets': () => canB(), 'm-accts': () => myRole() !== 'viewer', 'priv-new': () => myRole() !== 'viewer', 'm-goals': () => hasAny('meta'), 'm-debts': () => hasAny('deuda'), 'sel-on': () => { const g = { vars: 'gasto', fixed: 'fijo', incomes: 'ingreso' }[selK()]; return !!g && (has(g + ':e') || has(g + ':d')); } };
+const PBTN = { addvar: () => has('gasto:c'), addinc: () => has('ingreso:c'), addfix: () => has('fijo:c'), 'm-fx': () => canP(), 'm-budgets': () => canB(), 'm-accts': () => canA(), 'm-export': () => canX(), 'priv-new': () => myRole() !== 'viewer', 'm-goals': () => hasAny('meta'), 'm-debts': () => hasAny('deuda'), 'sel-on': () => { const g = { vars: 'gasto', fixed: 'fijo', incomes: 'ingreso' }[selK()]; return !!g && (has(g + ':e') || has(g + ':d')); } };
 const PROW = { 'vr-edit': 'gasto:e', 'inc-edit': 'ingreso:e', 'fx-edit': 'fijo:e', 'fx-pay': 'pagar:c', 'goal-edit': 'meta:e', 'debt-edit': 'deuda:e' };
 const SGRP = { vars: 'gasto', fixed: 'fijo', incomes: 'ingreso' };
 function permDecor() { document.querySelectorAll('[data-act]').forEach(el => { const a = el.dataset.act; if (PBTN[a] && !PBTN[a]()) { el.remove(); return; } if (PROW[a] && !has(PROW[a])) { el.removeAttribute('data-act'); el.classList.add('ro'); } }); }
@@ -597,6 +619,26 @@ const empty = (icon, title, text, btn) => `<div class="empty"><div class="ei">${
 const li = (act, id, left, title, sub, right, cls) => `<button class="li ${cls || ''}" data-act="${act}" data-id="${esc(id)}">${left ? `<span class="lf">${left}</span>` : ''}<span class="lt"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span><span class="lr">${right || ''}</span></button>`;
 
 /* ---------- Pareja: Inicio ---------- */
+function owesCalc(upTo) {
+  const ids = PIDS(); if (ids.length < 2) return null;
+  const end = upTo > curMonth() ? curMonth() : upTo; let x = S().begin ? S().begin.slice(0, 7) : addM(end, -11); if (x > end) return null;
+  const net = Object.fromEntries(ids.map(i => [i, 0])); let n = 0;
+  while (x <= end && n++ < 36) { const c = compute(x), pd = paidOf(x); ids.forEach(i => { net[i] += (pd['c' + i] || 0) - (c.sh[i] - c.fundAmt * c.fm[i] + c.spentCommonTot * c.fv[i]); }); x = addM(x, 1); }
+  store.debts.filter(d => d.settle && (d.date || '').slice(0, 7) <= end && net[d.from] != null && net[d.to] != null).forEach(d => { net[d.from] += d.amt; net[d.to] -= d.amt; });
+  const avg = ids.reduce((s, i) => s + net[i], 0) / ids.length; ids.forEach(i => { net[i] -= avg; }); return net;
+}
+const cobraDia = p => { const l = store.incomes.filter(i => i.p === p && i.rep === 'monthly' && (i.md || '').length === 10); return l.length ? +l[0].md.slice(8, 10) : 0; };
+function coupleSettle(from, to, amt) {
+  const ids = PIDS();
+  openModal({ title: '🤝 Registrar pago entre ustedes', body: fld('¿Quién pagó?', chips('from', pch(), from || ids[0])) + fld('¿A quién?', chips('to', pch(), to || ids[1])) + fld('Monto', numInp('amt', amt ? Math.round(amt) : '', '0')) + fld('Fecha', `<input type="date" name="date" value="${todayStr()}">`),
+    actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, { label: 'Guardar', fn: el => { const a = num(gv(el, 'amt')), f = gc(el, 'from'), t = gc(el, 'to'); if (!a || !f || !t || f === t) { toast('Completá monto y personas distintas'); return false; } saveItem('debts', { id: uid(), settle: true, from: f, to: t, amt: a, paid: 0, desc: 'Pago entre ustedes', date: gv(el, 'date') || todayStr() }); } }] });
+}
+function saldoCard(m) {
+  const net = owesCalc(m); if (!net) return '';
+  const ids = PIDS(), cr = ids.filter(i => net[i] > 1), de = ids.filter(i => net[i] < -1);
+  const body = !cr.length ? '<div class="sdo ok">✅ Están a mano</div>' : de.map(d => { const c = cr.reduce((b, i) => net[i] > net[b] ? i : b, cr[0]); const v = Math.min(-net[d], net[c]); const cd = cobraDia(d); return `<div class="sdo">${dot(d)} <b>${personName(d)}</b> le debe <b class="big">${fmt(Math.round(v))}</b> a <b>${personName(c)}</b>${cd ? `<small class="mut"> · cobra el día ${cd}</small>` : ''}<button class="chp" data-act="csettle" data-f="${d}" data-t="${c}" data-a="${Math.round(v)}">Registrar pago</button></div>`; }).join('');
+  return `<div class="card"><div class="ch"><h2>Quién le debe a quién</h2></div>${body}<div class="hnt">Suma mes a mes lo que cada uno puso de su bolsillo para lo común contra lo que le tocaba${S().begin ? ' desde que arrancaron' : ' (últimos 12 meses)'}. Los pagos entre ustedes se restan.</div></div>`;
+}
 const accum = m => { const st = S().start; if (!st || !st.m || m < st.m) return null; const o = Object.fromEntries(PIDS().map(i => [i, cOf(i).sb != null && cOf(i).sb !== '' ? +cOf(i).sb || 0 : +st[i] || 0])); let x = st.m, n = 0; while (x <= m && n++ < 60) { const k = compute(x); PIDS().forEach(i => { o[i] += k.left[i]; }); x = addM(x, 1); } return o; };
 function startModal() {
   const st = S().start || { m: curMonth(), A: '', B: '' };
@@ -615,12 +657,12 @@ const ordRows = (col, arr) => { const o = (ui.rowO || {})[col]; if (!o) return a
 const dueTxt = (f, m) => { if (!f.due) return ''; if (m !== curMonth()) return ' · vence el ' + f.due; const d = f.due - new Date().getDate(); return d < 0 ? ' · venció el ' + f.due : d === 0 ? ' · vence hoy' : ' · vence el ' + f.due + ' (en ' + d + ' d)'; };
 const dueSoon = (f, m) => f.due && m === curMonth() && f.due - new Date().getDate() <= 3;
 const QA_ALL = [['addvar', '＋', 'Gasto'], ['addinc', '💵', 'Ingreso'], ['addfix', '📌', 'Fijo'], ['gtab-go', '🔔', 'Pagos'], ['m-goals', '🎯', 'Metas'], ['m-debts', '🤝', 'Deudas'], ['wa', '💬', 'WhatsApp'], ['go-rep', '📊', 'Reportes'], ['m-export', '📤', 'Exportar'], ['m-budgets', '📏', 'Presup.'], ['m-accts', '🏦', 'Cuentas']];
-function qaOk(k) { const ev = store.type === 'event', ad = canB(); return ({ addvar: has('gasto'), addinc: has('ingreso'), addfix: has('fijo'), 'gtab-go': true, 'm-goals': !ev, 'm-debts': !ev, wa: true, 'go-rep': true, 'm-export': true, 'm-budgets': ad, 'm-accts': !ev && myRole() !== 'viewer' })[k]; }
+function qaOk(k) { const ev = store.type === 'event', ad = canB(); return ({ addvar: has('gasto'), addinc: has('ingreso'), addfix: has('fijo'), 'gtab-go': true, 'm-goals': !ev, 'm-debts': !ev, wa: true, 'go-rep': true, 'm-export': canX(), 'm-budgets': ad, 'm-accts': !ev && canA() })[k]; }
 function qaList() { const hide = ui.qaH || [], ord = ui.qaO || []; const all = QA_ALL.filter(t => qaOk(t[0])); const rank = t => { const i = ord.indexOf(t[0]); return i < 0 ? 100 + QA_ALL.indexOf(t) : i; }; return [...all].sort((x, y) => rank(x) - rank(y)).map(t => ({ t, off: hide.includes(t[0]) })); }
 function qaTiles() {
   const ed = !!window.__qe, L = qaList();
   return `<div class="qa ${ed ? 'qedit' : ''}" data-qa>` + L.filter(x => !x.off).map(({ t }) => `<button class="qt" data-act="${t[0]}"><span>${t[1]}</span><small>${t[2]}</small>${ed ? `<i class="qx" data-qx="${t[0]}">✕</i>` : ''}</button>`).join('') + (ed ? `<button class="qt qadd" data-act="qa-add"><span>＋</span><small>Agregar</small></button><button class="qt qdone" data-act="qa-done"><span>✓</span><small>Listo</small></button>` : `<button class="qt cfgt" data-act="qa-edit" aria-label="Editar atajos"><span>✏️</span><small>Editar</small></button>`) + '</div>';
-}const PANELS = [['pone', 'Cada uno pone'], ['queda', 'Lo que le queda'], ['vars', 'Gastos variables comunes'], ['pagos', 'Próximos pagos'], ['metas', 'Metas'], ['ult', 'Últimos gastos'], ['priv', 'Mi espacio privado'], ['cats', 'Gastos por categoría'], ['deudas', 'Deudas'], ['anual', 'Balance del año']];
+}const PANELS = [['pone', 'Cada uno pone'], ['queda', 'Lo que le queda'], ['vars', 'Gastos variables comunes'], ['pagos', 'Próximos pagos'], ['metas', 'Metas'], ['ult', 'Últimos gastos'], ['priv', 'Mi espacio privado'], ['cats', 'Gastos por categoría'], ['saldo', 'Quién le debe a quién'], ['deudas', 'Deudas'], ['anual', 'Balance del año']];
 function panelList() { const ord = ui.pnO || []; const rank = p => { const i = ord.indexOf(p[0]); return i < 0 ? 100 + PANELS.indexOf(p) : i; }; return [...PANELS].filter(p => !(isSolo() && ['pone', 'deudas', 'priv'].includes(p[0]))).sort((x, y) => rank(x) - rank(y)).map(p => ({ p, off: (ui.pnH || []).includes(p[0]) })); }
 function privPanel(m) {
   const inc = incomesOf(m, mineOf('incomes')), fx = activeFixed(m, mineOf('fixed')), vs = mineOf('vars').filter(v => (v.date || '').slice(0, 7) === m), sm = l => l.reduce((s, x) => s + (x.amt || 0), 0);
@@ -631,7 +673,7 @@ function privPanel(m) {
 }
 function rangeBlock(m) {
   const rg = ui.rng || {}, on = rg.a || rg.b;
-  const ctl = `<details class="mini"${on ? ' open' : ''}><summary>Ver por fechas (del … al …)</summary><div class="two"><div class="fld"><label>Desde</label><input type="date" data-rng="a" value="${esc(rg.a || '')}"></div><div class="fld"><label>Hasta</label><input type="date" data-rng="b" value="${esc(rg.b || '')}"></div></div></details>`;
+  const ctl = `<div class="rngb"><button type="button" class="chp" data-act="period">📅 ${on ? 'Cambiar fechas' : 'Ver por fechas'}</button></div>`;
   if (!on) return ctl;
   const a0 = rg.a || (rg.b.slice(0, 7) + '-01'), b0 = rg.b || (rg.a.slice(0, 7) + '-31');
   const vs = store.vars.filter(v => v.date >= a0 && v.date <= b0), vt = vs.reduce((s, v) => s + v.amt, 0);
@@ -698,10 +740,10 @@ function vResumen() {
   ${ids.some(i => c.spentCommon[i]) ? note('dev', `A devolver desde la cuenta común: ${ids.filter(i => c.spentCommon[i]).map(i => personName(i) + ' ' + fmt(c.spentCommon[i])).join(' · ')}`) : ''}
   ${c.vc.slice(0, 5).map(v => li('vr-edit', v.id, '🧾', esc(v.desc) + (v.pd === false ? ' · sin pagar' : ''), esc(dm(v.date)) + ' · pagó ' + personName(v.paidBy), fmt(v.amt))).join('')}${c.vc.length > 5 ? `<button class="lnk" data-act="gtab-vars">Ver los ${c.vc.length}</button>` : ''}</div>`;
   pn.cats = c.vs.length ? `<div class="card"><h2>Gastos por categoría</h2>${catChart(c.vs)}</div>` : '';
-  const dopen = store.debts.filter(d => (d.amt || 0) - (d.paid || 0) > 0);
+  const dopen = store.debts.filter(d => !d.settle && (d.amt || 0) - (d.paid || 0) > 0);
   pn.deudas = dopen.length ? `<div class="card"><div class="ch"><h2>Deudas</h2><button class="chp" data-act="m-debts">Ver</button></div>${dopen.slice(0, 3).map(d => li('debt-edit', d.id, '🤝', esc(d.desc || 'Deuda'), 'prestó ' + personName(d.from), fmt(d.amt - (d.paid || 0)))).join('')}</div>` : '';
   pn.anual = yearCard(m);
-  pn.priv = privPanel(m); pn.pagos = nextPays; pn.metas = goalsC; pn.ult = lastVars;
+  pn.priv = privPanel(m); pn.saldo = isSolo() ? '' : saldoCard(m); pn.pagos = nextPays; pn.metas = goalsC; pn.ult = lastVars;
   return head + rangeBlock(m) + panelList().filter(x => !x.off).map(x => pn[x.p[0]] ? `<div class="pw s-${(ui.pnS || {})[x.p[0]] || 'n'}">${pn[x.p[0]]}</div>` : '').join('') + `<button class="pcfg" data-act="inicio-cfg"><span>⚙️</span> Personalizar paneles</button>`;
 }
 function detailModal() {
@@ -727,16 +769,16 @@ function incomeModal(id) {
   const rep0 = it.rep || 'once';
   openModal({
     title: old ? 'Editar ingreso' : 'Nuevo ingreso',
-    body: fld('¿De quién?', chips('p', [...pch(), ['C', '🏦 Conjunto']], it.p)) + fld('Concepto', inp('desc', it.desc, 'placeholder="Sueldo, aguinaldo, bono…"')) + fld('Monto', numInp('amt', it.amt, '0')) +
-      freqHTML(rep0, 0, old ? [['once', 'Una vez'], ['monthly', '🔁 Todos los meses']] : [['once', 'Una vez'], ['monthly', '🔁 Todos los meses'], ['cuotas', '🧩 En cuotas']], `<div data-sec="mo" class="${rep0 === 'monthly' ? '' : 'hid'}"><details class="mini"${it.to ? ' open' : ''}><summary>Hasta cuándo</summary>${fld('Hasta qué día', `<input type="date" name="to" value="${esc(eOf(it.td, it.to))}">`, 'Vacío = sigue todos los meses. Si te aumentan, poné “Hasta” a este y cargá uno nuevo.')}</details></div>`) +
-      sw('pv', pvOn(old), PVL) + fld('Desde qué día (primero o único)', `<input type="date" name="m" value="${esc(dOf(it.md, it.m))}">`) + sw('counts', it.counts !== false, 'Cuenta para repartir los gastos') + `<div class="hnt">Apagalo en ingresos únicos (aguinaldo, bono) si no querés que cambien el reparto.</div>`,
+    body: fld('¿De quién?', chips('p', [...pch(), ['C', '👥 ' + bothL()]], it.p)) + fld('Concepto', inp('desc', it.desc, 'placeholder="Sueldo, aguinaldo, bono…"')) + fld('Monto', numInp('amt', it.amt, '0')) +
+      freqHTML(rep0, 0, old ? [['once', '🍪 Eventual'], ['monthly', '🔁 Fijo mensual']] : [['once', '🍪 Eventual'], ['monthly', '🔁 Fijo mensual'], ['cuotas', '🧩 En cuotas']], `<div data-sec="mo" class="${rep0 === 'monthly' ? '' : 'hid'}">${endSw(!!it.to, eOf(it.td, it.to))}<div class="hnt">Si te aumentan, ponele fin a este y cargá uno nuevo.</div></div><div class="hnt" data-sec="ev" ${rep0 === 'once' ? '' : 'hidden'}>Eventual: entra cuando pasa (ventas, changas, tandas). Cargá uno cada vez que entre plata, sin repetir nada.</div>`) +
+      sw('pv', pvOn(old), PVL) + fld('Fecha (o a partir de cuándo)', `<input type="date" name="m" value="${esc(dOf(it.md, it.m))}">`) + sw('counts', it.counts !== false, 'Cuenta para repartir los gastos') + `<div class="hnt">Apagalo en ingresos únicos (aguinaldo, bono) si no querés que cambien el reparto.</div>`,
     onOpen: freqBind,
     actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(it.desc, () => rmItem('incomes', it.id)) }, delGrp('incomes', it), {
       label: 'Guardar', fn: el => {
         const amt = num(gv(el, 'amt')); if (!amt) { toast('Poné un monto'); return false; }
         const rep = gc(el, 'rep') || 'once', desc = gv(el, 'desc').trim() || 'Ingreso', md0 = gv(el, 'm') || dOf(it.md, it.m), m0 = md0.slice(0, 7), base = { ...it, p: gc(el, 'p') || 'A', counts: gb(el, 'counts') };
         if (rep === 'cuotas' && !old) { const q = readCuotas(el, amt), g = uid(); for (let k = 0; k < q.n; k++) saveItem('incomes', { ...base, id: uid(), grp: g, rep: 'once', desc: `${desc} (${k + 1}/${q.n})`, amt: q.per, m: addM(m0, k), md: k ? '' : md0 }); return; }
-        const td0 = rep === 'monthly' ? gv(el, 'to') : '';
+        const td0 = rep === 'monthly' && gb(el, 'hasend') ? gv(el, 'to') : '';
         saveItem('incomes', { ...base, desc, amt, m: m0, md: md0, rep, to: td0.slice(0, 7), td: td0 });
       }
     }].filter(Boolean)
@@ -750,7 +792,7 @@ function vGastos() {
   if (ui.gtab === 'vars') {
     const rg = ui.rng || {}, useR = rg.a || rg.b, list = store.vars.filter(v => useR ? ((!rg.a || v.date >= rg.a) && (!rg.b || v.date <= rg.b)) : (v.date || '').slice(0, 7) === m).sort((a, b) => a.date < b.date ? 1 : -1), listO = ordRows('vars', list);
     const tot = list.reduce((s, v) => s + v.amt, 0);
-    return seg + `<details class="mini"${useR ? ' open' : ''}><summary>Ver por fechas (del … al …)</summary><div class="two"><div class="fld"><label>Desde</label><input type="date" data-rng="a" value="${esc(rg.a || '')}"></div><div class="fld"><label>Hasta</label><input type="date" data-rng="b" value="${esc(rg.b || '')}"></div></div>${useR ? '<button class="lnk" data-act="rng-clear">Volver al mes</button>' : ''}</details>` + (list.length ? `<div class="card sum"><div class="mut">${useR ? 'Total del rango' : 'Total de ' + esc(mesLargo(m))}</div><div class="big">${fmt(tot)}</div></div>` : '') +
+    return seg + `<div class="rngb"><button type="button" class="chp" data-act="period">📅 ${useR ? 'Cambiar fechas' : 'Ver por fechas'}</button>${useR ? '<button type="button" class="lnk" data-act="rng-clear">Volver al mes</button>' : ''}</div>` + (list.length ? `<div class="card sum"><div class="mut">${useR ? 'Total del rango' : 'Total de ' + esc(mesLargo(m))}</div><div class="big">${fmt(tot)}</div></div>` : '') +
       (listO.map(v => li('vr-edit', v.id, '🧾', esc(v.desc) + (v.fid ? ' 📎' : '') + (v.pd === false ? ' · sin pagar' : ''), `${esc((v.date || '').slice(8, 10) + '/' + (v.date || '').slice(5, 7))} · ${esc(v.cat || 'Sin categoría')} · ${v.kind === 'comun' ? 'común' : 'personal'} · ${v.kind === 'comun' ? 'pagó ' + personName(v.paidBy) : personName(v.p)}`, fmt(v.amt)) + (v.pd === false ? `<button class="lnk" data-act="vr-tog" data-id="${esc(v.id)}">○ Marcar como pagado</button>` : '')).join('') ||
         empty('🛒', 'Sin gastos variables', 'Súper, farmacia, salidas… lo del día a día.', `<button class="btn" data-act="addvar">Agregar gasto</button>`));
   }
@@ -772,13 +814,13 @@ function fixedModal(id) {
       <div data-sec="per" class="${who0 === 'C' ? 'hid' : ''}">${sw('ded', it.ded !== false, 'Descontarlo de su ingreso antes de repartir')}<div class="hnt">Si es una deuda o gasto propio, se resta de lo que cobra antes de calcular cuánto aporta a lo común.</div></div>
       ${fld('Vence el día del mes (opcional)', numInp('due', it.due || '', 'Ej: 10'), 'Te marco en Inicio cuando falten 3 días o menos.')}
       <div data-sec="aum" class="${it.n ? 'hid' : ''}">${fld('Aumenta cada (meses)', numInp('aum', it.aum || '', 'Ej: 4'), 'Para contratos de alquiler. Vacío = no aumenta.')}<div class="two">${fld('Próximo aumento (fecha)', `<input type="date" name="next" value="${esc(dOf(it.nextd, it.next))}">`)}${fld('Aumento %', numInp('apct', it.apct || '', 'Ej: 12'))}</div><div class="hnt">Ponés el mes en que toca el PRÓXIMO aumento (aunque falten 2 meses) y de ahí se repite cada X meses. Antes de esa fecha rige el monto de arriba. Si el % cambia, editá el monto y la fecha.</div></div>
-      ${sw('pv', pvOn(old), PVL)}${fld('Desde (fecha de inicio)', `<input type="date" name="from" value="${esc(dOf(it.fd, it.from))}">`)}<details class="mini"${it.to ? ' open' : ''}><summary>Hasta cuándo</summary>${fld('Hasta (fecha)', `<input type="date" name="to" value="${esc(eOf(it.td, it.to))}">`, 'En cuotas se calcula solo. Si el alquiler sube: poné “Hasta” al viejo y creá uno nuevo con “Desde”.')}</details>`,
+      ${sw('pv', pvOn(old), PVL)}${fld('Desde (fecha de inicio)', `<input type="date" name="from" value="${esc(dOf(it.fd, it.from))}">`)}<div data-sec="fend" class="${it.n ? 'hid' : ''}">${endSw(!!it.to, eOf(it.td, it.to))}</div><div class="hnt">En cuotas el fin se calcula solo. Si el alquiler sube: ponele fin al viejo y creá uno nuevo.</div>`,
     onOpen: el => { freqBind(el); el.addEventListener('chip', () => { const w = gc(el, 'who'), o = gc(el, 'ov'); el.querySelector('[data-sec=com]').classList.toggle('hid', w !== 'C'); el.querySelector('[data-sec=per]').classList.toggle('hid', w === 'C'); el.querySelector('[data-sec=pct]').classList.toggle('hid', o !== 'custom'); }); },
     actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(it.desc, () => rmItem('fixed', it.id)) }, {
       label: 'Guardar', fn: el => {
         const amt = num(gv(el, 'amt')); if (!amt) { toast('Poné un monto'); return false; }
         const w = gc(el, 'who') || 'C', common = w === 'C', cu = gc(el, 'rep') === 'cuotas';
-        let fd = gv(el, 'from'), td = gv(el, 'to'), from = fd.slice(0, 7), to = td.slice(0, 7), amt2 = amt, n; if (cu) { const q = readCuotas(el, amt); n = q.n; amt2 = q.per; from = from || ui.month; to = addM(from, n - 1); td = ''; }
+        let fd = gv(el, 'from'), td = gb(el, 'hasend') ? gv(el, 'to') : '', from = fd.slice(0, 7), to = td.slice(0, 7), amt2 = amt, n; if (cu) { const q = readCuotas(el, amt); n = q.n; amt2 = q.per; from = from || ui.month; to = addM(from, n - 1); td = ''; }
         saveItem('fixed', { ...it, n, desc: gv(el, 'desc').trim() || 'Gasto', amt: amt2, kind: common ? 'comun' : (it.kind === 'deuda' ? 'deuda' : 'personal'), p: common ? (it.p || 'A') : w, ov: common ? (gc(el, 'ov') || 'def') : 'def', pctA: Math.min(100, Math.max(0, num(gv(el, 'pctA')))), ded: common ? true : gb(el, 'ded'), from, to, fd, td, aum: cu ? 0 : Math.round(num(gv(el, 'aum'))) || 0, next: cu ? '' : gv(el, 'next').slice(0, 7), nextd: cu ? '' : gv(el, 'next'), apct: num(gv(el, 'apct')) || 0, due: Math.min(31, Math.max(0, Math.round(num(gv(el, 'due'))) || 0)) });
       }
     }].filter(Boolean)
@@ -794,7 +836,7 @@ function varModal(id) {
     body: fld('Concepto', inp('desc', it.desc, 'placeholder="Súper, farmacia, salida…"')) + fld('Monto', numInp('amt', it.amt, '0')) + (old ? '' : freqHTML('once', 0, [['once', 'Una vez'], ['cuotas', '🧩 En cuotas']])) +
       fld('Categoría (escribí la que quieras)', inp('cat', it.cat, 'placeholder="Comida"') + sugs('cat', cats)) +
       fld('Fecha', `<input type="date" name="date" value="${esc(it.date)}">`) + fileFld('file', it.fid) +
-      sw('pv', pvOn(old), PVL) + `<div class="${S().ownSel === false ? 'hid' : ''}">${fld('¿De quién es?', chips('kind', [['comun', '👫 Conjunto'], ['personal', '👤 De una persona']], S().ownSel === false ? 'comun' : it.kind))}</div>` +
+      sw('pv', pvOn(old), PVL) + `<div class="${S().ownSel === false ? 'hid' : ''}">${fld('¿De quién es?', chips('kind', [['comun', '👥 ' + bothL()], ['personal', '👤 De una persona']], S().ownSel === false ? 'comun' : it.kind))}</div>` +
       fld('¿Quién lo pagó?', chips('who', [...pch(), ['C', '🏦 Cuenta común']], who0)) + sw('paid', it.pd !== false, 'Ya está pagado') + `<div class="hnt" data-h="c">Si lo pagó uno con su plata, queda “a devolver” desde la cuenta común.</div>`,
     onOpen: el => { const sync = () => { const per = gc(el, 'kind') === 'personal'; const c = el.querySelector('.chips[data-name=who] .chip[data-v=C]'); c.classList.toggle('hid', per); if (per && c.classList.contains('on')) { c.classList.remove('on'); el.querySelector('.chips[data-name=who] .chip[data-v=A]').classList.add('on'); } el.querySelector('[data-h=c]').classList.toggle('hid', per); }; sync(); freqBind(el); el.addEventListener('chip', sync); },
     actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(it.desc, () => rmItem('vars', it.id)) }, delGrp('vars', it), {
@@ -849,7 +891,7 @@ function yearCard(m) {
   const bars = ms.map((x, i) => `<rect x="${i * bw + 3}" y="${H - inc[i] / mx * H}" width="${bw / 2 - 3}" height="${inc[i] / mx * H}" rx="3" fill="var(--ok)"/><rect x="${i * bw + bw / 2}" y="${H - gas[i] / mx * H}" width="${bw / 2 - 3}" height="${gas[i] / mx * H}" rx="3" fill="var(--bad)"/><text x="${i * bw + bw / 2}" y="${H + 12}" font-size="9" text-anchor="middle" fill="var(--mut)">${x.slice(5)}</text>`).join('');
   const rate = fxRate() || 0, usd = n => rate ? ' · US$ ' + Math.round(n / rate).toLocaleString('es-AR') : '';
   const row = (p, i, g) => `<div class="kv"><span>${dot(p)} ${personName(p)}</span><b>ganó ${fmt(i)} · gastó ${fmt(g)} · ahorró ${pc(i > 0 ? (i - g) / i : NaN)}</b></div>`;
-  return `<div class="card"><h2>📈 Balance de ${y}</h2><svg viewBox="0 0 ${W} ${H + 16}" width="100%" role="img" aria-label="Ingresos y gastos por mes">${bars}</svg><div class="mut sm"><span class="ok">■</span> ingresos <span class="bad">■</span> gastos</div>${PIDS().map(p => row(p, T.i[p] || 0, T.g[p] || 0)).join('')}<div class="kv"><span>Conjuntos</span><b>${fmt(T.j)}</b></div><div class="mut sm">Total del año: ganaron ${fmt(sumP(T.i) + T.j)}${usd(sumP(T.i) + T.j)} · gastaron ${fmt(sumP(T.g))}${usd(sumP(T.g))}</div></div>`;
+  return `<div class="card"><h2>📈 Balance de ${y}</h2><svg viewBox="0 0 ${W} ${H + 16}" width="100%" role="img" aria-label="Ingresos y gastos por mes">${bars}</svg><div class="mut sm"><span class="ok">■</span> ingresos <span class="bad">■</span> gastos</div>${PIDS().map(p => row(p, T.i[p] || 0, T.g[p] || 0)).join('')}<div class="kv"><span>${bothL()}</span><b>${fmt(T.j)}</b></div><div class="mut sm">Total del año: ganaron ${fmt(sumP(T.i) + T.j)}${usd(sumP(T.i) + T.j)} · gastaron ${fmt(sumP(T.g))}${usd(sumP(T.g))}</div></div>`;
 }
 function vReportes() {
   const m = ui.month, P = S(), c = compute(m);
@@ -910,8 +952,8 @@ function vMas() {
   ${!ev && view ? sec('Plata y privacidad', [ow ? row('start', '🏁', 'Saldo inicial y reinicio', S().start ? 'Desde ' + monthLabel(S().start.m) : 'Empezar a contar de cero') : '', ow ? row('priv', '🔒', 'Privacidad total', S().privOn ? 'Activada: cada uno ve solo lo suyo' : 'Apagada: vos ves lo de la otra persona') : '', bu || ro === 'viewer' ? row('budgets', '📏', 'Presupuesto por categoría', 'Aviso cuando te pasás') : '']) : ''}
   ${ow ? sec('Personas y roles', [row('share', '👥', 'Personas, roles y permisos', 'Quién entra y qué puede hacer, ítem por ítem')]) : ''}
   ${ad ? sec('Datos y control', [row('log', '🕵️', 'Actividad', 'Quién cargó, editó o borró qué'), row('backup', '💾', 'Respaldo', 'Copiar o importar tus datos')]) : ''}</details>` : ''}
-  ${!ev && view ? sec('Plata', [row('goals', '🎯', 'Metas de ahorro', 'Cuánto falta y cuánto por mes'), row('debts', '🤝', 'Deudas entre ustedes', 'Quién prestó y cuánto falta'), ro !== 'viewer' ? row('accts', '🏦', 'Cuentas y ahorros', 'Saldo anotado a mano, privado si querés') : '']) : ''}
-  ${sec('Datos', [row('export', '📤', 'Exportar a Excel', 'Archivo CSV con todos los movimientos'), !ad && has('act') ? row('log', '🕵️', 'Actividad', 'Quién cargó, editó o borró qué') : ''])}
+  ${!ev && view ? sec('Plata', [row('goals', '🎯', 'Metas de ahorro', 'Cuánto falta y cuánto por mes'), row('debts', '🤝', 'Deudas entre ustedes', 'Quién prestó y cuánto falta'), canA() ? row('accts', '🏦', 'Cuentas y ahorros', 'Saldo anotado a mano, privado si querés') : '']) : ''}
+  ${sec('Datos', [canX() ? row('export', '📤', 'Exportar a Excel', 'Archivo CSV con todos los movimientos') : '', !ad && has('bak') ? row('backup', '💾', 'Respaldo', 'Copiar o importar tus datos') : '', !ad && has('act') ? row('log', '🕵️', 'Actividad', 'Quién cargó, editó o borró qué') : ''])}
   ${sec('En este teléfono', [row('fx', '💵', 'Cotización del dólar', usdOn() ? 'Viendo en dólares · $' + Math.round(fxRate()) : 'Elegí cuál usar y tocá $ arriba'), row('look', '🎨', 'Apariencia', 'Colores, fondos y letra'), row('help', '🪄', 'Guía paso a paso', 'Cómo funciona la app')])}
   ${accC}
   ${backend.demo ? '' : sec('Cuenta', [row('out', '🚪', 'Cerrar sesión', esc(session.email))])}</div>`;
@@ -922,8 +964,8 @@ function periodModal() {
   const pre = [['Este mes', m + '-01', m + '-' + pad(last)], ['1 al 15', m + '-01', m + '-15'], ['16 a fin de mes', m + '-16', m + '-' + pad(last)], ['Últimos 30 días', d30, todayStr()]];
   openModal({
     title: '📅 Período',
-    body: `<div class="mn2"><button type="button" class="btn sec" data-pm="-1">‹</button><b>${esc(monthLabel(m))}</b><button type="button" class="btn sec" data-pm="1">›</button></div><div class="chips">${pre.map(p => `<button type="button" class="chip" data-pre="${p[1]}|${p[2]}">${p[0]}</button>`).join('')}</div><div class="two" style="margin-top:12px">${fld('Desde', `<input type="date" name="a" value="${esc(rg.a || '')}">`)}${fld('Hasta', `<input type="date" name="b" value="${esc(rg.b || '')}">`)}</div><p class="mut sm">Ingresos y fijos se siguen calculando por mes; los gastos variables y el resumen de Inicio usan tus fechas.</p>`,
-    onOpen: el => el.addEventListener('click', e => { const pm = e.target.closest('[data-pm]'); if (pm) { ui.rng = {}; ui.month = pm.dataset.pm === '1' ? nextMonth(ui.month) : prevMonth(ui.month); setUI(); closeModal(); render(); periodModal(); return; } const b = e.target.closest('[data-pre]'); if (!b) return; const [x, z] = b.dataset.pre.split('|'); el.querySelector('[name=a]').value = x; el.querySelector('[name=b]').value = z; }),
+    body: `<div class="mn2"><button type="button" class="btn sec" data-pm="-1">‹</button><b>${esc(monthLabel(m))}</b><button type="button" class="btn sec" data-pm="1">›</button></div><div class="chips">${pre.map(p => `<button type="button" class="chip" data-pre="${p[1]}|${p[2]}">${p[0]}</button>`).join('')}</div><div style="margin-top:12px">${rangeField('a', 'b', rg.a, rg.b)}</div><p class="mut sm">Ingresos y fijos se siguen calculando por mes; los gastos variables y el resumen de Inicio usan tus fechas.</p>`,
+    onOpen: el => el.addEventListener('click', e => { const pm = e.target.closest('[data-pm]'); if (pm) { ui.rng = {}; ui.month = pm.dataset.pm === '1' ? nextMonth(ui.month) : prevMonth(ui.month); setUI(); closeModal(); render(); periodModal(); return; } const b = e.target.closest('[data-pre]'); if (!b) return; const [x, z] = b.dataset.pre.split('|'); el.querySelector('[name=a]').value = x; el.querySelector('[name=b]').value = z; const bx = el.querySelector('[data-rp]'); bx.dataset.m = x.slice(0, 7); rpDraw(bx); }),
     actions: [{ label: 'Todo el mes', cls: 'sec', fn: () => { ui.rng = {}; setUI(); render(); } }, { label: 'Aplicar', fn: el => { const a_ = gv(el, 'a'), b_ = gv(el, 'b'); ui.rng = (a_ || b_) ? { a: a_, b: b_ } : {}; if (a_ || b_) ui.month = (a_ || b_).slice(0, 7); setUI(); render(); } }]
   });
 }
@@ -945,7 +987,7 @@ function namesModal(draft) {
   openModal({
     title: 'Nombres y textos',
     body: `<div class="nhead"><button type="button" class="emb" data-emoji>${esc(v('emoji', P.emoji))}</button><input type="hidden" name="emoji" value="${esc(v('emoji', P.emoji))}">${fld('Nombre', inp('title', v('title', P.title)))}${fld('Moneda', `<select name="currency">${opts.map(o => `<option value="${esc(o[0])}" ${o[0] === cur ? 'selected' : ''}>${esc(o[1])}</option>`).join('')}</select>`)}</div>` +
-      (ev ? `<div class="two">${fld('Desde', `<input type="date" name="start" value="${esc(P.start || '')}">`)}${fld('Hasta', `<input type="date" name="end" value="${esc(P.end || '')}">`)}</div>` + fld('Días del evento (separados por coma)', inp('days', (P.days || []).join(', ')), 'Si cambiás las fechas, los días se arman solos. Podés escribirlos a mano también.') :
+      (ev ? rangeField('start', 'end', P.start, P.end, 'Tocá el día de inicio y después el de fin.') + fld('Días del evento (separados por coma)', inp('days', (P.days || []).join(', ')), 'Si cambiás las fechas, los días se arman solos. Podés escribirlos a mano también.') :
         fld('Empieza el', `<input type="date" name="cstart" value="${esc(P.begin || '')}">`, 'Podés cargar antes de esta fecha. Dejalo vacío si ya empezó.') + `<h3 class="sub">Personas</h3>${person('A', v('nameA', P.nameA), v('colorA', P.colorA))}${isSolo() ? '' : person('B', v('nameB', P.nameB), v('colorB', P.colorB))}${xs.map(personX).join('')}<button type="button" class="addp" data-addp>＋ Agregar persona</button>`) +
       `<details class="mini"><summary>Categorías de gasto</summary>${fld('Una por coma', inp('cats', v('cats', (P.categories || []).join(', '))), 'Sirven para ordenar los gastos y armar presupuestos y reportes. Es opcional.')}</details>` +
       `<details class="mini"><summary>Nombre de las pestañas</summary><div class="two">${tabs.map(k => fld(esc(defLabels()[k]), inp('lbl_' + k, tabLabel(k)))).join('')}</div></details>`,
@@ -1242,7 +1284,7 @@ function goalModal(id) {
   });
 }
 function debtsModal() {
-  const ad = isAdmin() || has('deuda'), dl = store.debts.filter(d => !d.priv || isAdmin() || d.cb === session.email), open = dl.filter(d => (d.paid || 0) < d.amt);
+  const ad = isAdmin() || has('deuda'), dl = store.debts.filter(d => !d.settle && (!d.priv || isAdmin() || d.cb === session.email)), open = dl.filter(d => (d.paid || 0) < d.amt);
   const nets = Object.fromEntries(PIDS().map(i => [i, 0])); open.forEach(d => { const r = d.amt - (d.paid || 0), ot = PIDS().filter(i => i !== d.from), to = d.to && d.to !== d.from && PIDS().includes(d.to) ? [d.to] : ot; if (nets[d.from] !== undefined) nets[d.from] += r; to.forEach(i => { nets[i] -= r / to.length; }); }); const net = Object.values(nets).some(x => Math.abs(x) > 0.5) ? 1 : 0;
   openModal({
     title: '🤝 Deudas entre ustedes',
@@ -1418,6 +1460,7 @@ const ACT = {
   'menu-reparto': () => methodModal(), 'm-reparto': () => methodModal(), 'menu-names': () => namesModal(), 'm-names': () => namesModal(),
   'm-look': () => lookModal(), 'm-share': () => shareModal(), 'm-backup': () => backupModal(), 'm-help': () => startTour(), tour: () => startTour(), 'm-goals': () => goalsModal(), 'm-fx': () => fxModal(), 'fx-add': () => fxAddModal(), cur: () => toggleUsd(), 'm-debts': () => debtsModal(), 'm-accts': () => acctsModal(), 'm-start': () => startModal(), 'm-priv': () => openModal({ title: '🔒 Privacidad total', body: `<p>Apagada (hoy): lo que marquen como privado lo ve su dueño y también vos, como administrador.</p><p>Activada: cada uno ve solo lo suyo privado. Ni el dueño de la app puede verlo.</p>` + sw('on', !!S().privOn, 'Activar privacidad total'), actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, { label: 'Guardar', fn: el => { S().privOn = gb(el, 'on'); backend.saveSettings(); render(); } }] }), 'mine-edit': t => { const [k, id] = t.dataset.id.split(':'); ({ incomes: incomeModal, fixed: fixedModal, vars: varModal, debts: debtModal, goals: goalModal })[k](id); }, 'priv-new': t => { pvDef = true; try { ({ incomes: incomeModal, fixed: fixedModal, vars: varModal, debts: debtModal, goals: goalModal, accts: acctModal })[t.dataset.k](); } finally { pvDef = false; } }, 'acct-edit': t => acctModal(t.dataset.id), 'inicio-cfg': () => inicioCfg(), 'qa-edit': () => { window.__qe = true; render(); }, 'qa-done': () => { window.__qe = false; render(); }, 'qa-add': () => { const hid = qaList().filter(x => x.off); if (!hid.length) return toast('Ya tenés todos los atajos'); openModal({ title: 'Agregar atajos', body: `<div class="qa">${hid.map(({ t }) => `<button class="qt" data-addqa="${t[0]}"><span>${t[1]}</span><small>${t[2]}</small></button>`).join('')}</div>`, onOpen: el => el.addEventListener('click', e => { const b = e.target.closest('[data-addqa]'); if (!b) return; ui.qaH = (ui.qaH || []).filter(k => k !== b.dataset.addqa); setUI(); closeModal(); render(); }), actions: [{ label: 'Cerrar', cls: 'sec', fn: () => { } }] }); }, period: () => periodModal(), 'rng-clear': () => { ui.rng = {}; setUI(); render(); }, 'm-budgets': () => budgetsModal(), 'm-export': () => exportCSV(), 'm-log': () => logModal(), 'goal-edit': t => goalModal(t.dataset.id), 'debt-edit': t => debtModal(t.dataset.id), noop: () => { }, 'go-rep': () => { ui.tab = 'reportes'; setUI(); render(); }, 'm-out': () => backend.logout()
 };
+ACT.csettle = t => coupleSettle(t.dataset.f, t.dataset.t, +t.dataset.a);
 document.addEventListener('click', e => { if (modalEl && modalEl.contains(e.target)) return; const t = e.target.closest('[data-act]'); if (t && ACT[t.dataset.act]) ACT[t.dataset.act](t, e); });
 
 /* ================= backend local (demo) ================= */
@@ -1526,7 +1569,7 @@ async function firebaseBackend(cfg) {
       mergeSettings(d.settings, store.type); store.members = d.members || []; store.roles = d.roles || {}; store.perms = d.perms || {}; store.rolesDef = d.rolesDef || {}; store.roleOf = d.roleOf || {}; store.names = d.names || {}; store.contacts = d.contacts || {}; store.owner = d.owner || (d.members || [])[0] || ''; store.hhName = d.name || '';
       session.mode = 'app'; session.msg = '';
       { let lc = lsGet('cuentas-contact', null); const mc = (store.contacts || {})[session.email]; if (mc && !lsGet('cuentas-sync-in', 0)) { lsSet('cuentas-sync-in', 1); if (mc.pic && !lsGet('cuentas-avatar', '')) lsSet('cuentas-avatar', mc.pic); if (mc.nm && !lsGet('cuentas-myname', '')) lsSet('cuentas-myname', mc.nm); if (!lc) { lc = { tel: mc.tel || '', bday: mc.bday || '' }; lsSet('cuentas-contact', lc); } }
-        if (lc) { lc = { col: (mc || {}).col || '', sb: (mc || {}).sb ?? '', ...lc, pic: lsGet('cuentas-avatar', ''), nm: lsGet('cuentas-myname', '') }; if ((lc.tel || lc.bday || lc.pic || lc.nm) && (!mc || mc.tel !== lc.tel || mc.bday !== lc.bday || (mc.pic || '') !== lc.pic || (mc.nm || '') !== lc.nm || (mc.col || '') !== (lc.col || '') || (mc.sb ?? '') !== (lc.sb ?? '')) && window.__ctSync !== id) { window.__ctSync = id; be.setContact(session.email, lc); } } else if (lsGet('cuentas-avatar', '') && !mc && window.__ctSync !== id) { window.__ctSync = id; be.setContact(session.email, { tel: '', bday: '', pic: lsGet('cuentas-avatar', ''), nm: lsGet('cuentas-myname', '') }); } scheduleRender(); }
+        if (lc) { lc = { col: (mc || {}).col || '', sb: (mc || {}).sb ?? '', ...lc, pic: lsGet('cuentas-avatar', ''), nm: lsGet('cuentas-myname', '') }; if ((lc.tel || lc.bday || lc.pic || lc.nm) && (!mc || mc.tel !== lc.tel || mc.bday !== lc.bday || (mc.pic || '') !== lc.pic || (mc.nm || '') !== lc.nm || (mc.col || '') !== (lc.col || '') || (mc.sb ?? '') !== (lc.sb ?? '')) && window.__ctSync !== id) { window.__ctSync = id; be.setContact(session.email, lc); } } else if ((lsGet('cuentas-avatar', '') || lsGet('cuentas-myname', '')) && !mc && window.__ctSync !== id) { window.__ctSync = id; be.setContact(session.email, { tel: '', bday: '', pic: lsGet('cuentas-avatar', ''), nm: lsGet('cuentas-myname', '') }); } scheduleRender(); }
       scheduleRender(); migrateAccts();
     }, e => { console.error(e); }));
     COLS.forEach(col => unsubs.push(fsM.onSnapshot(fsM.collection(db, 'households', id, col), snap => {

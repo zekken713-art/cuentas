@@ -370,3 +370,13 @@ body.selmode .fab{display:none}body.selmode main{padding-bottom:170px}
 .mem .cl{display:block;opacity:.8}
 .row2 a.btn{text-decoration:none}
 .tabbar[hidden]{display:none}
+.cpic{width:20px;height:20px;border-radius:50%;object-fit:cover;vertical-align:-5px;margin-right:6px}
+
+.rp{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:10px;margin-bottom:12px}
+.rpn{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}.rpn button{border:0;background:var(--line);width:34px;height:34px;border-radius:50%;font-size:18px;color:var(--ink)}
+.rpg{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;text-align:center}.rpw{font-style:normal;font-size:11px;color:var(--mut);padding:4px 0}
+.rpd{border:0;background:transparent;height:38px;border-radius:12px;font-size:14px;color:var(--ink)}.rpd.td{font-weight:700;color:var(--accent)}
+.rpd.mid{background:color-mix(in srgb,var(--accent) 16%,transparent);border-radius:0}.rpd.st,.rpd.en{background:var(--grad,var(--accent));color:#fff}.rpd.st{border-radius:12px 0 0 12px}.rpd.en{border-radius:0 12px 12px 0}.rpd.st.en{border-radius:12px}
+.rps{text-align:center;font-size:13px;color:var(--mut);margin-top:8px}.rngb{display:flex;gap:10px;align-items:center;margin-bottom:10px}
+.cuo{background:color-mix(in srgb,var(--accent) 8%,transparent);border-radius:16px;padding:12px 12px 2px;margin-bottom:12px}
+.sdo{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 0}.sdo .big{font-size:18px}.sdo .chp{margin-left:auto}.sdo.ok{color:var(--ok);font-weight:600}
