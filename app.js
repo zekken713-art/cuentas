@@ -73,10 +73,10 @@ const EXTRA = () => S().extra || [];
 const isSolo = () => store.type !== 'event' && (S() || {}).nPeople === '1' && !EXTRA().length;
 const PIDS = () => isSolo() ? ['A'] : ['A', 'B', ...EXTRA().map(e => e.id)];
 const cOf = p => { try { return (store.contacts || {})[emailOf(p)] || {}; } catch (e) { return {}; } };
-const nm = p => (p !== 'C' && cOf(p).nm) || nm0(p);
+const nm = p => { if (p === 'C') return nm0(p); const c = cOf(p), b = nm0(p); return c.nm || (/^Persona \d+$/.test(b) && c.gn ? String(c.gn).split(' ')[0] : b); };
 const nm0 = p => p === 'A' ? S().nameA : p === 'B' ? S().nameB : ((EXTRA().find(e => e.id === p) || {}).name || (p === 'C' ? 'Cuenta común' : 'Cuenta común'));
 const bothL = () => PIDS().length > 2 ? 'Todos' : 'Ambos';
-const pch = () => PIDS().map(i => [i, (cOf(i).pic ? `<img class="cpic" src="${esc(cOf(i).pic)}" alt="" referrerpolicy="no-referrer">` : '') + esc(nm(i))]);
+const pch = () => PIDS().map(i => [i, ((cOf(i).pic || cOf(i).gp) ? `<img class="cpic" src="${esc(cOf(i).pic || cOf(i).gp)}" alt="" referrerpolicy="no-referrer">` : '') + esc(nm(i))]);
 const sumP = o => PIDS().reduce((q, i) => q + (o[i] || 0), 0);
 const cur = () => S().currency || '$';
 const FXT = { mine: '📒 Mi promedio', oficial: 'Oficial', blue: 'Blue', bolsa: 'MEP', contadoconliqui: 'CCL', tarjeta: 'Tarjeta', mayorista: 'Mayorista' };
@@ -93,6 +93,21 @@ async function fxLoad(force) {
   try { const l = await fetch('https://dolarapi.com/v1/dolares').then(r => r.json()), r = {}; l.forEach(x => { if (x.casa && x.venta) r[x.casa] = x.venta; }); fxData = { t: Date.now(), r }; lsSet('cuentas-fx', fxData); render(); if (force) toast('Cotización actualizada'); }
   catch (e) { if (force) toast('No pude traer la cotización'); }
 }
+/* ---------- Monedas libres ---------- */
+const CUR_MAIN = ['ARS', 'USD', 'EUR', 'BRL', 'UYU', 'CLP', 'COP', 'MXN', 'PYG', 'BOB', 'PEN', 'GBP', 'JPY', 'CNY', 'CAD', 'CHF'];
+const CUR_SYM = { ARS: '$', USD: 'US$', EUR: '€', BRL: 'R$', UYU: '$U', MXN: 'MX$', PYG: '₲', BOB: 'Bs', PEN: 'S/', GBP: '£', JPY: '¥', CNY: 'CN¥', CAD: 'CA$' };
+const CUR_NAME = { ARS: 'Peso argentino', USD: 'Dólar', EUR: 'Euro', BRL: 'Real', UYU: 'Peso uruguayo', CLP: 'Peso chileno', COP: 'Peso colombiano', MXN: 'Peso mexicano', PYG: 'Guaraní', BOB: 'Boliviano', PEN: 'Sol', GBP: 'Libra', JPY: 'Yen', CNY: 'Yuan', CAD: 'Dólar canadiense', CHF: 'Franco suizo' };
+let fxAll = lsGet('cuentas-fx2', { t: 0, r: {} });
+async function fxLoad2(force) { if (!force && Date.now() - fxAll.t < 6 * 3600e3 && Object.keys(fxAll.r).length) return; try { const j = await fetch('https://open.er-api.com/v6/latest/USD').then(r => r.json()); if (j && j.rates) { fxAll = { t: Date.now(), r: j.rates }; lsSet('cuentas-fx2', fxAll); } } catch (e) { } }
+const arsPerUsd = () => rateOf(fxT()) || fxAll.r.ARS || 0;
+const autoRate = c => { const v = c === 'ARS' ? 1 : c === 'USD' ? arsPerUsd() : (fxAll.r[c] && arsPerUsd() ? arsPerUsd() / fxAll.r[c] : 0); return v ? Math.round(v * 10000) / 10000 : 0; };
+const curSym = c => CUR_SYM[c] || c;
+const curAmt = it => it.cur && it.cur !== 'ARS' && it.amt0 ? it.amt0 : it.amt;
+const nfmt = n => (+n || 0).toLocaleString('es-AR', { maximumFractionDigits: 2 });
+const curTag = it => it && it.cur && it.cur !== 'ARS' && it.amt0 ? ` · ${curSym(it.cur)} ${nfmt(it.amt0)}` : '';
+const curSel = (cur, rate) => { const c = cur || 'ARS', known = CUR_MAIN.includes(c); return `<div class="fld curf"><label>Moneda</label><select name="cur">${CUR_MAIN.map(k => `<option value="${k}" ${k === c ? 'selected' : ''}>${k} · ${CUR_NAME[k]}</option>`).join('')}<option value="OTRA" ${known ? '' : 'selected'}>✏️ Otra (escribir)</option></select></div><div data-sec="curx" class="${known ? 'hid' : ''}">${fld('Nombre de la moneda', inp('curx', known ? '' : c, 'placeholder="Ej: patacones"'))}</div><div data-sec="rt" class="${c === 'ARS' ? 'hid' : ''}">${fld('Cotización (pesos por 1 de esa moneda)', numInp('rate', rate || '', 'Ej: 1500'), 'Se completa sola con la cotización del día. Podés cambiarla.')}</div>`; };
+const curBind = el => { const sel = el.querySelector('[name=cur]'); if (!sel) return; const rt = el.querySelector('[name=rate]'); const upd = () => { const c = sel.value; el.querySelector('[data-sec=curx]').classList.toggle('hid', c !== 'OTRA'); el.querySelector('[data-sec=rt]').classList.toggle('hid', c === 'ARS'); }; const fill = () => { const c = sel.value; if (c !== 'ARS' && c !== 'OTRA' && !num(rt.value)) { const r = autoRate(c); if (r) rt.value = String(r).replace('.', ','); } }; sel.addEventListener('change', () => { const c = sel.value; if (c !== 'OTRA') rt.value = c === 'ARS' ? '' : (autoRate(c) ? String(autoRate(c)).replace('.', ',') : ''); upd(); fxLoad2().then(fill); }); upd(); fxLoad2().then(fill); };
+const readCur = el => { const s = el.querySelector('[name=cur]'); if (!s) return { cur: 'ARS', rate: 1 }; let c = s.value; if (c === 'OTRA') c = (gv(el, 'curx') || '').trim() || 'OTRA'; if (c === 'ARS') return { cur: 'ARS', rate: 1 }; const r = num(gv(el, 'rate')) || autoRate(c); if (!r) { toast('Poné la cotización de ' + c); return null; } return { cur: c, rate: r }; };
 function fxModal() {
   const T = fxT(), hh = fxData.t ? new Date(fxData.t) : null;
   openModal({
@@ -558,7 +573,7 @@ function selDecor() {
   const n = Object.keys(SEL.ids).length;
   bar.innerHTML = `<div class="sb-top"><span class="sb-n">${n}</span><b>${n === 1 ? 'seleccionado' : 'seleccionados'}</b><span class="sp"></span><button data-act="sel-all">Todos</button><button class="done" data-act="sel-off">Listo</button></div><div class="sb-acts">${SELA[SEL.k].filter(([a]) => selOk(a)).map(([a, i, l]) => `<button class="${a === 'del' ? 'dg' : ''}" data-act="sel-do" data-a="${a}" ${n ? '' : 'disabled'}><span>${i}</span>${l}</button>`).join('')}</div>`;
 }
-document.addEventListener('click', e => { if (!SEL.on || modalEl) return; const r = e.target.closest('.li[data-id]'); if (!r || SW_COL[r.dataset.act] !== SEL.k) return; e.preventDefault(); e.stopPropagation(); const id = r.dataset.id; if (SEL.ids[id]) delete SEL.ids[id]; else SEL.ids[id] = 1; selDecor(); }, true);
+document.addEventListener('click', e => { if (!SEL.on || modalEl) return; if (Date.now() - (window.__lpSel || 0) < 300) { e.preventDefault(); e.stopPropagation(); return; } const r = e.target.closest('.li[data-id]'); if (!r || SW_COL[r.dataset.act] !== SEL.k) return; e.preventDefault(); e.stopPropagation(); const id = r.dataset.id; if (SEL.ids[id]) delete SEL.ids[id]; else SEL.ids[id] = 1; selDecor(); }, true);
 function selDo(a) {
   const ids = Object.keys(SEL.ids), k = SEL.k, m = ui.month; if (!ids.length) return toast('Elegí al menos uno');
   const items = store[k].filter(x => ids.includes(x.id)), done = msg => { SEL.ids = {}; toast(msg); render(); };
@@ -642,8 +657,22 @@ function saldoCard(m) {
 const accum = m => { const st = S().start; if (!st || !st.m || m < st.m) return null; const o = Object.fromEntries(PIDS().map(i => [i, cOf(i).sb != null && cOf(i).sb !== '' ? +cOf(i).sb || 0 : +st[i] || 0])); let x = st.m, n = 0; while (x <= m && n++ < 60) { const k = compute(x); PIDS().forEach(i => { o[i] += k.left[i]; }); x = addM(x, 1); } return o; };
 function startModal() {
   const st = S().start || { m: curMonth(), A: '', B: '' };
-  openModal({ title: '🏁 Saldo inicial y reinicio', body: fld('Empezar a contar desde', `<input type="month" name="m" value="${esc(st.m)}">`, 'No se borra nada: los meses anteriores quedan guardados y se ven en Reportes. Desde este mes se suma lo que sobra de cada mes al saldo inicial de cada uno.') + PIDS().map(i => fld('Saldo inicial de ' + personName(i), numInp('s_' + i, st[i], '0'))).join(''),
-    actions: [S().start && { label: 'Quitar', cls: 'danger', fn: () => { delete S().start; backend.saveSettings(); render(); } }, { label: 'Cancelar', cls: 'sec', fn: () => { } }, { label: 'Guardar', fn: el => { S().start = { m: gv(el, 'm') || curMonth(), ...Object.fromEntries(PIDS().map(i => [i, num(gv(el, 's_' + i))])) }; backend.saveSettings(); render(); } }].filter(Boolean) });
+  const rowH = (p, a) => { a = a || {}; const c = a.cur || 'ARS', known = CUR_MAIN.includes(c); return `<div class="arow" data-p="${p}"><input class="an" placeholder="Cuenta (Banco, efectivo…)" value="${esc(a.name || '')}"><select class="ac">${CUR_MAIN.map(k => `<option value="${k}" ${k === c ? 'selected' : ''}>${k}</option>`).join('')}<option value="OTRA" ${known ? '' : 'selected'}>Otra…</option></select><input class="ax ${known ? 'hid' : ''}" placeholder="Moneda (ej: patacones)" value="${esc(known ? '' : c)}"><input class="aa" inputmode="decimal" placeholder="Saldo" value="${a.amt0 != null && a.amt0 !== '' ? esc(String(a.amt0).replace('.', ',')) : ''}"><input class="ar ${c === 'ARS' ? 'hid' : ''}" inputmode="decimal" placeholder="Cotización en pesos" value="${a.rate && c !== 'ARS' ? esc(String(a.rate).replace('.', ',')) : ''}"><button type="button" class="axb" aria-label="Quitar">✕</button></div>`; };
+  const list = p => (st.accts || []).filter(a => a.p === p).length ? st.accts.filter(a => a.p === p) : (+st[p] ? [{ name: 'Saldo inicial', cur: 'ARS', amt0: +st[p], rate: 1 }] : [{}]);
+  openModal({ title: '🏁 Saldo inicial y reinicio', body: fld('Empezar a contar desde', `<input type="month" name="m" value="${esc(st.m)}">`, 'No se borra nada: los meses anteriores quedan guardados y se ven en Reportes. Desde este mes se suma lo que sobra de cada mes al saldo inicial de cada uno.') + PIDS().map(i => `<h3 class="sub">${dot(i)} ${personName(i)}</h3><div data-box="${i}">${list(i).map(a => rowH(i, a)).join('')}</div><button type="button" class="chp addacct" data-p="${i}">＋ Agregar cuenta o moneda</button>`).join('') + '<div class="hnt">Cada persona puede tener varias cuentas y cada una en su moneda (pesos, dólares, reales o la que quieras). Todo se suma en pesos con la cotización.</div>',
+    onOpen: el => {
+      el.addEventListener('click', e => { const ad = e.target.closest('.addacct'); if (ad) { el.querySelector(`[data-box="${ad.dataset.p}"]`).insertAdjacentHTML('beforeend', rowH(ad.dataset.p, {})); return; } const x = e.target.closest('.axb'); if (x) x.closest('.arow').remove(); });
+      el.addEventListener('change', e => { const sel = e.target.closest('.ac'); if (!sel) return; const r = sel.closest('.arow'), c = sel.value, rt = r.querySelector('.ar'); r.querySelector('.ax').classList.toggle('hid', c !== 'OTRA'); rt.classList.toggle('hid', c === 'ARS'); if (c !== 'OTRA') rt.value = c === 'ARS' ? '' : (autoRate(c) ? String(autoRate(c)).replace('.', ',') : ''); fxLoad2().then(() => { if (c !== 'ARS' && c !== 'OTRA' && !num(rt.value) && autoRate(c)) rt.value = String(autoRate(c)).replace('.', ','); }); });
+    },
+    actions: [S().start && { label: 'Quitar', cls: 'danger', fn: () => { delete S().start; backend.saveSettings(); render(); } }, { label: 'Cancelar', cls: 'sec', fn: () => { } }, {
+      label: 'Guardar', fn: el => {
+        const accts = []; let bad = '';
+        el.querySelectorAll('.arow').forEach(r => { const a0 = num(r.querySelector('.aa').value); if (!a0) return; let c = r.querySelector('.ac').value; if (c === 'OTRA') c = r.querySelector('.ax').value.trim() || 'OTRA'; const rate = c === 'ARS' ? 1 : (num(r.querySelector('.ar').value) || autoRate(c)); if (!rate) { bad = c; return; } accts.push({ p: r.dataset.p, name: r.querySelector('.an').value.trim() || 'Cuenta', cur: c, amt0: a0, rate, amt: Math.round(a0 * rate * 100) / 100 }); });
+        if (bad) { toast('Poné la cotización de ' + bad); return false; }
+        const tot = Object.fromEntries(PIDS().map(i => [i, Math.round(accts.filter(a => a.p === i).reduce((q, a) => q + a.amt, 0) * 100) / 100]));
+        S().start = { m: gv(el, 'm') || curMonth(), ...tot, accts }; backend.saveSettings(); render();
+      }
+    }].filter(Boolean) });
 }
 function paidOf(m) {
   const ids = PIDS(), o = { C: 0 }; ids.forEach(i => { o[i] = 0; o['c' + i] = 0; });
@@ -760,7 +789,7 @@ function vIngresos() {
   const m = ui.month, list = ordRows('incomes', incomesOf(m)), c = compute(m);
   const prevHas = store.incomes.some(i => i.m === prevMonth(m) && i.rep !== 'monthly');
   return `${list.length ? `<div class="segrow"><span class="sp"></span>${selBtn()}</div>` : ''}${list.length ? `<div class="card sum"><div class="duo">${PIDS().map(p => `<div>${dot(p)}<span class="who">${personName(p)}</span><div class="big">${fmt(c.tot[p])}</div></div>`).join('')}</div></div>` : ''}
-  ${list.map(i => li('inc-edit', i.id, dot(i.p), esc(i.desc), `${personName(i.p)}${i.rep === 'monthly' ? ' · todos los meses' : ''}${i.counts ? '' : ' · no cuenta para repartir'}`, fmt(i.amt))).join('') ||
+  ${list.map(i => li('inc-edit', i.id, dot(i.p), esc(i.desc), `${personName(i.p)}${i.rep === 'monthly' ? ' · todos los meses' : ''}${i.counts ? '' : ' · no cuenta para repartir'}${curTag(i)}`, fmt(i.amt))).join('') ||
     empty('💵', 'Sin ingresos en ' + esc(mesLargo(m)), 'Cargá lo que cobra cada uno para calcular el reparto.', `<button class="btn" data-act="addinc">Agregar ingreso</button>`)}
   ${prevHas && !list.length ? `<button class="btn sec wide" data-act="inc-copy">Copiar los de ${esc(mesLargo(prevMonth(m)))}</button>` : ''}`;
 }
@@ -769,17 +798,17 @@ function incomeModal(id) {
   const rep0 = it.rep || 'once';
   openModal({
     title: old ? 'Editar ingreso' : 'Nuevo ingreso',
-    body: fld('¿De quién?', chips('p', [...pch(), ['C', '👥 ' + bothL()]], it.p)) + fld('Concepto', inp('desc', it.desc, 'placeholder="Sueldo, aguinaldo, bono…"')) + fld('Monto', numInp('amt', it.amt, '0')) +
+    body: fld('¿De quién?', chips('p', [...pch(), ['C', '👥 ' + bothL()]], it.p)) + fld('Concepto', inp('desc', it.desc, 'placeholder="Sueldo, aguinaldo, bono…"')) + fld('Monto', numInp('amt', curAmt(it), '0')) + curSel(it.cur, it.rate) +
       freqHTML(rep0, 0, old ? [['once', '🍪 Eventual'], ['monthly', '🔁 Fijo mensual']] : [['once', '🍪 Eventual'], ['monthly', '🔁 Fijo mensual'], ['cuotas', '🧩 En cuotas']], `<div data-sec="mo" class="${rep0 === 'monthly' ? '' : 'hid'}">${endSw(!!it.to, eOf(it.td, it.to))}<div class="hnt">Si te aumentan, ponele fin a este y cargá uno nuevo.</div></div><div class="hnt" data-sec="ev" ${rep0 === 'once' ? '' : 'hidden'}>Eventual: entra cuando pasa (ventas, changas, tandas). Cargá uno cada vez que entre plata, sin repetir nada.</div>`) +
       sw('pv', pvOn(old), PVL) + fld('Fecha (o a partir de cuándo)', `<input type="date" name="m" value="${esc(dOf(it.md, it.m))}">`) + sw('counts', it.counts !== false, 'Cuenta para repartir los gastos') + `<div class="hnt">Apagalo en ingresos únicos (aguinaldo, bono) si no querés que cambien el reparto.</div>`,
-    onOpen: freqBind,
+    onOpen: el => { freqBind(el); curBind(el); },
     actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(it.desc, () => rmItem('incomes', it.id)) }, delGrp('incomes', it), {
       label: 'Guardar', fn: el => {
-        const amt = num(gv(el, 'amt')); if (!amt) { toast('Poné un monto'); return false; }
+        const amt0 = num(gv(el, 'amt')); if (!amt0) { toast('Poné un monto'); return false; } const cx = readCur(el); if (!cx) return false; const amt = Math.round(amt0 * cx.rate * 100) / 100, CP = { cur: cx.cur, rate: cx.rate, amt0 };
         const rep = gc(el, 'rep') || 'once', desc = gv(el, 'desc').trim() || 'Ingreso', md0 = gv(el, 'm') || dOf(it.md, it.m), m0 = md0.slice(0, 7), base = { ...it, p: gc(el, 'p') || 'A', counts: gb(el, 'counts') };
-        if (rep === 'cuotas' && !old) { const q = readCuotas(el, amt), g = uid(); for (let k = 0; k < q.n; k++) saveItem('incomes', { ...base, id: uid(), grp: g, rep: 'once', desc: `${desc} (${k + 1}/${q.n})`, amt: q.per, m: addM(m0, k), md: k ? '' : md0 }); return; }
+        if (rep === 'cuotas' && !old) { const q = readCuotas(el, amt), g = uid(); for (let k = 0; k < q.n; k++) saveItem('incomes', { ...base, id: uid(), grp: g, rep: 'once', desc: `${desc} (${k + 1}/${q.n})`, amt: q.per, ...CP, amt0: Math.round(q.per / cx.rate * 100) / 100, m: addM(m0, k), md: k ? '' : md0 }); return; }
         const td0 = rep === 'monthly' && gb(el, 'hasend') ? gv(el, 'to') : '';
-        saveItem('incomes', { ...base, desc, amt, m: m0, md: md0, rep, to: td0.slice(0, 7), td: td0 });
+        saveItem('incomes', { ...base, desc, amt, ...CP, m: m0, md: md0, rep, to: td0.slice(0, 7), td: td0 });
       }
     }].filter(Boolean)
   });
@@ -793,13 +822,13 @@ function vGastos() {
     const rg = ui.rng || {}, useR = rg.a || rg.b, list = store.vars.filter(v => useR ? ((!rg.a || v.date >= rg.a) && (!rg.b || v.date <= rg.b)) : (v.date || '').slice(0, 7) === m).sort((a, b) => a.date < b.date ? 1 : -1), listO = ordRows('vars', list);
     const tot = list.reduce((s, v) => s + v.amt, 0);
     return seg + `<div class="rngb"><button type="button" class="chp" data-act="period">📅 ${useR ? 'Cambiar fechas' : 'Ver por fechas'}</button>${useR ? '<button type="button" class="lnk" data-act="rng-clear">Volver al mes</button>' : ''}</div>` + (list.length ? `<div class="card sum"><div class="mut">${useR ? 'Total del rango' : 'Total de ' + esc(mesLargo(m))}</div><div class="big">${fmt(tot)}</div></div>` : '') +
-      (listO.map(v => li('vr-edit', v.id, '🧾', esc(v.desc) + (v.fid ? ' 📎' : '') + (v.pd === false ? ' · sin pagar' : ''), `${esc((v.date || '').slice(8, 10) + '/' + (v.date || '').slice(5, 7))} · ${esc(v.cat || 'Sin categoría')} · ${v.kind === 'comun' ? 'común' : 'personal'} · ${v.kind === 'comun' ? 'pagó ' + personName(v.paidBy) : personName(v.p)}`, fmt(v.amt)) + (v.pd === false ? `<button class="lnk" data-act="vr-tog" data-id="${esc(v.id)}">○ Marcar como pagado</button>` : '')).join('') ||
+      (listO.map(v => li('vr-edit', v.id, '🧾', esc(v.desc) + (v.fid ? ' 📎' : '') + (v.pd === false ? ' · sin pagar' : ''), `${esc((v.date || '').slice(8, 10) + '/' + (v.date || '').slice(5, 7))} · ${esc(v.cat || 'Sin categoría')} · ${v.kind === 'comun' ? 'común' : 'personal'} · ${v.kind === 'comun' ? 'pagó ' + personName(v.paidBy) : personName(v.p)}${curTag(v)}`, fmt(v.amt)) + (v.pd === false ? `<button class="lnk" data-act="vr-tog" data-id="${esc(v.id)}">○ Marcar como pagado</button>` : '')).join('') ||
         empty('🛒', 'Sin gastos variables', 'Súper, farmacia, salidas… lo del día a día.', `<button class="btn" data-act="addvar">Agregar gasto</button>`));
   }
   const act = new Set(activeFixed(m).map(f => f.id)), list = [...store.fixed].sort((a, b) => (act.has(b.id) - act.has(a.id)) || (a.kind === 'comun' ? -1 : 1) - (b.kind === 'comun' ? -1 : 1));
   const common = activeFixed(m).filter(f => f.kind === 'comun').reduce((s, f) => s + f.amt, 0);
   return seg + (list.length ? `<div class="card sum"><div class="mut">Fijos comunes de ${esc(mesLargo(m))}</div><div class="big">${fmt(common)}</div></div>` : '') +
-    (list.map(f => { const py = payOf('fx', f.id, m); return `<div class="lw">${li('fx-edit', f.id, f.kind === 'comun' ? '🏠' : dot(f.p), esc(f.desc), `${kindTxt(f)}${f.n ? (act.has(f.id) ? ' · cuota ' + (mdiff(f.from, m) + 1) + '/' + f.n : ' · ' + f.n + ' cuotas desde ' + esc(monthLabel(f.from))) : ' · todos los meses' + (f.from ? ' desde ' + esc(monthLabel(f.from)) : '') + (f.to ? ' hasta ' + esc(monthLabel(f.to)) : '')}${f.aum && f.next ? ' · sube ' + (f.apct || 0) + '% cada ' + f.aum + ' m (próx. ' + esc(monthLabel(f.next)) + ')' : ''}${act.has(f.id) ? '' : ' · no corre este mes'}`, fmt(fxAmt(f, m)), act.has(f.id) ? '' : 'off')}${act.has(f.id) ? `<button class="payrow ${py ? 'done' : ''}" data-act="fx-pay" data-id="${f.id}">${py ? '✓ Pagado por ' + personName(py.by) + (py.date ? ' · ' + dm(py.date) : '') + (py.fid ? ' · 📎 comprobante' : '') : '○ Marcar como pagado'}</button>` : ''}</div>`; }).join('') ||
+    (list.map(f => { const py = payOf('fx', f.id, m); return `<div class="lw">${li('fx-edit', f.id, f.kind === 'comun' ? '🏠' : dot(f.p), esc(f.desc), `${kindTxt(f)}${f.n ? (act.has(f.id) ? ' · cuota ' + (mdiff(f.from, m) + 1) + '/' + f.n : ' · ' + f.n + ' cuotas desde ' + esc(monthLabel(f.from))) : ' · todos los meses' + (f.from ? ' desde ' + esc(monthLabel(f.from)) : '') + (f.to ? ' hasta ' + esc(monthLabel(f.to)) : '')}${f.aum && f.next ? ' · sube ' + (f.apct || 0) + '% cada ' + f.aum + ' m (próx. ' + esc(monthLabel(f.next)) + ')' : ''}${act.has(f.id) ? '' : ' · no corre este mes'}${curTag(f)}`, fmt(fxAmt(f, m)), act.has(f.id) ? '' : 'off')}${act.has(f.id) ? `<button class="payrow ${py ? 'done' : ''}" data-act="fx-pay" data-id="${f.id}">${py ? '✓ Pagado por ' + personName(py.by) + (py.date ? ' · ' + dm(py.date) : '') + (py.fid ? ' · 📎 comprobante' : '') : '○ Marcar como pagado'}</button>` : ''}</div>`; }).join('') ||
       empty('🏠', 'Sin gastos fijos', 'Alquiler, internet, gimnasio, cuotas… lo que se repite cada mes.', `<button class="btn" data-act="addfix">Agregar gasto fijo</button>`));
 }
 function fixedModal(id) {
@@ -807,21 +836,22 @@ function fixedModal(id) {
   const who0 = it.kind === 'comun' ? 'C' : it.p;
   openModal({
     title: old ? 'Editar gasto fijo' : 'Nuevo gasto fijo',
-    body: fld('Concepto', inp('desc', it.desc, 'placeholder="Alquiler, internet, gimnasio…"')) + fld('Monto (por mes o por cuota)', numInp('amt', it.amt, '0')) +
+    body: fld('Concepto', inp('desc', it.desc, 'placeholder="Alquiler, internet, gimnasio…"')) + fld('Monto (por mes o por cuota)', numInp('amt', curAmt(it), '0')) + curSel(it.cur, it.rate) +
       freqHTML(it.n ? 'cuotas' : 'monthly', it.n, [['monthly', '🔁 Todos los meses'], ['cuotas', '🧩 En cuotas']]) +
       fld('¿Quién lo paga?', chips('who', [['C', '👫 Todos'], ...pch()], who0)) +
       `<div data-sec="com" class="${who0 === 'C' ? '' : 'hid'}">${fld('¿Cómo se reparte?', chips('ov', [['def', 'Como el resto'], ['prop', 'Según ingresos'], ['half', '50 y 50'], ['custom', 'Otro %']], it.ov || 'def'))}<div data-sec="pct" class="${it.ov === 'custom' ? '' : 'hid'}">${fld('% que paga ' + nA(), numInp('pctA', it.pctA ?? 50, '50'), 'El resto lo paga ' + nB() + '.')}</div></div>
       <div data-sec="per" class="${who0 === 'C' ? 'hid' : ''}">${sw('ded', it.ded !== false, 'Descontarlo de su ingreso antes de repartir')}<div class="hnt">Si es una deuda o gasto propio, se resta de lo que cobra antes de calcular cuánto aporta a lo común.</div></div>
       ${fld('Vence el día del mes (opcional)', numInp('due', it.due || '', 'Ej: 10'), 'Te marco en Inicio cuando falten 3 días o menos.')}
       <div data-sec="aum" class="${it.n ? 'hid' : ''}">${fld('Aumenta cada (meses)', numInp('aum', it.aum || '', 'Ej: 4'), 'Para contratos de alquiler. Vacío = no aumenta.')}<div class="two">${fld('Próximo aumento (fecha)', `<input type="date" name="next" value="${esc(dOf(it.nextd, it.next))}">`)}${fld('Aumento %', numInp('apct', it.apct || '', 'Ej: 12'))}</div><div class="hnt">Ponés el mes en que toca el PRÓXIMO aumento (aunque falten 2 meses) y de ahí se repite cada X meses. Antes de esa fecha rige el monto de arriba. Si el % cambia, editá el monto y la fecha.</div></div>
-      ${sw('pv', pvOn(old), PVL)}${fld('Desde (fecha de inicio)', `<input type="date" name="from" value="${esc(dOf(it.fd, it.from))}">`)}<div data-sec="fend" class="${it.n ? 'hid' : ''}">${endSw(!!it.to, eOf(it.td, it.to))}</div><div class="hnt">En cuotas el fin se calcula solo. Si el alquiler sube: ponele fin al viejo y creá uno nuevo.</div>`,
-    onOpen: el => { freqBind(el); el.addEventListener('chip', () => { const w = gc(el, 'who'), o = gc(el, 'ov'); el.querySelector('[data-sec=com]').classList.toggle('hid', w !== 'C'); el.querySelector('[data-sec=per]').classList.toggle('hid', w === 'C'); el.querySelector('[data-sec=pct]').classList.toggle('hid', o !== 'custom'); }); },
+      ${fileFld('inv', (invOf(it.id, ui.month) || {}).fid, 'Factura de ' + esc(mesLargo(ui.month)) + ' (foto, captura o PDF)')}${invHist(it.id)}${sw('pv', pvOn(old), PVL)}${fld('Desde (fecha de inicio)', `<input type="date" name="from" value="${esc(dOf(it.fd, it.from))}">`)}<div data-sec="fend" class="${it.n ? 'hid' : ''}">${endSw(!!it.to, eOf(it.td, it.to))}</div><div class="hnt">En cuotas el fin se calcula solo. Si el alquiler sube: ponele fin al viejo y creá uno nuevo.</div>`,
+    onOpen: el => { freqBind(el); curBind(el); el.addEventListener('chip', () => { const w = gc(el, 'who'), o = gc(el, 'ov'); el.querySelector('[data-sec=com]').classList.toggle('hid', w !== 'C'); el.querySelector('[data-sec=per]').classList.toggle('hid', w === 'C'); el.querySelector('[data-sec=pct]').classList.toggle('hid', o !== 'custom'); }); },
     actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(it.desc, () => rmItem('fixed', it.id)) }, {
-      label: 'Guardar', fn: el => {
-        const amt = num(gv(el, 'amt')); if (!amt) { toast('Poné un monto'); return false; }
+      label: 'Guardar', fn: async el => {
+        const amt0 = num(gv(el, 'amt')); if (!amt0) { toast('Poné un monto'); return false; } const cx = readCur(el); if (!cx) return false; const amt = Math.round(amt0 * cx.rate * 100) / 100, CP = { cur: cx.cur, rate: cx.rate, amt0 };
+        await saveInv(el, it.id, ui.month);
         const w = gc(el, 'who') || 'C', common = w === 'C', cu = gc(el, 'rep') === 'cuotas';
         let fd = gv(el, 'from'), td = gb(el, 'hasend') ? gv(el, 'to') : '', from = fd.slice(0, 7), to = td.slice(0, 7), amt2 = amt, n; if (cu) { const q = readCuotas(el, amt); n = q.n; amt2 = q.per; from = from || ui.month; to = addM(from, n - 1); td = ''; }
-        saveItem('fixed', { ...it, n, desc: gv(el, 'desc').trim() || 'Gasto', amt: amt2, kind: common ? 'comun' : (it.kind === 'deuda' ? 'deuda' : 'personal'), p: common ? (it.p || 'A') : w, ov: common ? (gc(el, 'ov') || 'def') : 'def', pctA: Math.min(100, Math.max(0, num(gv(el, 'pctA')))), ded: common ? true : gb(el, 'ded'), from, to, fd, td, aum: cu ? 0 : Math.round(num(gv(el, 'aum'))) || 0, next: cu ? '' : gv(el, 'next').slice(0, 7), nextd: cu ? '' : gv(el, 'next'), apct: num(gv(el, 'apct')) || 0, due: Math.min(31, Math.max(0, Math.round(num(gv(el, 'due'))) || 0)) });
+        saveItem('fixed', { ...it, n, desc: gv(el, 'desc').trim() || 'Gasto', amt: amt2, ...CP, amt0: Math.round(amt2 / cx.rate * 100) / 100, kind: common ? 'comun' : (it.kind === 'deuda' ? 'deuda' : 'personal'), p: common ? (it.p || 'A') : w, ov: common ? (gc(el, 'ov') || 'def') : 'def', pctA: Math.min(100, Math.max(0, num(gv(el, 'pctA')))), ded: common ? true : gb(el, 'ded'), from, to, fd, td, aum: cu ? 0 : Math.round(num(gv(el, 'aum'))) || 0, next: cu ? '' : gv(el, 'next').slice(0, 7), nextd: cu ? '' : gv(el, 'next'), apct: num(gv(el, 'apct')) || 0, due: Math.min(31, Math.max(0, Math.round(num(gv(el, 'due'))) || 0)) });
       }
     }].filter(Boolean)
   });
@@ -833,34 +863,37 @@ function varModal(id) {
   const who0 = it.kind === 'comun' ? it.paidBy : it.p;
   openModal({
     title: old ? 'Editar gasto' : 'Nuevo gasto',
-    body: fld('Concepto', inp('desc', it.desc, 'placeholder="Súper, farmacia, salida…"')) + fld('Monto', numInp('amt', it.amt, '0')) + (old ? '' : freqHTML('once', 0, [['once', 'Una vez'], ['cuotas', '🧩 En cuotas']])) +
+    body: fld('Concepto', inp('desc', it.desc, 'placeholder="Súper, farmacia, salida…"')) + fld('Monto', numInp('amt', curAmt(it), '0')) + curSel(it.cur, it.rate) + (old ? '' : freqHTML('once', 0, [['once', 'Una vez'], ['cuotas', '🧩 En cuotas']])) +
       fld('Categoría (escribí la que quieras)', inp('cat', it.cat, 'placeholder="Comida"') + sugs('cat', cats)) +
-      fld('Fecha', `<input type="date" name="date" value="${esc(it.date)}">`) + fileFld('file', it.fid) +
+      fld('Fecha', `<input type="date" name="date" value="${esc(it.date)}">`) + fileFld('file', it.fid, 'Factura o ticket (foto, captura o PDF)') + fileFld('file2', it.fid2, 'Cupón de pago (opcional)') +
       sw('pv', pvOn(old), PVL) + `<div class="${S().ownSel === false ? 'hid' : ''}">${fld('¿De quién es?', chips('kind', [['comun', '👥 ' + bothL()], ['personal', '👤 De una persona']], S().ownSel === false ? 'comun' : it.kind))}</div>` +
       fld('¿Quién lo pagó?', chips('who', [...pch(), ['C', '🏦 Cuenta común']], who0)) + sw('paid', it.pd !== false, 'Ya está pagado') + `<div class="hnt" data-h="c">Si lo pagó uno con su plata, queda “a devolver” desde la cuenta común.</div>`,
-    onOpen: el => { const sync = () => { const per = gc(el, 'kind') === 'personal'; const c = el.querySelector('.chips[data-name=who] .chip[data-v=C]'); c.classList.toggle('hid', per); if (per && c.classList.contains('on')) { c.classList.remove('on'); el.querySelector('.chips[data-name=who] .chip[data-v=A]').classList.add('on'); } el.querySelector('[data-h=c]').classList.toggle('hid', per); }; sync(); freqBind(el); el.addEventListener('chip', sync); },
+    onOpen: el => { const sync = () => { const per = gc(el, 'kind') === 'personal'; const c = el.querySelector('.chips[data-name=who] .chip[data-v=C]'); c.classList.toggle('hid', per); if (per && c.classList.contains('on')) { c.classList.remove('on'); el.querySelector('.chips[data-name=who] .chip[data-v=A]').classList.add('on'); } el.querySelector('[data-h=c]').classList.toggle('hid', per); }; sync(); freqBind(el); curBind(el); el.addEventListener('chip', sync); },
     actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(it.desc, () => rmItem('vars', it.id)) }, delGrp('vars', it), {
       label: 'Guardar', fn: async el => {
-        const amt = num(gv(el, 'amt')); if (!amt) { toast('Poné un monto'); return false; }
+        const amt0 = num(gv(el, 'amt')); if (!amt0) { toast('Poné un monto'); return false; } const cx = readCur(el); if (!cx) return false; const amt = Math.round(amt0 * cx.rate * 100) / 100, CP = { cur: cx.cur, rate: cx.rate, amt0 };
         const kind = gc(el, 'kind') || 'comun', w = gc(el, 'who') || 'A', date = gv(el, 'date') || it.date;
-        const fid = await saveFile(el, 'file', it.fid);
+        const fid = await saveFile(el, 'file', it.fid), fid2 = await saveFile(el, 'file2', it.fid2);
         ui.month = date.slice(0, 7); setUI();
-        if (!old && gc(el, 'rep') === 'cuotas') { const q = readCuotas(el, amt), g = uid(), dd = date.slice(8, 10); const dsc = gv(el, 'desc').trim() || 'Gasto'; for (let k = 0; k < q.n; k++) saveItem('vars', { ...it, id: uid(), grp: g, fid: k ? '' : fid, desc: `${dsc} (${k + 1}/${q.n})`, cat: gv(el, 'cat').trim(), amt: q.per, date: addM(date.slice(0, 7), k) + '-' + String(Math.min(+dd, 28)).padStart(2, '0'), kind, pd: gb(el, 'paid'), paidBy: kind === 'comun' ? w : 'A', p: kind === 'comun' ? (it.p || 'A') : (PIDS().includes(w) ? w : 'A') }); return; }
-        saveItem('vars', { ...it, fid, desc: gv(el, 'desc').trim() || 'Gasto', cat: gv(el, 'cat').trim(), amt, date, kind, pd: gb(el, 'paid'), paidBy: kind === 'comun' ? w : 'A', p: kind === 'comun' ? (it.p || 'A') : (PIDS().includes(w) ? w : 'A') });
+        if (!old && gc(el, 'rep') === 'cuotas') { const q = readCuotas(el, amt), g = uid(), dd = date.slice(8, 10); const dsc = gv(el, 'desc').trim() || 'Gasto'; for (let k = 0; k < q.n; k++) saveItem('vars', { ...it, id: uid(), grp: g, fid: k ? '' : fid, desc: `${dsc} (${k + 1}/${q.n})`, cat: gv(el, 'cat').trim(), amt: q.per, ...CP, amt0: Math.round(q.per / cx.rate * 100) / 100, date: addM(date.slice(0, 7), k) + '-' + String(Math.min(+dd, 28)).padStart(2, '0'), kind, pd: gb(el, 'paid'), paidBy: kind === 'comun' ? w : 'A', p: kind === 'comun' ? (it.p || 'A') : (PIDS().includes(w) ? w : 'A') }); return; }
+        saveItem('vars', { ...it, fid, fid2, desc: gv(el, 'desc').trim() || 'Gasto', cat: gv(el, 'cat').trim(), amt, ...CP, date, kind, pd: gb(el, 'paid'), paidBy: kind === 'comun' ? w : 'A', p: kind === 'comun' ? (it.p || 'A') : (PIDS().includes(w) ? w : 'A') });
       }
     }].filter(Boolean)
   });
 }
 
+const invOf = (ref, m) => store.pays.find(p => p.kind === 'inv' && p.ref === ref && p.m === m);
+const invHist = ref => { const l = store.pays.filter(p => p.kind === 'inv' && p.ref === ref && p.fid).sort((a, b) => a.m < b.m ? 1 : -1); return l.length ? `<div class="fld"><label>🧾 Historial de facturas</label><div class="invh">${l.map(p => `<button type="button" class="chp" data-view="${esc(p.fid)}">${esc(monthLabel(p.m))}</button>`).join('')}</div></div>` : ''; };
+async function saveInv(el, ref, m) { const cur = invOf(ref, m), fid = await saveFile(el, 'inv', cur && cur.fid); if (fid && (!cur || cur.fid !== fid)) backend.upsert('pays', { ...(cur || { id: uid(), kind: 'inv', ref, m }), fid, date: todayStr() }); }
 const payOf = (kind, ref, m) => store.pays.find(p => p.kind === kind && p.ref === ref && p.m === m);
 function fxPayModal(id) {
   const f = store.fixed.find(x => x.id === id); if (!f) return; const m = ui.month, py = payOf('fx', id, m);
   openModal({
     title: esc(f.desc) + ' · ' + esc(mesLargo(m)),
     body: `<p class="mut">Monto: <b>${fmt(fxAmt(f, m))}</b> · ${kindTxt(f)}</p>` + fld('¿Quién lo pagó?', chips('by', [...pch(), ['C', '🏦 Cuenta común']], py ? py.by : (f.kind === 'comun' ? 'A' : f.p))) +
-      fld('Fecha de pago', `<input type="date" name="date" value="${esc(py ? py.date : todayStr())}">`) + fileFld('file', py && py.fid) + fld('Nota (opcional)', inp('note', py ? py.note : '', 'placeholder="Ej: pagado por Mercado Pago"')),
+      fld('Fecha de pago', `<input type="date" name="date" value="${esc(py ? py.date : todayStr())}">`) + fileFld('inv', (invOf(id, m) || {}).fid, 'Factura de este mes') + fileFld('file', py && py.fid, 'Cupón o comprobante de pago') + invHist(id) + fld('Nota (opcional)', inp('note', py ? py.note : '', 'placeholder="Ej: pagado por Mercado Pago"')),
     actions: [py && { label: 'Quitar pago', cls: 'danger', fn: () => { if (py.fid) backend.delFile(py.fid); backend.remove('pays', py.id); } }, {
-      label: 'Guardar', fn: async el => { const fid = await saveFile(el, 'file', py && py.fid); backend.upsert('pays', { ...(py || { id: uid(), kind: 'fx', ref: id, m }), by: gc(el, 'by') || 'A', date: gv(el, 'date'), note: gv(el, 'note').trim(), fid, amt: fxAmt(f, m) }); }
+      label: 'Guardar', fn: async el => { await saveInv(el, id, m); const fid = await saveFile(el, 'file', py && py.fid); backend.upsert('pays', { ...(py || { id: uid(), kind: 'fx', ref: id, m }), by: gc(el, 'by') || 'A', date: gv(el, 'date'), note: gv(el, 'note').trim(), fid, amt: fxAmt(f, m) }); }
     }].filter(Boolean)
   });
 }
@@ -1289,7 +1322,7 @@ function debtsModal() {
   openModal({
     title: '🤝 Deudas entre ustedes',
     body: (open.length ? `<div class="card sum"><div class="mut">Saldo neto</div><div class="big">${net === 0 ? 'Están a mano' : ''}</div>${net === 0 ? '' : PIDS().filter(i => Math.abs(nets[i]) > 0.5).map(i => `<div class="mut">${dot(i)} ${personName(i)}: ${nets[i] > 0 ? 'le deben ' : 'debe '}<b>${fmt(Math.abs(nets[i]))}</b></div>`).join('')}</div>` : '') +
-      (dl.map(d => li(ad ? 'debt-edit' : 'noop', d.id, (d.paid || 0) >= d.amt ? '✅' : (d.priv ? '🔒' : '🤝'), esc(d.desc || 'Préstamo'), `${personName(d.from)} prestó · devuelto ${fmt(d.paid || 0)} de ${fmt(d.amt)}${d.date ? ' · ' + esc(dm(d.date)) : ''}`, fmt(Math.max(0, d.amt - (d.paid || 0))))).join('') || empty('🤝', 'Sin deudas', 'Anotá lo que se prestan para no perder la cuenta.')),
+      (dl.map(d => li(ad ? 'debt-edit' : 'noop', d.id, (d.paid || 0) >= d.amt ? '✅' : (d.priv ? '🔒' : '🤝'), esc(d.desc || 'Préstamo'), `${personName(d.from)} prestó · devuelto ${fmt(d.paid || 0)} de ${fmt(d.amt)}${curTag(d)}${d.date ? ' · ' + esc(dm(d.date)) : ''}`, fmt(Math.max(0, d.amt - (d.paid || 0))))).join('') || empty('🤝', 'Sin deudas', 'Anotá lo que se prestan para no perder la cuenta.')),
     actions: [{ label: 'Cerrar', cls: 'sec', fn: () => { } }, ad && { label: '＋ Nueva', fn: () => { setTimeout(() => debtModal(), 60); } }].filter(Boolean)
   });
 }
@@ -1297,8 +1330,9 @@ function debtModal(id) {
   const old = findIt('debts', id), d = old || { id: uid(), from: 'A', amt: '', desc: '', date: todayStr(), paid: 0 };
   openModal({
     title: old ? 'Editar deuda' : 'Nueva deuda',
-    body: fld('¿Quién prestó?', chips('from', pch(), d.from)) + (PIDS().length > 2 ? fld('¿A quién?', chips('to', [['', 'A todos'], ...pch()], d.to || '')) : '') + fld('Concepto', inp('desc', d.desc, 'placeholder="Préstamo, adelanto, cuota que pagó…"')) + fld('Monto', numInp('amt', d.amt, '0')) + fld('Ya devolvió', numInp('paid', d.paid || '', '0')) + fld('Fecha', `<input type="date" name="date" value="${esc(d.date || '')}">`) + sw('pv', pvOn(old), PVL),
-    actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(d.desc, () => rmItem('debts', d.id)) }, old && { label: 'Saldada', cls: 'sec', fn: () => { saveItem('debts', { ...d, paid: d.amt }); setTimeout(debtsModal, 80); } }, { label: 'Guardar', fn: el => { const a = num(gv(el, 'amt')); if (!a) { toast('Poné un monto'); return false; } saveItem('debts', { ...d, from: gc(el, 'from') || 'A', to: gc(el, 'to') || '', desc: gv(el, 'desc').trim() || 'Préstamo', amt: a, paid: Math.min(a, num(gv(el, 'paid'))), date: gv(el, 'date') }); setTimeout(debtsModal, 80); } }].filter(Boolean)
+    body: fld('¿Quién prestó?', chips('from', pch(), d.from)) + (PIDS().length > 2 ? fld('¿A quién?', chips('to', [['', 'A todos'], ...pch()], d.to || '')) : '') + fld('Concepto', inp('desc', d.desc, 'placeholder="Préstamo, adelanto, cuota que pagó…"')) + fld('Monto', numInp('amt', curAmt(d), '0')) + curSel(d.cur, d.rate) + fld('Ya devolvió (en esa moneda)', numInp('paid', d.cur && d.cur !== 'ARS' && d.rate ? Math.round((d.paid || 0) / d.rate * 100) / 100 || '' : d.paid || '', '0')) + fld('Fecha', `<input type="date" name="date" value="${esc(d.date || '')}">`) + sw('pv', pvOn(old), PVL),
+    onOpen: curBind,
+    actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(d.desc, () => rmItem('debts', d.id)) }, old && { label: 'Saldada', cls: 'sec', fn: () => { saveItem('debts', { ...d, paid: d.amt }); setTimeout(debtsModal, 80); } }, { label: 'Guardar', fn: el => { const a0 = num(gv(el, 'amt')); if (!a0) { toast('Poné un monto'); return false; } const cx = readCur(el); if (!cx) return false; const a = Math.round(a0 * cx.rate * 100) / 100, pd0 = Math.min(a0, num(gv(el, 'paid'))); saveItem('debts', { ...d, from: gc(el, 'from') || 'A', to: gc(el, 'to') || '', desc: gv(el, 'desc').trim() || 'Préstamo', amt: a, cur: cx.cur, rate: cx.rate, amt0: a0, paid: Math.round(pd0 * cx.rate * 100) / 100, date: gv(el, 'date') }); setTimeout(debtsModal, 80); } }].filter(Boolean)
   });
 }
 function acctsModal() {
@@ -1333,21 +1367,22 @@ const ALL = ['owner', 'admin', 'editor', 'viewer'], AD = ['owner', 'admin'];
 const TOUR_COUPLE = [
   { t: '👋 ¡Hola! Te muestro la app paso a paso. Soy tu guía y me adapto a lo que podés hacer vos.', te: '👋 ¡Hola! Tenés acceso de <b>colaborador</b>: cargás gastos y tickets. Te muestro cómo.', tv: '👋 ¡Hola! Tenés acceso de <b>solo ver</b>: mirás todo sin cambiar nada. Te muestro dónde.' },
   { s: '.hbm', r: AD, t: '☰ Menú de módulos: pasás de Cuentas a Compras (y a los que se sumen). Al lado ves tu nombre y el emoji de tu rol.' },
-  { s: '.avt', t: '🙂 Tu foto: tocala para cambiarla o para cambiar cómo te digo (“Hola …”). Si no subís ninguna, uso la de tu cuenta de Google.' },
-  { s: '.calb', t: '📅 Elegí el mes (con ‹ ›) o un rango de fechas. Cada mes tiene sus ingresos y gastos.' },
+  { s: '.avt', t: '🙂 Tu perfil: tocá la foto para cambiar tu foto, tu nombre, tu color, tu saldo inicial, teléfono y cumple. Si no cargás nada, uso nombre y foto de tu cuenta de Google. Lo ve la otra persona también.' },
+  { s: '.calb', t: '📅 Elegí el mes (con ‹ ›) o tocá para elegir un rango: un solo calendario, tocás el día de inicio y el de fin. Cada mes tiene sus ingresos y gastos.' },
   { s: '.curb', t: '💵 Tocá el $ para ver todo en dólares (y otra vez para volver). En dólares, mantenelo apretado para cargar el valor del día y la fecha: la app promedia tus cargas.' },
   { tab: 'resumen', s: '.bal', r: ['owner', 'admin', 'viewer'], t: '🏠 Inicio: ingresos, gastos y lo que te queda este mes. Tocá “Cuentas del mes” para ver cómo se calcula, paso a paso.' },
   { tab: 'resumen', s: '.qa', r: ['owner', 'admin', 'viewer'], t: '⚡ Atajos: cargá un gasto, ingreso o fijo, mirá pagos, metas, deudas, mandá el resumen por WhatsApp o exportá a Excel.', tv: '⚡ Atajos: reportes, WhatsApp y exportar a Excel.' },
   { tab: 'resumen', s: '.cfgt', r: ['owner', 'admin', 'viewer'], t: '✏️ Personalizá Inicio: tocá Editar (o mantené apretados los atajos) para ocultar, ordenar y elegir qué paneles ver. En los ingresos y gastos, deslizá una fila a la derecha para ajustar el monto y a la izquierda para borrar.' },
+  { tab: 'resumen', r: ['owner', 'admin', 'viewer'], t: '🤝 Quién le debe a quién: en Inicio, suma mes a mes lo que cada uno puso de su bolsillo contra lo que le tocaba. Registrás los pagos entre ustedes y queda a mano.' },
   { tab: 'resumen', s: '.priv', r: ALL, t: '🔒 Mi espacio privado: lo que cargues con el candado 🔒 lo ves solo vos, ni el administrador. No suma a lo común. Ahí van tus ingresos, gastos, cuentas y ahorros propios.' },
-  { tab: 'ingresos', s: '[data-k=ingresos]', r: ['owner', 'admin', 'viewer'], t: '💵 Ingresos: lo que cobra cada uno. Marcalo “todos los meses” o “en cuotas”.', tv: '💵 Ingresos: lo que cobra cada uno. Acá solo mirás.' },
-  { tab: 'gastos', s: '[data-k=gastos]', t: '🧾 Gastos: fijos (alquiler, luz) y variables (súper). Mensuales o en cuotas, con aumentos y día de vencimiento. Marcalos pagados y adjuntá el comprobante.', te: '🧾 Gastos: cargá tus gastos variables con su ticket y marcá los fijos como pagados. Editás solo lo que cargaste vos.', tv: '🧾 Gastos: mirás los gastos y sus comprobantes.' },
+  { tab: 'ingresos', s: '[data-k=ingresos]', r: ['owner', 'admin', 'viewer'], t: '💵 Ingresos: lo que cobra cada uno. Elegí 🍪 Eventual (entra cuando pasa: ventas, changas), 🔁 Fijo mensual (con fin opcional) o 🧩 En cuotas. Podés cargar en cualquier moneda.', tv: '💵 Ingresos: lo que cobra cada uno. Acá solo mirás.' },
+  { tab: 'gastos', s: '[data-k=gastos]', t: '🧾 Gastos: fijos (alquiler, luz) y variables (súper). Mensuales o en cuotas, con aumentos y día de vencimiento, en cualquier moneda (dólar, euro, real…). Adjuntá la factura de cada mes (queda en un historial) y el cupón de pago.', te: '🧾 Gastos: cargá tus gastos variables con su ticket y marcá los fijos como pagados. Editás solo lo que cargaste vos.', tv: '🧾 Gastos: mirás los gastos y sus comprobantes.' },
   { tab: 'gastos', s: '.selb', r: ['owner', 'admin', 'editor'], t: '☑️ Seleccionar: elegí varios gastos, fijos o ingresos y aplicá algo a todos juntos: marcar pagados, cambiar categoría, quitar pagos o eliminar.' },
   { tab: 'reportes', s: '[data-k=reportes]', r: ['owner', 'admin', 'viewer'], t: '📊 Reportes: presupuestos por categoría con aviso al pasarte, quién gastó de más y los últimos meses.' },
   { tab: 'mas', s: '[data-k=mas]', t: '⚙️ Más: tus metas y deudas, exportar a Excel, apariencia y el menú ⚙️ Parámetros con toda la configuración.', te: '⚙️ Más: exportar a Excel, apariencia, esta guía y cerrar sesión.', tv: '⚙️ Más: metas, deudas, exportar, apariencia y esta guía.' },
   { tab: 'mas', s: '.pfb', t: '💞 Perfiles: tocá uno para cambiar (siempre 4 por fila). Mantené apretado: se activa el modo edición, tocás para elegir varios, los arrastrás para ordenarlos y los soltás sobre 📦 (archivar) o 🗑️ (eliminar). Abajo, “Ver historial” con C = completados, A = archivados y E = eliminados: tocá la letra para ver cuáles son.' },
   { tab: 'mas', s: '[data-act=m-goals]', r: ['owner', 'admin', 'viewer'], t: '🎯 Metas de ahorro: cuánto falta y cuánto juntar por mes. 🤝 Deudas: quién le prestó a quién.' },
-  { tab: 'mas', s: 'details.par summary', r: AD, par: 1, t: '⚙️ Parámetros: acá está toda la configuración (reparto, nombres, privacidad, presupuestos, accesos, actividad y respaldo). Queda plegado para que Más se vea limpio.' },
+  { tab: 'mas', s: 'details.par summary', r: AD, par: 1, t: '⚙️ Parámetros: acá está toda la configuración (reparto, nombres, saldo inicial con varias cuentas y monedas, privacidad, presupuestos, accesos, actividad y respaldo). Desde los roles le das a cada uno permiso para casi todo. Queda plegado para que Más se vea limpio.' },
   { tab: 'mas', s: '[data-act=m-reparto]', r: AD, par: 1, t: '🧮 Cómo repartimos: proporcional al ingreso, mitad y mitad, % fijo o monto fijo por persona. Sumá más personas desde “Nombres y textos”, o dejá “Solo yo” si lo usás solo.' },
   { tab: 'mas', s: '[data-act=m-share]', r: ['owner'], par: 1, t: '👥 Personas, roles y permisos: cargás a cada persona con nombre y mail y le mandás la invitación (se abre tu mail con el mensaje listo). Creás roles con el nombre que quieras y elegís, ítem por ítem, qué puede ver, cargar, editar o borrar.' },
   { tab: 'mas', s: '[data-act=m-log]', r: AD, par: 1, t: '🕵️ Actividad: quién cargó, editó o borró cada cosa.' },
@@ -1408,7 +1443,7 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-tour
     place(d.x, d.y);
   });
   const end = () => { clearTimeout(timer); pend = null; if (!d) return; const x = d; d = null; window.__drag = false; x.el.classList.remove('floating'); x.par.classList.remove('wob'); x.el.style.transform = ''; x.el.style.pointerEvents = '';
-    if (!x.moved) return;
+    if (!x.moved) { const g = SGRP[x.key]; if (g && (has(g + ':e') || has(g + ':d')) && !SEL.on) { const id = x.el.dataset.id || (x.el.querySelector('.li[data-id]') || {}).dataset?.id; if (id) { SEL.on = true; SEL.k = x.key; SEL.ids = { [id]: 1 }; window.__lpSel = Date.now(); selDecor(); } } return; }
     const ids = [...x.par.children].filter(c => c.matches(x.sel)).map(c => x.key === 'qa' ? c.dataset.act : x.key === 'pn' ? c.dataset.pk : (c.dataset.id || (c.querySelector('.li') || {}).dataset?.id)).filter(Boolean);
     if (x.key === 'qa') ui.qaO = [...ids, ...(ui.qaO || []).filter(k => !ids.includes(k))]; else if (x.key === 'pn') ui.pnO = ids; else ui.rowO = { ...(ui.rowO || {}), [x.key]: ids };
     setUI(); window.__sw = true; setTimeout(() => { window.__sw = false; }, 500); };
@@ -1569,7 +1604,7 @@ async function firebaseBackend(cfg) {
       mergeSettings(d.settings, store.type); store.members = d.members || []; store.roles = d.roles || {}; store.perms = d.perms || {}; store.rolesDef = d.rolesDef || {}; store.roleOf = d.roleOf || {}; store.names = d.names || {}; store.contacts = d.contacts || {}; store.owner = d.owner || (d.members || [])[0] || ''; store.hhName = d.name || '';
       session.mode = 'app'; session.msg = '';
       { let lc = lsGet('cuentas-contact', null); const mc = (store.contacts || {})[session.email]; if (mc && !lsGet('cuentas-sync-in', 0)) { lsSet('cuentas-sync-in', 1); if (mc.pic && !lsGet('cuentas-avatar', '')) lsSet('cuentas-avatar', mc.pic); if (mc.nm && !lsGet('cuentas-myname', '')) lsSet('cuentas-myname', mc.nm); if (!lc) { lc = { tel: mc.tel || '', bday: mc.bday || '' }; lsSet('cuentas-contact', lc); } }
-        if (lc) { lc = { col: (mc || {}).col || '', sb: (mc || {}).sb ?? '', ...lc, pic: lsGet('cuentas-avatar', ''), nm: lsGet('cuentas-myname', '') }; if ((lc.tel || lc.bday || lc.pic || lc.nm) && (!mc || mc.tel !== lc.tel || mc.bday !== lc.bday || (mc.pic || '') !== lc.pic || (mc.nm || '') !== lc.nm || (mc.col || '') !== (lc.col || '') || (mc.sb ?? '') !== (lc.sb ?? '')) && window.__ctSync !== id) { window.__ctSync = id; be.setContact(session.email, lc); } } else if ((lsGet('cuentas-avatar', '') || lsGet('cuentas-myname', '')) && !mc && window.__ctSync !== id) { window.__ctSync = id; be.setContact(session.email, { tel: '', bday: '', pic: lsGet('cuentas-avatar', ''), nm: lsGet('cuentas-myname', '') }); } scheduleRender(); }
+        if (lc) { lc = { col: (mc || {}).col || '', sb: (mc || {}).sb ?? '', ...lc, pic: lsGet('cuentas-avatar', ''), nm: lsGet('cuentas-myname', ''), gn: session.name || '', gp: session.photo || '' }; if ((lc.tel || lc.bday || lc.pic || lc.nm || lc.gn || lc.gp) && (!mc || (mc.gn || '') !== lc.gn || (mc.gp || '') !== lc.gp || mc.tel !== lc.tel || mc.bday !== lc.bday || (mc.pic || '') !== lc.pic || (mc.nm || '') !== lc.nm || (mc.col || '') !== (lc.col || '') || (mc.sb ?? '') !== (lc.sb ?? '')) && window.__ctSync !== id) { window.__ctSync = id; be.setContact(session.email, lc); } } else if ((!mc || !mc.gn) && session.email && window.__ctSync !== id) { window.__ctSync = id; be.setContact(session.email, { tel: (mc || {}).tel || '', bday: (mc || {}).bday || '', pic: lsGet('cuentas-avatar', ''), nm: lsGet('cuentas-myname', ''), col: (mc || {}).col || '', sb: (mc || {}).sb ?? '', gn: session.name || '', gp: session.photo || '' }); } scheduleRender(); }
       scheduleRender(); migrateAccts();
     }, e => { console.error(e); }));
     COLS.forEach(col => unsubs.push(fsM.onSnapshot(fsM.collection(db, 'households', id, col), snap => {
@@ -1615,7 +1650,7 @@ async function start() {
     try { backend = await firebaseBackend(FIREBASE_CONFIG); }
     catch (e) { console.error(e); backend = localBackend(); }
   } else backend = localBackend();
-  lockBackend(); fxLoad();
+  lockBackend(); fxLoad(); fxLoad2();
   if (backend.demo) { session = { mode: 'app', email: '', msg: '' }; render(); migrateAccts(); }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
 }

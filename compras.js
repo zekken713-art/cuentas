@@ -23,6 +23,7 @@ export function lastPaid(prod, buys, skip) {
   return best;
 }
 // null si no se puede comparar (sin precio previo o en otra unidad)
+const perU = (p, l) => { const sz = (l && l.size) || p.size || 1, u = (l && l.unit) || p.unit || 'un'; if (!l || !l.p || !sz) return ''; const k = u === 'kg' ? l.p / sz : u === 'g' ? l.p / sz * 1000 : null, li = u === 'l' ? l.p / sz : u === 'ml' ? l.p / sz * 1000 : null; return k ? ` · $${Math.round(k).toLocaleString('es-AR')}/kg` : li ? ` · $${Math.round(li).toLocaleString('es-AR')}/l` : ''; };
 export function compare(p, size, unit, last) {
   const a = basePrice(p, size, unit), b = last && basePrice(last.p, last.size, last.unit);
   return a && b && a.k === b.k ? { pct: Math.round((a.v / b.v - 1) * 100), now: a, was: b, d: last.d } : null;
@@ -86,7 +87,14 @@ const CHANGOMAS = {
 };
 export const FORMATS = [CHANGOMAS];
 // Texto leído de un ticket → { lines: [{name, q, p}], total }
-export function parseTicket(text) {
+// Fecha impresa en el ticket (dd/mm/aaaa o dd/mm/aa) → 'AAAA-MM-DD' o ''
+export function findDate(text) {
+  const re = /(?:^|[^\d])(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4}|\d{2})(?!\d)/g; let m; const now = new Date(); now.setDate(now.getDate() + 2);
+  while ((m = re.exec(String(text || '')))) { const d = +m[1], mo = +m[2]; let y = +m[3]; if (y < 100) y += 2000; if (d < 1 || d > 31 || mo < 1 || mo > 12 || y < 2015) continue; const iso = `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`; if (new Date(iso) > now) continue; return iso; }
+  return '';
+}
+export function parseTicket(text) { const r = parseTicket0(text); r.date = findDate(text); return r; }
+function parseTicket0(text) {
   for (const f of FORMATS) { if (f.test(String(text || ''))) { const r = f.parse(text); if (r.lines.length) return { ...r, format: f.id }; } }
   const out = []; let pend = null, total = 0;
   for (const raw of String(text || '').split('\n')) {
@@ -239,7 +247,7 @@ export function initCompras(ctx) {
     return `<div class="cpills">${opts.map(([k, l]) => { const c = listFor(k).length; return pill('place', k, pl === k, l + (c ? ` <i>${c}</i>` : '')); }).join('')}<button class="cpill cadd" data-cmp="places" aria-label="Lugares de compra">＋ Lugar</button></div>
       <div class="card hero chero"><div><div class="mut">Falta comprar</div><div class="big">${list.length}</div></div>${est ? `<div><div class="mut">Costo aprox.</div><div class="big">${fmt(est)}</div>${noPrice ? `<div class="mut">${noPrice} sin precio</div>` : ''}</div>` : ''}${nv ? `<div class="cwhen">${nv}</div>` : ''}</div>
       <form class="cquick" data-cmpf="want"><input type="text" name="w" placeholder="Anotar algo más" aria-label="Anotar algo más" autocomplete="off"><button class="btn" aria-label="Anotar">＋</button></form>` +
-      (list.map(p => { const l = lastPaid(p, B()), q = need(p), on1 = online(p), co = on1 && compare(on1.p, on1.size, on1.unit, l); return `<button class="crow ctick ${T[p.id] ? 'on' : ''}" data-cmp="tick" data-id="${esc(p.id)}" aria-pressed="${!!T[p.id]}"><i class="cbox">${T[p.id] ? '✓' : ''}</i><span class="cname"><b>${esc(p.name)}</b><small>${[p.mode !== 'lvl' && q > 0 ? n2(q) : '', pl === '*' ? esc(placeName(p.place)) : ''].filter(Boolean).join(' · ')}</small>${on1 ? `<small class="con ${co && co.pct < 0 ? 'ok' : co && co.pct > 0 ? 'bad' : ''}">${SRC.name} ${fmt(on1.p)}${on1.kg ? '/kg' : ''}${co && co.pct ? ` · ${co.pct < 0 ? 'baja' : 'sube'} ${Math.abs(co.pct)}%` : ''}${on1.list ? ' · oferta' : ''}</small>` : ''}</span>${l ? `<span class="cpr"><b>${fmt(l.p)}</b><small>${dm(l.d)}</small></span>` : ''}</button>`; }).join('') || emptyBox('🎉', 'No falta nada')) +
+      (list.map(p => { const l = lastPaid(p, B()), q = need(p), on1 = online(p), co = on1 && compare(on1.p, on1.size, on1.unit, l); return `<button class="crow ctick ${T[p.id] ? 'on' : ''}" data-cmp="tick" data-id="${esc(p.id)}" aria-pressed="${!!T[p.id]}"><i class="cbox">${T[p.id] ? '✓' : ''}</i><span class="cname"><b>${esc(p.name)}</b><small>${[p.brand ? esc(p.brand) : '', p.mode !== 'lvl' && q > 0 ? n2(q) : '', pl === '*' ? esc(placeName(p.place)) : ''].filter(Boolean).join(' · ')}</small>${on1 ? `<small class="con ${co && co.pct < 0 ? 'ok' : co && co.pct > 0 ? 'bad' : ''}">${SRC.name} ${fmt(on1.p)}${on1.kg ? '/kg' : ''}${co && co.pct ? ` · ${co.pct < 0 ? 'baja' : 'sube'} ${Math.abs(co.pct)}%` : ''}${on1.list ? ' · oferta' : ''}</small>` : ''}</span>${l ? `<span class="cpr"><b>${fmt(l.p)}</b><small>${dm(l.d)}${perU(p, l)}</small></span>` : ''}</button>`; }).join('') || emptyBox('🎉', 'No falta nada')) +
       `<button class="btn wide cbuy" data-cmp="buy">${on.length ? `Registrar compra (${on.length})` : 'Registrar compra'}</button>`;
   }
   function vCompras() {
@@ -308,7 +316,7 @@ export function initCompras(ctx) {
     const old = prod(id), it = old || { id: uid(), name: '', cat: st().cat || '', place: '', mode: 'n', qty: '', min: 1, size: 1, unit: 'un' }; let ean = it.ean || ''; const l = old && lastPaid(old, B()), hist = old ? B().flatMap(b => b.lines.filter(x => x.pid === old.id && x.p > 0).map(x => ({ d: b.date, pl: b.place, p: x.p }))).sort((a, b) => a.d < b.d ? 1 : -1).slice(0, 6) : [];
     openModal({
       title: old ? 'Producto' : 'Nuevo producto',
-      body: fld('Nombre', inp('name', it.name)) + fld('¿Cómo lo medís?', chips('mode', [['n', 'Por cantidad'], ['lvl', 'A ojo']], it.mode)) +
+      body: fld('Nombre', inp('name', it.name)) + fld('Marca o tipo (opcional)', inp('brand', it.brand || '', 'placeholder="Ej: La Serenísima, descremada"')) + fld('¿Cómo lo medís?', chips('mode', [['n', 'Por cantidad'], ['lvl', 'A ojo']], it.mode)) +
         `<div class="two" data-s="n">${fld('Tengo', numInp('qty', it.qty, '0'))}${fld('Mínimo', numInp('min', it.min, '1'), 'Con menos que esto aparece en Falta.')}</div>` +
         `<div data-s="lvl">${fld('¿Cuánto queda?', chips('lvl', [['0', 'No hay'], ['1', 'Poco'], ['2', 'Hay']], String(it.lvl ?? 2)))}</div>` +
         (places().length ? fld('¿Dónde lo comprás?', chips('place', [...places().map(p => [p.id, esc(p.name)]), ['', 'Sin lugar']], placeName(it.place) ? it.place : '')) : '') +
@@ -328,7 +336,7 @@ export function initCompras(ctx) {
           const name = gv(el, 'name').trim(); if (!name) { toast('Poné un nombre'); return false; }
           if (P().some(p => p.id !== it.id && norm(p.name) === norm(name))) { toast('Ya existe ese producto'); return false; }
           const mode = gc(el, 'mode') || 'n', size = plata(gv(el, 'size')) || 1, unit = gv(el, 'unit') || 'un', p = plata(gv(el, 'p'));
-          const f = { name, mode, cat: gv(el, 'cat').trim(), place: places().length ? gc(el, 'place') : it.place || '', min: Math.max(0, plata(gv(el, 'min'))), size, unit, ean };
+          const f = { name, brand: gv(el, 'brand').trim(), mode, cat: gv(el, 'cat').trim(), place: places().length ? gc(el, 'place') : it.place || '', min: Math.max(0, plata(gv(el, 'min'))), size, unit, ean };
           if (mode === 'lvl') f.lvl = +(gc(el, 'lvl') || 2);
           if (p > 0 && (!l || p !== l.p)) f.last = { p, d: today(), size, unit };
           const qty = Math.max(0, plata(gv(el, 'qty')));
@@ -396,7 +404,7 @@ export function initCompras(ctx) {
     let lines = old ? old.lines.map(l => ({ ...l })) : listFor(pl0).filter(p => T[p.id]).map(p => newLine(p));
     function newLine(p, q, pr) { const l = lastPaid(p, B(), id); return { pid: p.id, name: p.name, q: q || (p.mode === 'lvl' ? 1 : need(p) || 1), p: pr ?? (l ? l.p : 0), size: p.size || 1, unit: p.unit || 'un' }; }
     const place0 = old ? old.place : placeName(pl0) ? pl0 : '', lastCat = pl => { const b = [...B()].sort((a, c) => a.date < c.date ? 1 : -1).find(x => x.place === pl && linked(x).length); return b ? linked(b)[0].cat || '' : ''; };
-    let manual = old ? Math.abs(buyTotal(old) - lineSum(old.lines)) > 1 : false, dupOk = false, catTouched = false;
+    let manual = old ? Math.abs(buyTotal(old) - lineSum(old.lines)) > 1 : false, dupOk = false, catTouched = false, tkDate = '';
     const isNewCost = !v0, dl = 'cmp-dl';
     const alone = !EV() && String(S().nPeople) === '1';
     const free = () => { const t = taken(id); return XS().filter(v => !t.has(v.id)).sort((a, b) => (a.date || '') < (b.date || '') ? 1 : -1).slice(0, 40); };
@@ -436,6 +444,7 @@ export function initCompras(ctx) {
           const F = [...shot.files].filter(f => /^image\//.test(f.type) || /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name)); if (!F.length) { shot.value = ''; return; } shot.disabled = true;
           try {
             const R = []; for (let i = 0; i < F.length; i++) R.push(parseTicket(await ctx.ocr(F[i], pc => { ost.textContent = `Leyendo foto ${i + 1} de ${F.length}${pc ? ` · ${pc}%` : '…'}`; })));
+            const dtk = R.map(r => r.date).find(Boolean); if (dtk && !tkDate) { tkDate = dtk; const di = el.querySelector('[name=date]'); if (di && !di.disabled) { di.value = dtk; toast('Fecha del ticket: ' + dtk.slice(8, 10) + '/' + dtk.slice(5, 7)); } }
             const L = joinPages(R.map(r => r.lines)), t = Math.max(0, ...R.map(r => r.total)); if (L.some(x => x.bc)) await loadCat().catch(() => { }); L.forEach(x => add(x.name, x.q, x.p, x)); if (t && !manual) { manual = true; tot.value = Math.round(t); }
             const sm = L.reduce((a, x) => a + (x.t || 0), 0), ck = t && L.some(x => x.t) ? (Math.abs(sm - t) <= 1 ? ' ✓ La suma coincide con el total del ticket.' : ` Ojo: los productos suman ${fmt(sm)} y el ticket dice ${fmt(t)}; falta leer alguna parte o algún renglón.`) : '';
             ost.textContent = L.length ? `${L.length} renglones leídos.${ck} Revisalos antes de guardar.` : 'No pude leer productos. Probá con más luz y el ticket estirado.'; draw();

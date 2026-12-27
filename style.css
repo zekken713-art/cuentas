@@ -380,3 +380,6 @@ body.selmode .fab{display:none}body.selmode main{padding-bottom:170px}
 .rps{text-align:center;font-size:13px;color:var(--mut);margin-top:8px}.rngb{display:flex;gap:10px;align-items:center;margin-bottom:10px}
 .cuo{background:color-mix(in srgb,var(--accent) 8%,transparent);border-radius:16px;padding:12px 12px 2px;margin-bottom:12px}
 .sdo{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 0}.sdo .big{font-size:18px}.sdo .chp{margin-left:auto}.sdo.ok{color:var(--ok);font-weight:600}
+.arow{display:grid;grid-template-columns:1fr 92px;gap:6px;background:color-mix(in srgb,var(--accent) 7%,transparent);padding:8px;border-radius:14px;margin-bottom:8px;position:relative}.arow input,.arow select{min-width:0}.arow .ax,.arow .ar{grid-column:1 / 2}.arow .aa{grid-column:1 / 2}.arow .axb{position:absolute;right:8px;bottom:8px;border:0;background:var(--line);width:34px;height:34px;border-radius:50%}.arow .hid{display:none}
+.arow input,.arow select{padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--card);font:inherit;color:var(--ink)}
+.invh{display:flex;flex-wrap:wrap;gap:8px}
