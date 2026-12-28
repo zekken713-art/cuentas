@@ -71,6 +71,9 @@ export function initPrecios(ctx) {
   const isOf = (k, p) => p.src ? p.src === k.id : k.like.test(norm(p.name));
   const EDIT = ['name', 'logo', 'wa', 'site', 'addr'];
   function provs(all) {
+    const O = S().provOrd || [], at = m => { const i = O.indexOf(m.id); return i < 0 ? 999 : i; }; return provs0(all).map((m, i) => [at(m), i, m]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
+  }
+  function provs0(all) {
     const used = new Set(), off = S().provOff || [];
     const known = KNOWN.map(k => { const p = places().find(x => !used.has(x.id) && isOf(k, x)); if (p) used.add(p.id); const o = { ...k, pid: p ? p.id : '', every: p ? p.every || 0 : 0 }; if (p) EDIT.forEach(f => { if (p[f]) o[f] = p[f]; }); return o; }).filter(k => all || k.pid || !off.includes(k.id));
     return [...known, ...places().filter(p => !used.has(p.id)).map(p => ({ ...p, pid: p.id })), ...(S().mkts || []).filter(m => !places().some(p => norm(p.name) === norm(m.name))).map(m => ({ ...m, pid: '' }))];
@@ -78,22 +81,44 @@ export function initPrecios(ctx) {
   const mk = () => provs().find(m => m.id === st().m);
   const short = m => ({ coope: 'Coope', regionales: 'Regionales' })[m.id] || m.name;
   const logo = (m, c = '') => m.logo ? `<img class="mklogo ${c}" src="${esc(m.logo)}" alt="${esc(m.name)}" referrerpolicy="no-referrer" data-mkerr>` : `<b class="mkname ${c}">${esc(m.name)}</b>`;
-  const links = m => { const w = waLink(m.wa); return `<div class="mklinks">${w ? `<a class="wa" href="${esc(w)}" target="_blank" rel="noopener" aria-label="WhatsApp de ${esc(m.name)}">${WA}</a>` : ''}${m.site ? `<a href="${esc(m.site)}" target="_blank" rel="noopener" aria-label="Página de ${esc(m.name)}">🌐</a>` : ''}<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(m.addr || m.name)}" target="_blank" rel="noopener" aria-label="Dónde queda ${esc(m.name)}">📍</a></div>`; };
+  const pin = m => `<a class="mkpin" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(m.addr || m.name)}" target="_blank" rel="noopener" aria-label="Dónde queda ${esc(m.name)}">📍</a>`;
+  const links = m => { const w = waLink(m.wa); return `<div class="mklinks">${w ? `<a class="wa" href="${esc(w)}" target="_blank" rel="noopener" aria-label="WhatsApp de ${esc(m.name)}">${WA}</a>` : ''}${m.site ? `<a href="${esc(m.site)}" target="_blank" rel="noopener" aria-label="Página de ${esc(m.name)}">🌐</a>` : ''}</div>`; };
 
   /* ---------- listas del día ---------- */
   const L = {};   // id → { d, rows, out, cats, brands, ix, by, total, seen, img, busy, err }
   const parse = t => { const j = JSON.parse(t); if (!Array.isArray(j.rows)) throw new Error('formato'); return { d: j.d, rows: j.rows, out: j.out || [], cats: j.cats || [], brands: j.brands || [], img: j.img || '', total: j.total || 0, seen: j.seen || 0, ox: null, nm: null, lk: null, ix: index(j.rows, j.brands), by: new Map(j.rows.map(r => [r[0], r])) }; };
+  /* precio al instante: un puente propio (settings.live) le pregunta a la tienda. Lo consultado pisa la lista del día hasta que baje una más nueva */
+  function overlay(m, extra = []) {
+    const l = L[m.id], lv = ((st().lv || {})[m.id]) || {}, set = new Map(), C = [...l.cats], B = [...l.brands], ix = (A, v) => { let i = A.findIndex(x => JSON.stringify(x) === JSON.stringify(v)); return i < 0 ? A.push(v) - 1 : i; };
+    l.lt = new Map(); l.off = new Set(); Object.entries(lv).forEach(([id, [p, lp, t]]) => { const x = l.by.get(id); if (!x || t <= l.d) return; l.lt.set(id, t); if (!p) { l.off.add(id); set.set(id, [...x]); return; } const y = [...x]; y[2] = p; y[3] = lp; set.set(id, y); });
+    const add = extra.filter(r => r[2] > 0 && !l.by.has(r[0])).map(r => [r[0], r[1], r[2], r[3], r[4], r[5], r[6] ? ix(C, [r[6], r[7]]) : -1, ix(B, r[8])]); if (!set.size && !add.length) return;
+    const rows = [...l.rows.map(r => set.get(r[0]) || r), ...add]; Object.assign(l, { rows, cats: C, brands: B, ix: patch(l.ix, set, add), by: new Map(rows.map(r => [r[0], r])), nm: null, lk: null });
+  }
+  async function live(m) {
+    const l = L[m.id], u = S().live; if (!u || !m.file || !l || !l.rows) return load(m, true); if (l.busy) return;
+    const list = st().v === 'lista', q = list ? '' : F.q.trim(), ids = (list ? items(m).map(x => x.k) : source(m).slice(0, F.n).map(r => r[0])).filter(k => l.by.has(k)), jobs = []; for (let i = 0; i < ids.length; i += STEP) jobs.push(['ids', ids.slice(i, i + STEP).join(',')]); if (q.length > 2) jobs.push(['q', q]);
+    if (!jobs.length) { toast(list ? 'No hay productos de esta tienda en tu lista' : 'Buscá un producto'); return; }
+    l.busy = true; render(); let ok = 0, ch = 0, off = 0, more = []; const lv = { ...((st().lv || {})[m.id] || {}) }; Object.keys(lv).forEach(k => { if (lv[k][2] <= l.d) delete lv[k]; });
+    try {
+      for (const [k, v] of jobs) {
+        const c = new AbortController(), t = setTimeout(() => c.abort(), 25000); let j; try { const r = await fetch(`${u}${u.includes('?') ? '&' : '?'}s=${m.id}&${k}=${encodeURIComponent(v)}`, { signal: c.signal, credentials: 'omit' }); j = await r.json(); } finally { clearTimeout(t); }
+        if (!j.ok) throw new Error(j.error); j.rows.forEach(r => { const x = l.by.get(r[0]); if (!x) { more.push(r); return; } ok++; if (!r[2]) off++; else if (Math.abs(r[2] - x[2]) > .5) ch++; lv[r[0]] = [r[2], r[3], j.t]; });
+      }
+      keep({ lv: { ...(st().lv || {}), [m.id]: lv } }); overlay(m, more); l.now = new Date().toISOString();
+      toast(`${ok} al día${ch ? ` · ${ch} ${ch === 1 ? 'cambió' : 'cambiaron'}` : ' · sin cambios'}${off ? ` · ${off} sin stock` : ''}`);
+    } catch (e) { console.error(e); toast('La tienda no respondió. Quedan los precios de la última lista.'); } finally { l.busy = false; }
+  }
   async function load(m, force) {
     const l = L[m.id] ||= {}; if (l.busy || (l.rows && !force)) return; l.busy = true; l.err = false;
     try {
       const url = RAW + m.file, C = 'caches' in window ? await caches.open('precios').catch(() => null) : null, old = C && await C.match(url).catch(() => null);
-      if (!force && old && Date.now() - +(old.headers.get('x-t') || 0) < FRESH) try { Object.assign(l, parse(await old.clone().text())); return; } catch (e) { }
+      if (!force && old && Date.now() - +(old.headers.get('x-t') || 0) < FRESH) try { Object.assign(l, parse(await old.clone().text())); overlay(m); return; } catch (e) { }
       try {
         const r = await fetch(url, { cache: 'no-cache' }); if (!r.ok) throw new Error('HTTP ' + r.status);
-        const t = await r.text(), x = parse(t), same = l.d === x.d; Object.assign(l, x);
+        const t = await r.text(), x = parse(t), same = l.d === x.d; Object.assign(l, x); overlay(m);
         if (C) C.put(url, new Response(t, { headers: { 'x-t': String(Date.now()) } })).catch(() => { });
         if (force) toast(same ? 'Ya tenés la última lista' : 'Lista actualizada');
-      } catch (e) { if (!l.rows && old) Object.assign(l, parse(await old.text())); if (force || !l.rows) throw e; }
+      } catch (e) { if (!l.rows && old) { Object.assign(l, parse(await old.text())); overlay(m); } if (force || !l.rows) throw e; }
     } catch (e) { console.error(e); l.err = !l.rows; if (force) toast('No se pudo actualizar'); }
     finally { l.busy = false; }
   }
@@ -159,7 +184,7 @@ export function initPrecios(ctx) {
       const x = has && (base.by.get(r[0]) || base.nm.get(norm(r[1])) || match(r, base.ix));
       if (x && x[4] === r[4]) {
         if (set.has(x[0]) && set.get(x[0])[8].d >= r[8].d) return;
-        const k2 = r[2] / x[2], on = r[8].d >= ld && k2 > .4 && k2 < 2.5, y = [...x];   // un precio muy distinto puede ser una mala lectura: queda solo como nota
+        const k2 = r[2] / x[2], lt = l.lt && l.lt.get(x[0]), on = r[8].d >= ld && !(lt && r[8].d <= day(lt)) && k2 > .4 && k2 < 2.5, y = [...x];   // un precio muy distinto puede ser una mala lectura: queda solo como nota
         if (on) { y[2] = r[2]; y[3] = r[3]; } y[8] = { ...r[8], on }; set.set(x[0], y); return;
       }
       // No está en su web: se suma, con la foto y el rubro de otra tienda si la tiene
@@ -184,16 +209,17 @@ export function initPrecios(ctx) {
   }
 
   /* ---------- vistas ---------- */
+  const gone = (m, k) => { const l = L[m.id]; return l && l.off && l.off.has(k) ? '<small class="mkpd">Sin stock en su web ahora</small>' : ''; };
   const dm = d => d.slice(8, 10) + '/' + d.slice(5, 7), dt = r => r[8] && r[8].on ? ` <small>${dm(r[8].d)}</small>` : '';   // fecha del precio, si salió de una compra
   function card(m, r, O, I) {
     const x = (I || items(m)).find(c => c.k === r[0]), off = r[3] > r[2] ? Math.round((1 - r[2] / r[3]) * 100) : 0, name = esc(r[1]), ch = cheaper(m, r, O || others(m)), ph = photo(pic(m, r), catOf(m, r)[0]);
     return `<article class="mkc" data-mkc="${esc(r[0])}">${off ? `<i class="mkoff">−${off}%</i>` : ''}${m.item && r[5] ? `<a href="${esc(m.item(r[0], r[1]))}" target="_blank" rel="noopener" aria-label="Ver ${name} en su página">${ph}</a>` : ph}
-      <div class="mkp"><b>${fmt(r[2])}</b>${r[4] ? '<small>/kg</small>' : ''}${off ? `<s>${fmt(r[3])}</s>` : ''}</div><div class="mkt">${name}</div>${r[8] ? `<small class="mkpd">🧾 ${r[8].on ? 'Pagado' : 'Pagaste ' + fmt(r[8].p)} el ${dm(r[8].d)}</small>` : ''}
+      <div class="mkp"><b>${fmt(r[2])}</b>${r[4] ? '<small>/kg</small>' : ''}${off ? `<s>${fmt(r[3])}</s>` : ''}</div><div class="mkt">${name}</div>${r[8] ? `<small class="mkpd">🧾 ${r[8].on ? 'Pagado' : 'Pagaste ' + fmt(r[8].p)} el ${dm(r[8].d)}</small>` : ''}${gone(m, r[0])}
       ${ch ? `<button class="mkch" data-prc="go" data-k="${esc(ch.o.id)}" data-n="${esc(ch.r[1])}" title="${esc(ch.r[1])}">💡 ${esc(short(ch.o))} <b>${fmt(ch.r[2])}</b>${dt(ch.r)}</button>` : ''}
       ${!canAdd() ? '' : x ? stepper(x, r[0]) : `<button class="mkadd" data-prc="add" data-k="${esc(r[0])}" aria-label="Sumar ${name} a mi lista">＋</button>`}</article>`;
   }
   function vHome() {
-    return `<div class="mkprovs">${provs().map(m => { const L = canAdd() ? items(m) : [], t = total(m, L); return `<div class="mkprov"><button class="mkgo" data-prc="m" data-k="${esc(m.id)}">${logo(m)}</button>${canAdd() ? `<button class="mkmy ${L.length ? 'on' : ''}" data-prc="list" data-k="${esc(m.id)}">📝 ${L.length ? `${L.length}${t ? ` · ${fmt(t)}` : ''}` : 'Armar lista'}</button>` : ''}${links(m)}</div>`; }).join('')}${canBuy() ? '<button class="mkprov mknew" data-prc="new-m">＋<small>Proveedor</small></button>' : ''}</div>`;
+    return `<div class="mkprovs mkhome">${provs().map(m => { const L = canAdd() ? items(m) : [], t = total(m, L); return `<div class="mkprov" data-pv="${esc(m.id)}"><button class="mkgo" data-prc="m" data-k="${esc(m.id)}">${logo(m)}</button>${canAdd() ? `<div class="mkmr"><button class="mkmy ${L.length ? 'on' : ''}" data-prc="list" data-k="${esc(m.id)}">📝 ${L.length ? `${L.length}${t ? ` · ${fmt(t)}` : ''}` : 'Armar lista'}</button>${L.length ? `<button class="mkdel" data-prc="clear" data-k="${esc(m.id)}" aria-label="Vaciar la lista de ${esc(m.name)}">🗑️</button>` : ''}</div>` : ''}${links(m)}</div>`; }).join('')}${canBuy() ? '<button class="mkprov mknew" data-prc="new-m">＋<small>Proveedor</small></button>' : ''}</div>`;
   }
   const chip = (act, k, on, t) => `<button class="cpill ${on ? 'on' : ''}" data-prc="${act}" data-k="${esc(k)}">${t}</button>`;
   function filters(m) {
@@ -214,8 +240,8 @@ export function initPrecios(ctx) {
   function missing(l) { l.ox ||= index((l.out || []).map(o => ['', o[0], 0, 0, 0, '', o[1], -1])); const C = l.cats; return find(l.ox, F.q, F.top ? r => C[r[6]] && C[r[6]][0] === F.top : null).slice(0, 8).map(r => r[1]); }
   const cartBar = m => { const C = canAdd() ? items(m) : []; return C.length ? `<button class="mkcart" data-prc="list" data-k="${esc(m.id)}"><span>📝 ${C.length}</span><b>Ver mi lista</b><span>${fmt(total(m, C))}</span></button>` : ''; };
   // Encabezado y las dos partes de cada tienda: siempre en el mismo lugar
-  const head = (m, v) => { const l = L[m.id] || {}, n = canAdd() ? items(m).length : 0; return `<div class="mkhead"><button class="mkback" data-prc="home" aria-label="Volver a las tiendas">←</button><span class="mkhl">${logo(m)}</span>${l.d ? `<small class="mkday">Precios del<b>${when(l.d)}</b></small>` : ''}</div>` +
-    (canAdd() ? `<div class="mkseg" role="tablist"><button role="tab" aria-selected="${v === 'lista'}" class="${v === 'lista' ? 'on' : ''}" data-prc="list" data-k="${esc(m.id)}">📝 Mi lista<i data-mkn>${n || ''}</i></button><button role="tab" aria-selected="${v !== 'lista'}" class="${v !== 'lista' ? 'on' : ''}" data-prc="prods" data-k="${esc(m.id)}">🏷️ Productos</button></div>` : ''); };
+  const head = (m, v) => { const l = L[m.id] || {}, n = canAdd() ? items(m).length : 0; return `<div class="mkhead"><button class="mkback" data-prc="home" aria-label="Volver a las tiendas">←</button><span class="mkhl">${logo(m)}</span>${pin(m)}${l.d ? `<button class="mkday" data-prc="live"${l.busy ? ' disabled' : ''}><span>🔄<em> ${l.busy ? 'Buscando…' : 'Actualizar'}</em></span><small>${l.now ? `Hoy ${when(l.now).slice(-5)}` : when(l.d)}</small></button>` : ''}</div>` +
+    (canAdd() ? `<div class="mkseg" role="tablist"><button role="tab" aria-selected="${v !== 'lista'}" class="${v !== 'lista' ? 'on' : ''}" data-prc="prods" data-k="${esc(m.id)}">🏷️ Productos</button><button role="tab" aria-selected="${v === 'lista'}" class="${v === 'lista' ? 'on' : ''}" data-prc="list" data-k="${esc(m.id)}">📝 Mi lista<i data-mkn>${n || ''}</i></button></div>` : ''); };
   const hand = '<form class="cquick mkhand" data-prcf><input type="text" name="n" placeholder="Anotar algo más" aria-label="Producto" autocomplete="off"><input type="text" name="p" inputmode="decimal" placeholder="Precio" aria-label="Precio"><button type="button" class="btn sec" data-prc="say" aria-label="Dictar">🎤</button><button class="btn" aria-label="Sumar a mi lista">＋</button></form>';
   function vStore(m) {
     const pk = F.pick && items(m).find(x => x.k === F.pick);
@@ -232,18 +258,18 @@ export function initPrecios(ctx) {
   function li(m, x, O) {
     const r = rowOf(m, x.k), p = now(m, x), ch = p ? cheaper(m, r ? [r[0], r[1], p, 0, r[4]] : [x.k, x.n, p, 0, x.kg ? 1 : 0], O) : null, k = esc(x.k), n = esc(x.n);
     return `<article class="mkc mkli ${x.ok ? 'ok' : ''}" data-mkc="${k}"><button class="mktk" data-prc="ok" data-k="${k}" aria-pressed="${!!x.ok}" aria-label="Ya lo tengo: ${n}">${photo(pic(m, r), catOf(m, r)[0])}<i class="cbox">${x.ok ? '✓' : ''}</i></button><div class="mkt">${n}</div>
-      <label class="mkpr"><span>$</span><input type="text" data-mkp inputmode="decimal" value="${p ? esc((x.ep != null ? p : Math.round(p)).toLocaleString('es-AR', { maximumFractionDigits: 2 })) : ''}" placeholder="Precio" aria-label="Precio de ${n}"><small>${x.kg ? 'el kilo' : 'c/u'}</small></label><small class="mut" data-mkw>${webOf(m, x)}</small>
+      <label class="mkpr"><span>$</span><input type="text" data-mkp inputmode="decimal" value="${p ? esc((x.ep != null ? p : Math.round(p)).toLocaleString('es-AR', { maximumFractionDigits: 2 })) : ''}" placeholder="Precio" aria-label="Precio de ${n}"><small>${x.kg ? 'el kilo' : 'c/u'}</small></label><small class="mut" data-mkw>${webOf(m, x)}</small>${gone(m, x.k)}
       ${!r && m.file ? `<button class="mkch" data-prc="pick" data-k="${k}">🔍 Elegir producto</button>` : ch ? `<button class="mkch" data-prc="swap" data-k="${k}">💡 ${esc(short(ch.o))} <b>${fmt(ch.r[2])}</b>${dt(ch.r)}</button>` : ''}
       ${stepper(x, x.k)}<b class="mksum" data-mksum>${sumOf(m, x)}</b></article>`;
   }
   const tot = (m, C) => { const ok = C.filter(x => x.ok), none = C.filter(x => !now(m, x)).length; return `<div><small>En el carrito</small><b>${ok.length} de ${C.length}</b></div><div><small>Llevás</small><b>${fmt(total(m, ok))}</b></div><div><small>Toda la lista${none ? ` · ${none} sin precio` : ''}</small><b>${fmt(total(m, C))}</b></div>`; };
-  const buyT = C => { const n = C.filter(x => x.ok).length; return n ? `Registrar compra (${n})` : `Registrar toda la lista (${C.length})`; };
+  const buyT = C => { const n = C.filter(x => x.ok).length; return n ? `Registrar (${n})` : `Registrar todo (${C.length})`; };
   function vCart(m) {
-    const C = items(m), O = others(m), save = new Map(), us = usual(m, C);
+    const C = items(m), O = others(m), save = new Map(), us = usual(m, C), bk = cart(m).filter(x => x.off && (store.prods || []).some(p => p.id === x.pid && lacking(p))).length;
     C.forEach(x => { const p = now(m, x), r = rowOf(m, x.k), ch = p ? cheaper(m, r ? [r[0], r[1], p, 0, r[4]] : [x.k, x.n, p, 0, x.kg ? 1 : 0], O) : null; if (ch) { const s = save.get(ch.o.id) || { o: ch.o, n: 0, d: 0 }; s.n++; s.d += (p - ch.r[2]) * x.q; save.set(ch.o.id, s); } });
-    return head(m, 'lista') + (C.length ? `<div class="mktots" data-mktot>${tot(m, C)}</div>` : '') + hand + (us.length ? `<button class="btn sec wide mkus" data-prc="usual">🧾 Sumar lo que solés comprar (${us.length})</button>` : '') +
+    return head(m, 'lista') + (C.length ? `<div class="mktots" data-mktot>${tot(m, C)}</div>` : '') + hand + (bk && !C.length ? `<button class="btn sec wide mkus" data-prc="unoff">↩️ Volver a traer lo que falta (${bk})</button>` : '') + (us.length ? `<button class="btn sec wide mkus" data-prc="usual">🧾 Sumar lo que solés comprar (${us.length})</button>` : '') +
       [...save.values()].map(s => `<div class="mksave">💡 En ${esc(s.o.name)}, ${s.n === 1 ? 'un producto' : s.n + ' productos'} de esta lista te ${s.n === 1 ? 'sale' : 'salen'} <b>${fmt(s.d)}</b> menos</div>`).join('') +
-      (C.length ? `<div class="mkgrid">${C.map(x => li(m, x, O)).join('')}<button class="mkc mkplus" data-prc="prods" data-k="${esc(m.id)}">＋<small>Sumar productos</small></button></div>${canBuy() ? `<button class="btn wide cbuy" data-prc="buy" data-mkbuy>${buyT(C)}</button>` : ''}<button class="btn sec wide mkclr" data-prc="clear">Vaciar la lista</button>` : `<div class="empty"><div class="ei">📝</div><h3>Tu lista está vacía</h3><button class="btn" data-prc="prods" data-k="${esc(m.id)}">Ver productos</button></div>`);
+      (C.length ? `<div class="mkgrid">${C.map(x => li(m, x, O)).join('')}<button class="mkc mkplus" data-prc="prods" data-k="${esc(m.id)}">＋<small>Sumar productos</small></button></div><div class="mkfloat"><button class="mkfd" data-prc="clear" data-k="${esc(m.id)}">🗑️ Vaciar</button>${canBuy() ? `<button class="mkfb" data-prc="buy" data-mkbuy>${buyT(C)}</button>` : ''}</div>` : `<div class="empty"><div class="ei">📝</div><h3>Tu lista está vacía</h3><button class="btn" data-prc="prods" data-k="${esc(m.id)}">Ver productos</button></div>`);
   }
   function view() { wantAll(); const m = mk(); if (m && F.m !== m.id) reset({ m: m.id }); return `<div class="prc">${!m ? vHome() : st().v === 'lista' && canAdd() ? vCart(m) : vStore(m)}</div>`; }
 
@@ -290,6 +316,7 @@ export function initPrecios(ctx) {
   // Anota un producto escrito o dictado en la lista de la tienda
   function note(m, n, q, p, kg) { const k = 'm' + norm(n), x = items(m).find(c => c.k === k || norm(c.n) === norm(n)); if (x) put(m, x.k, { q: r3(x.q + q), ...(p ? { ep: p } : {}) }); else putCart(m, [...cart(m), { k, n, p, q, ...(kg ? { kg: 1 } : {}) }]); }
   const ACT = {
+    live: () => { const m = mk(); live(m).then(() => render()); render(); },
     say: () => { const m = mk(); openDictado({ esc, fmt, toast, title: 'Dictar mi lista', label: 'Sumar a mi lista', ok: L => { L.forEach(x => note(m, x.unit === 'un' || x.unit === 'kg' ? x.name : `${x.name} ${fmtSize(x)}`, x.q, x.p, x.unit === 'kg' && x.size === 1)); render(); } }); },
     home: () => { setSt({ m: '', v: '' }); window.scrollTo(0, 0); }, m: b => { const m = provs().find(x => x.id === b.dataset.k); reset({ m: b.dataset.k, pick: '' }); setSt({ m: b.dataset.k, v: m && canAdd() && items(m).length ? 'lista' : '' }); window.scrollTo(0, 0); },
     list: b => { F.pick = ''; setSt({ m: b.dataset.k, v: 'lista' }); window.scrollTo(0, 0); }, prods: b => { reset({ m: b.dataset.k, pick: '' }); setSt({ m: b.dataset.k, v: '' }); window.scrollTo(0, 0); },
@@ -307,7 +334,8 @@ export function initPrecios(ctx) {
       const m = mk(), x = items(m).find(c => c.k === b.dataset.k), r0 = x && rowOf(m, x.k), ch = x && cheaper(m, r0 ? [r0[0], r0[1], now(m, x), 0, r0[4]] : [x.k, x.n, now(m, x), 0, x.kg ? 1 : 0], others(m)); if (!ch) return;
       openModal({ title: `${ch.o.name}: ${fmt(ch.r[2])}`, body: `<p>${esc(ch.r[1])}</p><p class="mut">Acá: ${fmt(now(m, x))} · ${esc(x.n)}</p>`, actions: [{ label: 'Dejarlo acá', cls: 'sec', fn: () => { } }, { label: 'Pasarlo a esa lista', fn: () => { const y = items(ch.o).find(c => c.k === ch.r[0]); put(m, x.k, null); if (y) put(ch.o, y.k, { q: r3(Math.max(y.q, x.q)) }); else putCart(ch.o, [...cart(ch.o).filter(c => !x.pid || c.pid !== x.pid), { ...item(ch.r, x.q), ...(x.pid ? { pid: x.pid } : {}) }]); render(); toast('Pasado a ' + ch.o.name); } }] });
     },
-    clear: () => { const m = mk(); openModal({ title: '¿Vaciar la lista?', body: '', actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, { label: 'Vaciar', cls: 'danger', fn: () => { putCart(m, items(m).filter(x => x.pid).map(x => ({ ...x, off: 1, ok: 0 }))); render(); } }] }); },
+    unoff: () => { const m = mk(); putCart(m, cart(m).filter(x => !x.off)); render(); },
+    clear: b => { const m = provs().find(x => x.id === b.dataset.k); if (!m) return; openModal({ title: `¿Vaciar la lista de ${esc(m.name)}?`, body: '', actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, { label: 'Vaciar', cls: 'danger', fn: () => { putCart(m, items(m).filter(x => x.pid).map(x => ({ ...x, off: 1, ok: 0 }))); render(); } }] }); },
     buy: () => {
       // Se registra lo tildado (o todo, si no se tildó nada); lo demás queda en la lista
       const m = mk(), I = items(m), T = I.some(x => x.ok) ? I.filter(x => x.ok) : I, keys = new Set(T.map(x => x.k));
@@ -328,6 +356,18 @@ export function initPrecios(ctx) {
   document.addEventListener('error', e => { const i = e.target; if (!i.matches || !i.matches('img[data-mkerr]')) return; if (i.classList.contains('mklogo')) { const b = document.createElement('b'); b.className = i.className.replace('mklogo', 'mkname'); b.textContent = i.alt; i.replaceWith(b); } else i.remove(); }, true);
   // Sigue mostrando productos al bajar, sin botón
   addEventListener('scroll', () => { const g = $('.mkgrid'), m = mk(); if (!g || !m || st().v === 'lista' || !$('[data-prcr]') || g.getBoundingClientRect().bottom > innerHeight + 900) return; const R = source(m); if (F.n >= R.length) return; const O = others(m), I = items(m); g.insertAdjacentHTML('beforeend', R.slice(F.n, F.n + STEP).map(r => card(m, r, O, I)).join('')); F.n += STEP; }, { passive: true });
+  // Mantener apretada una tienda para moverla
+  let dg = null, dgEnd = 0;
+  const drop = save => { if (!dg) return; clearTimeout(dg.t); const d = dg; dg = null; if (!d.on) return; d.el.classList.remove('mkdrag'); dgEnd = Date.now(); if (save) { S().provOrd = [...document.querySelectorAll('.mkhome [data-pv]')].map(x => x.dataset.pv); ctx.backend().saveSettings(); } render(); };
+  document.addEventListener('pointerdown', e => { const c = e.target.closest('.mkhome [data-pv]'); if (!c || !e.isPrimary || !canBuy()) return; drop(); dg = { el: c, x: e.clientX, y: e.clientY, on: false }; dg.t = setTimeout(() => { if (!dg) return; dg.on = true; c.classList.add('mkdrag'); if (navigator.vibrate) navigator.vibrate(15); }, 420); });
+  document.addEventListener('pointermove', e => {
+    if (!dg) return; if (!dg.on) { if (Math.hypot(e.clientX - dg.x, e.clientY - dg.y) > 9) drop(); return; }
+    const o = (document.elementFromPoint(e.clientX, e.clientY) || document.body).closest('.mkhome [data-pv]'); if (!o || o === dg.el) return; const all = [...o.parentElement.querySelectorAll('[data-pv]')]; if (all.indexOf(o) > all.indexOf(dg.el)) o.after(dg.el); else o.before(dg.el);
+  });
+  document.addEventListener('pointerup', () => drop(true)); document.addEventListener('pointercancel', () => drop(true));
+  document.addEventListener('touchmove', e => { if (dg && dg.on) e.preventDefault(); }, { passive: false });
+  document.addEventListener('click', e => { if (Date.now() - dgEnd < 350) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  ['contextmenu', 'dragstart'].forEach(t => document.addEventListener(t, e => { if (e.target.closest && e.target.closest('.mkhome [data-pv]')) e.preventDefault(); }));
   document.addEventListener('submit', e => {
     if (!e.target.matches('[data-prcf]')) return; e.preventDefault(); const n = e.target.n.value.trim(), p = Math.max(0, plata(e.target.p.value)); if (!n) return; document.activeElement.blur();
     note(mk(), n, 1, p); render(); toast('Sumado a tu lista');
