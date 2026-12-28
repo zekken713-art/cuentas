@@ -137,7 +137,11 @@ const toggleUsd = async () => { if (lpFired) { lpFired = false; return; } if (!f
 const pc = n => (isFinite(n) ? (n * 100).toFixed(1).replace('.0', '') : '–') + '%';
 
 /* ================= cálculo ================= */
-const fxAmt = (f, m) => (!f.aum || !f.next || m < f.next) ? f.amt : Math.round(f.amt * Math.pow(1 + (f.apct || 0) / 100, Math.floor(mdiff(f.next, m) / f.aum) + 1));
+/* Facturas leídas del mail (las carga un script de Gmail como pays kind 'bill'): reemplazan el monto del mes del gasto fijo de ese servicio */
+const BILLRE = { EDES: /\bluz\b|edes|electric/i, Camuzzi: /\bgas\b|camuzzi/i };
+function billOf(f, m) { return (store.pays || []).filter(p => p.kind === 'bill' && BILLRE[p.svc] && BILLRE[p.svc].test(f.desc || '') && String(p.due || '').slice(0, 7) === m).sort((a, b) => a.due < b.due ? 1 : -1)[0]; }
+const billBar = b => { const u = /^https:\/\//.test(b.url || '') ? b.url : ''; return `<div class="billrow">🧾 Factura del mail · vence ${esc(dm(b.due))}${u ? ` <a href="${esc(u)}" target="_blank" rel="noopener">Pagar ahora</a>` : ''}</div>`; };
+const fxAmt = (f, m) => { const b = billOf(f, m); return b ? b.amt : (!f.aum || !f.next || m < f.next) ? f.amt : Math.round(f.amt * Math.pow(1 + (f.apct || 0) / 100, Math.floor(mdiff(f.next, m) / f.aum) + 1)); };
 function activeFixed(m, src) { return (src || store.fixed).filter(f => (!f.from || f.from <= m) && (!f.to || f.to >= m)).map(f => ({ ...f, amt: fxAmt(f, m) })); }
 export function compute(m, method) {
   const P = S(); method = method || P.method; const ids = PIDS(), n = ids.length, Z = () => Object.fromEntries(ids.map(i => [i, 0]));
@@ -829,7 +833,7 @@ function vGastos() {
   const act = new Set(activeFixed(m).map(f => f.id)), list = [...store.fixed].sort((a, b) => (act.has(b.id) - act.has(a.id)) || (a.kind === 'comun' ? -1 : 1) - (b.kind === 'comun' ? -1 : 1));
   const common = activeFixed(m).filter(f => f.kind === 'comun').reduce((s, f) => s + f.amt, 0);
   return seg + (list.length ? `<div class="card sum"><div class="mut">Fijos comunes de ${esc(mesLargo(m))}</div><div class="big">${fmt(common)}</div></div>` : '') +
-    (list.map(f => { const py = payOf('fx', f.id, m); return `<div class="lw">${li('fx-edit', f.id, f.kind === 'comun' ? '🏠' : dot(f.p), esc(f.desc), `${kindTxt(f)}${f.n ? (act.has(f.id) ? ' · cuota ' + (mdiff(f.from, m) + 1) + '/' + f.n : ' · ' + f.n + ' cuotas desde ' + esc(monthLabel(f.from))) : ' · todos los meses' + (f.from ? ' desde ' + esc(monthLabel(f.from)) : '') + (f.to ? ' hasta ' + esc(monthLabel(f.to)) : '')}${f.aum && f.next ? ' · sube ' + (f.apct || 0) + '% cada ' + f.aum + ' m (próx. ' + esc(monthLabel(f.next)) + ')' : ''}${act.has(f.id) ? '' : ' · no corre este mes'}${curTag(f)}`, fmt(fxAmt(f, m)), act.has(f.id) ? '' : 'off')}${act.has(f.id) ? `<button class="payrow ${py ? 'done' : ''}" data-act="fx-pay" data-id="${f.id}">${py ? '✓ Pagado por ' + personName(py.by) + (py.date ? ' · ' + dm(py.date) : '') + (py.fid ? ' · 📎 comprobante' : '') : '○ Marcar como pagado'}</button>` : ''}</div>`; }).join('') ||
+    (list.map(f => { const py = payOf('fx', f.id, m); return `<div class="lw">${li('fx-edit', f.id, f.kind === 'comun' ? '🏠' : dot(f.p), esc(f.desc), `${kindTxt(f)}${f.n ? (act.has(f.id) ? ' · cuota ' + (mdiff(f.from, m) + 1) + '/' + f.n : ' · ' + f.n + ' cuotas desde ' + esc(monthLabel(f.from))) : ' · todos los meses' + (f.from ? ' desde ' + esc(monthLabel(f.from)) : '') + (f.to ? ' hasta ' + esc(monthLabel(f.to)) : '')}${f.aum && f.next ? ' · sube ' + (f.apct || 0) + '% cada ' + f.aum + ' m (próx. ' + esc(monthLabel(f.next)) + ')' : ''}${act.has(f.id) ? '' : ' · no corre este mes'}${curTag(f)}`, fmt(fxAmt(f, m)), act.has(f.id) ? '' : 'off')}${act.has(f.id) && billOf(f, m) ? billBar(billOf(f, m)) : ''}${act.has(f.id) ? `<button class="payrow ${py ? 'done' : ''}" data-act="fx-pay" data-id="${f.id}">${py ? '✓ Pagado por ' + personName(py.by) + (py.date ? ' · ' + dm(py.date) : '') + (py.fid ? ' · 📎 comprobante' : '') : '○ Marcar como pagado'}</button>` : ''}</div>`; }).join('') ||
       empty('🏠', 'Sin gastos fijos', 'Alquiler, internet, gimnasio, cuotas… lo que se repite cada mes.', `<button class="btn" data-act="addfix">Agregar gasto fijo</button>`));
 }
 function fixedModal(id) {
