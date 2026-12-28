@@ -3,12 +3,13 @@ import { norm, plata, need, missing as lacking } from './compras.js';
 import { openDictado, fmtSize } from './dictado.js';
 
 const RAW = 'https://raw.githubusercontent.com/zekken713-art/cuentas/precios/';
+// daily: su web no acepta consultas del puente (Cloudflare); se usa solo la lista del día.
 // Tiendas conocidas, con sus datos oficiales. Sin "file" = no publica precios online: se cargan a mano.
 const KNOWN = [
   { id: 'changomas', name: 'Changomas', logo: 'https://www.masonline.com.ar/pwa/icons/Logo_MasOnline-180x180.png', wa: '5491127228644', site: 'https://www.masonline.com.ar/', file: 'changomas.json', like: /chan?go ?mas|masonline/, item: k => `https://www.masonline.com.ar/${k}?_q=${k}&map=ft` },
   { id: 'coope', name: 'Cooperativa Obrera', logo: 'https://www.lacoopeencasa.coop/assets/img/compartido/cooperativaobrera/logo_col_en_defensa.png', wa: '542914062914', site: 'https://www.lacoopeencasa.coop/', file: 'coope.json', like: /cooperativa|coope\b/, item: (k, n) => `https://www.lacoopeencasa.coop/producto/${norm(n).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}/${k.slice(1)}` },
   { id: 'makro', name: 'Makro', logo: 'https://makro-com-ar.b-cdn.net/wp-content/uploads/2024/02/Makro-Logo-Heade.png', wa: 'https://www.whatsapp.com/channel/0029VaMG9ot11ulS6EusU60K', site: 'https://makro.com.ar/ofertas/', like: /makro/ },
-  { id: 'carrefour', name: 'Carrefour', logo: 'https://www.carrefour.com.ar/pwa/icons/crf123-180x180.png', site: 'https://www.carrefour.com.ar/', addr: 'Brown 51, Bahía Blanca', file: 'carrefour.json', like: /carrefour/, item: k => `https://www.carrefour.com.ar/${k}?_q=${k}&map=ft` },
+  { id: 'carrefour', name: 'Carrefour', logo: 'https://www.carrefour.com.ar/pwa/icons/crf123-180x180.png', site: 'https://www.carrefour.com.ar/', addr: 'Brown 51, Bahía Blanca', file: 'carrefour.json', daily: true, like: /carrefour/, item: k => `https://www.carrefour.com.ar/${k}?_q=${k}&map=ft` },
   { id: 'regionales', name: 'Regionales San Juan', logo: 'https://regionalessanjuan.com.ar/images/LOGO-REGIONALES-ORO.webp', wa: '5492915069211', site: 'https://regionalessanjuan.com.ar/', addr: 'Zelarrayán 861, Bahía Blanca', file: 'regionales.json', like: /regionales/, item: k => `https://regionalessanjuan.com.ar/productos/${k.slice(1)}` }
 ];
 const FRESH = 432e5, STEP = 40;
@@ -95,7 +96,7 @@ export function initPrecios(ctx) {
     const rows = [...l.rows.map(r => set.get(r[0]) || r), ...add]; Object.assign(l, { rows, cats: C, brands: B, ix: patch(l.ix, set, add), by: new Map(rows.map(r => [r[0], r])), nm: null, lk: null });
   }
   async function live(m) {
-    const l = L[m.id], u = S().live; if (!u || !m.file || !l || !l.rows) return load(m, true); if (l.busy) return;
+    const l = L[m.id], u = S().live; if (!u || m.daily || !m.file || !l || !l.rows) return load(m, true); if (l.busy) return;
     const list = st().v === 'lista', q = list ? '' : F.q.trim(), ids = (list ? items(m).map(x => x.k) : source(m).slice(0, F.n).map(r => r[0])).filter(k => l.by.has(k)), jobs = []; for (let i = 0; i < ids.length; i += STEP) jobs.push(['ids', ids.slice(i, i + STEP).join(',')]); if (q.length > 2) jobs.push(['q', q]);
     if (!jobs.length) { toast(list ? 'No hay productos de esta tienda en tu lista' : 'Buscá un producto'); return; }
     l.busy = true; render(); let ok = 0, ch = 0, off = 0, more = []; const lv = { ...((st().lv || {})[m.id] || {}) }; Object.keys(lv).forEach(k => { if (lv[k][2] <= l.d) delete lv[k]; });
