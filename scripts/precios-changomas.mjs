@@ -20,10 +20,10 @@ export function row(p) {
   return { id: i.ean, name: p.productName.trim(), p: ok ? o.Price : 0, list: ok && o.ListPrice > o.Price ? o.ListPrice : 0, kg: i.measurementUnit === 'kg' ? 1 : 0, img: (String(i.images?.[0]?.imageUrl || '').match(/\/ids\/(\d+)/) || [])[1] || '', top, sub, brand: String(p.brand || '').trim() };
 }
 export async function collect(opt = {}) {
-  const { j: tree } = await get('/category/tree/2', opt), items = new Map(), log = opt.log || console.log; let total = 0, seen = 0;
+  const { j: tree } = await get('/category/tree/3', opt), items = new Map(), log = opt.log || console.log; let total = 0, seen = 0;
   const walk = async (path, name, kids) => {
     const first = await get(`/products/search?fq=C:/${path}/&_from=0&_to=${PAGE - 1}`, opt);
-    if (first.total > MAX && kids?.length) { for (const k of kids) await walk(`${path}/${k.id}`, `${name} / ${k.name}`, null); return; }
+    if (first.total > MAX && kids?.length) { for (const k of kids) await walk(`${path}/${k.id}`, `${name} / ${k.name}`, k.children); return; }
     let list = first.j, n = 0; for (let a = PAGE; ; a += PAGE) { n += list.length; list.forEach(p => { const r = row(p); if (r) items.set(r.id, r); }); if (a >= Math.min(first.total, MAX)) break; list = (await get(`/products/search?fq=C:/${path}/&_from=${a}&_to=${a + PAGE - 1}`, opt)).j; }
     total += first.total; seen += n; log(`${name}: ${n} de ${first.total}`);
   };
