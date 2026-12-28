@@ -20,14 +20,17 @@ export function row(a, names = new Map()) {
 }
 const listing = (id, a, b) => ({ id_busqueda: id, pagina: 0, filtros: { tipo_seleccion: 'categoria', categoria: [], marca: [], preciomenor: a, preciomayor: b, filtros_gramaje: [], filtros_descuento: [], cant_articulos: 0, ofertas: false, modificado: true, primer_filtro: 'precio' } });
 export async function collect(opt = {}) {
-  const log = opt.log || console.log, items = new Map(), names = new Map(((await call('/categorias/listado', null, opt)).datos || []).map(c => [String(c.id_categoria), String(c.descripcion).trim()])); let total = 0, seen = 0;
+  const log = opt.log || console.log, items = new Map(), all = (await call('/categorias/listado', null, opt)).datos || [], names = new Map(all.map(c => [String(c.id_categoria), String(c.descripcion).trim()]));
+  const kids = id => all.filter(c => String(c.id_categoria_padre) === id && String(c.id_categoria) !== id).map(c => String(c.id_categoria)); let total = 0, seen = 0;
   for (const [id, name] of Object.entries(ROOTS)) {
     const got = new Set(); let count = 0;
     // La tienda corta los listados largos: se parte el rango de precios (en enteros) hasta que cada tramo entra completo
-    const go = async (a, b) => {
-      const d = (await call('/articulos/pagina', listing(id, a, b), opt)).datos || {}, L = d.articulos || [], n = +d.cantidad_articulos || 0; if (b === TOP && a === 0) count = n;
+    const go = async (a, b, cat = id) => {
+      const d = (await call('/articulos/pagina', listing(cat, a, b), opt)).datos || {}, L = d.articulos || [], n = +d.cantidad_articulos || 0; if (b === TOP) count = Math.max(count, a === 0 ? n : 0);
       L.forEach(x => { got.add(x.cod_interno); const r = row(x, names); if (r) items.set(r.id, r); });
-      if (n <= L.length || b - a <= 1) return; const m = Math.floor((a + b) / 2); await go(a, m); await go(m, b);
+      if (n <= L.length) return;
+      if (b - a <= 1) { for (const k of kids(cat)) await go(a, b, k); return; }   // muchos al mismo precio: se separan por subcategoría
+      const m = Math.floor((a + b) / 2); await go(a, m); await go(m, b);
     };
     await go(0, TOP); total += count; seen += got.size; log(`${name}: ${got.size} de ${count}`);
   }
