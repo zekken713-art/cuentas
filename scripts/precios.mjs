@@ -5,14 +5,20 @@ import { join } from 'node:path';
 import * as changomas from './precios-changomas.mjs';
 import * as coope from './precios-coope.mjs';
 const [out, prev] = process.argv.slice(2), LIMIT = 40 * 6e4;
-export const MARKETS = [['changomas', changomas.collect, 5000], ['coope', coope.collect, 1500]];
+export const MARKETS = [['changomas', changomas.collect, 5000], ['coope', coope.collect, 3000]];
+// rows: [id, nombre, precio, precio de lista (0 si es igual), 1 si es por kilo, imagen, nº en cats, nº en brands]. out: sin stock [nombre, nº en cats]
+export function pack({ items, total, seen, img }, now = new Date()) {
+  const cats = [], brands = [], ix = (a, m) => v => { if (!m.has(v)) { m.set(v, a.length); a.push(JSON.parse(v)); } return m.get(v); }, c = ix(cats, new Map()), b = ix(brands, new Map());
+  items.sort((x, y) => x.name.localeCompare(y.name, 'es')); const on = items.filter(x => x.p > 0), off = items.filter(x => !(x.p > 0));
+  return { v: 2, d: now.toISOString(), total, seen, img, cats, brands, rows: on.map(x => [x.id, x.name, x.p, x.list, x.kg, x.img, c(JSON.stringify([x.top, x.sub])), b(JSON.stringify(x.brand))]), out: off.map(x => [x.name, c(JSON.stringify([x.top, x.sub]))]) };
+}
 export async function run(markets, save, last, limit = LIMIT) {
   let ok = 0;
   for (const [id, collect, min] of markets) {
     let t; try {
-      const rows = await Promise.race([collect(), new Promise((_, no) => { t = setTimeout(() => no(new Error('tardó demasiado')), limit); })]);
-      if (rows.length < min) throw new Error(`solo ${rows.length} productos`);
-      save(id, JSON.stringify({ d: new Date().toISOString(), rows })); ok++; console.log(`${id}: ${rows.length} productos`);
+      const j = pack(await Promise.race([collect(), new Promise((_, no) => { t = setTimeout(() => no(new Error('tardó demasiado')), limit); })]));
+      if (j.rows.length < min) throw new Error(`solo ${j.rows.length} productos`);
+      save(id, JSON.stringify(j)); ok++; console.log(`::notice::${id}: ${j.rows.length} con precio, ${j.out.length} sin stock. Leídos ${j.seen} de ${j.total}.`);
     } catch (e) { console.log(`::warning::${id}: ${e.message}`); const old = await last(id); if (old) save(id, old); }
     finally { clearTimeout(t); }
   }
