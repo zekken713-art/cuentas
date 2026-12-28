@@ -32,7 +32,7 @@ export async function collect(opt = {}) {
   for (const c of tree) if (CATS.some(x => norm(c.name).startsWith(x))) await walk(c.id, c.name, c.children);
   return [...rows.values()].sort((a, b) => a[1].localeCompare(b[1], 'es'));
 }
-if (process.argv[1] && import.meta.url.endsWith('precios-changomas.mjs') && process.argv[2]) {
+if (process.argv[1] && process.argv[1].endsWith('precios-changomas.mjs') && process.argv[2]) {
   const rows = await collect(); if (rows.length < 5000) throw new Error(`Solo ${rows.length} productos: algo cambió en la tienda. No se publica.`);
   writeFileSync(process.argv[2], JSON.stringify({ d: new Date().toISOString(), rows })); console.log(rows.length, 'productos');
 }
