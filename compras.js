@@ -1,6 +1,8 @@
 /* Módulo de compras y stock. No importa nada de app.js: recibe lo que necesita por initCompras(ctx).
    Datos: prods (productos), buys (compras), menu (platos y la semana), settings.places (lugares), vars[].buy (gasto → compra). */
 
+import { openDictado } from './dictado.js';
+
 /* ================= funciones puras ================= */
 // Acepta "1.500", "1.500,50", "1500,5" y "1.5"
 export const plata = v => {
@@ -94,7 +96,7 @@ export function findDate(text) {
   return '';
 }
 // Tienda que figura en el ticket
-const STORES = [['makro', /\bmakro\b/], ['coope', /cooperativa obrera|coop\.? obrera|lacoopeencasa/], ['changomas', /chan?go ?mas|mas ?online|dorinka/]];
+const STORES = [['makro', /\bmakro\b/], ['coope', /cooperativa obrera|coop\.? obrera|lacoopeencasa/], ['changomas', /chan?go ?mas|mas ?online|dorinka/], ['carrefour', /carrefour/], ['regionales', /regionales san juan/]];
 export function findStore(text, format) { const t = norm(text), s = STORES.find(x => x[1].test(t)); return s ? s[0] : format || ''; }
 export function parseTicket(text) { const r = parseTicket0(text); r.date = findDate(text); r.store = findStore(text, r.format); return r; }
 function parseTicket0(text) {
@@ -218,12 +220,12 @@ export function initCompras(ctx) {
 
   function vStock() {
     const all = [...P()].sort(byName), cs = cats(), f = cs.includes(st().cat) ? st().cat : '';
-    if (!all.length) return emptyBox('🧺', 'Todavía no hay productos', '<div class="cbtns"><button class="btn" data-cmp="new">Agregar</button><button class="btn sec" data-cmp="paste">Pegar una lista</button></div>');
+    if (!all.length) return emptyBox('🧺', 'Todavía no hay productos', '<div class="cbtns"><button class="btn" data-cmp="new">Agregar</button><button class="btn" data-cmp="say">🎤 Dictar</button><button class="btn sec" data-cmp="paste">Pegar una lista</button></div>');
     const list = all.filter(p => !f || p.cat === f), groups = [...new Set(list.map(p => p.cat || ''))].sort((a, b) => !a - !b || a.localeCompare(b, 'es'));
     return `<input type="text" class="csearch" data-cmpq placeholder="Buscar" aria-label="Buscar producto">` +
       (cs.length ? `<div class="cpills">${pill('cat', '', !f, 'Todo')}${cs.map(c => pill('cat', c, f === c, esc(c))).join('')}</div>` : '') +
       groups.map(g => `<section class="cgrp">${cs.length ? `<div class="sec-t">${esc(g || 'Sin sector')}</div>` : ''}${list.filter(p => (p.cat || '') === g).map(stockRow).join('')}</section>`).join('') +
-      '<button class="btn sec wide" data-cmp="paste">Pegar una lista</button>';
+      '<div class="cbtns cfoot"><button class="btn sec" data-cmp="say">🎤 Dictar</button><button class="btn sec" data-cmp="paste">Pegar una lista</button></div>';
   }
   function stockRow(p) {
     const lack = need(p) > 0;
@@ -234,7 +236,6 @@ export function initCompras(ctx) {
   }
 
   const listFor = pl => P().filter(p => missing(p) && (pl === '*' || (pl === '-' ? !placeName(p.place) : p.place === pl))).sort(byName);
-  const ticks = () => st().tick || {};
   const estOf = p => { const l = lastPaid(p, B()); return l ? l.p * (p.mode === 'lvl' ? 1 : need(p) || 1) : 0; };
   function nextVisit(pl) {
     if (!pl.every) return ''; const l = B().filter(b => b.place === pl.id).map(b => b.date).sort().pop(); if (!l) return '';
@@ -244,30 +245,34 @@ export function initCompras(ctx) {
   const curPlace = () => { const k = st().pl || '*'; return k === '*' || k === '-' || placeName(k) ? k : '*'; };
   function vFalta() {
     wantCat();
-    const pl = curPlace(), list = listFor(pl), T = ticks(), on = list.filter(p => T[p.id]);
+    const pl = curPlace(), list = listFor(pl);
     const est = list.reduce((s, p) => s + estOf(p), 0), noPrice = list.filter(p => !estOf(p)).length;
     const opts = [['*', 'Todo'], ...places().map(p => [p.id, esc(p.name)])]; if (P().some(p => missing(p) && !placeName(p.place))) opts.push(['-', 'Sin lugar']);
     const pp = places().find(p => p.id === pl), nv = pp ? nextVisit(pp) : '';
     return `<div class="cpills">${opts.map(([k, l]) => { const c = listFor(k).length; return pill('place', k, pl === k, l + (c ? ` <i>${c}</i>` : '')); }).join('')}<button class="cpill cadd" data-cmp="places" aria-label="Nuevo proveedor">＋ Proveedor</button></div>
       <div class="card hero chero"><div><div class="mut">Falta comprar</div><div class="big">${list.length}</div></div>${est ? `<div><div class="mut">Costo aprox.</div><div class="big">${fmt(est)}</div>${noPrice ? `<div class="mut">${noPrice} sin precio</div>` : ''}</div>` : ''}${nv ? `<div class="cwhen">${nv}</div>` : ''}</div>
-      <form class="cquick" data-cmpf="want"><input type="text" name="w" placeholder="Anotar algo más" aria-label="Anotar algo más" autocomplete="off"><button class="btn" aria-label="Anotar">＋</button></form>` +
-      (list.length ? '<div class="cgrid">' : '') + (list.map(p => { const l = lastPaid(p, B()), q = need(p), on1 = online(p), co = on1 && compare(on1.p, on1.size, on1.unit, l); return `<button class="crow ctick ${T[p.id] ? 'on' : ''}" data-cmp="tick" data-id="${esc(p.id)}" aria-pressed="${!!T[p.id]}"><i class="cbox">${T[p.id] ? '✓' : ''}</i>${ctx.precios.photo(p)}<span class="cname"><b>${esc(p.name)}</b><small>${[p.brand ? esc(p.brand) : '', p.mode !== 'lvl' && q > 0 ? n2(q) : '', pl === '*' ? esc(placeName(p.place)) : ''].filter(Boolean).join(' · ')}</small>${on1 ? `<small class="con ${co && co.pct < 0 ? 'ok' : co && co.pct > 0 ? 'bad' : ''}">${SRC.name} ${fmt(on1.p)}${on1.kg ? '/kg' : ''}${co && co.pct ? ` · ${co.pct < 0 ? 'baja' : 'sube'} ${Math.abs(co.pct)}%` : ''}${on1.list ? ' · oferta' : ''}</small>` : ''}</span>${l ? `<span class="cpr"><b>${fmt(l.p)}</b><small>${dm(l.d)}${perU(p, l)}</small></span>` : ''}</button>`; }).join('') || emptyBox('🎉', 'No falta nada')) + (list.length ? '</div>' : '') +
-      `<button class="btn wide cbuy" data-cmp="buy">${on.length ? `Registrar compra (${on.length})` : 'Registrar compra'}</button>`;
+      <form class="cquick" data-cmpf="want"><input type="text" name="w" placeholder="Anotar algo más" aria-label="Anotar algo más" autocomplete="off"><button type="button" class="btn sec" data-cmp="say-want" aria-label="Dictar">🎤</button><button class="btn" aria-label="Anotar">＋</button></form>` +
+      (list.length ? '<div class="cgrid">' : '') + (list.map(p => { const l = lastPaid(p, B()), q = need(p), on1 = online(p), co = on1 && compare(on1.p, on1.size, on1.unit, l); return `<button class="crow" data-cmp="edit" data-id="${esc(p.id)}">${ctx.precios.photo(p)}<span class="cname"><b>${esc(p.name)}</b><small>${[p.brand ? esc(p.brand) : '', p.mode !== 'lvl' && q > 0 ? n2(q) : '', pl === '*' ? esc(placeName(p.place)) : ''].filter(Boolean).join(' · ')}</small>${on1 ? `<small class="con ${co && co.pct < 0 ? 'ok' : co && co.pct > 0 ? 'bad' : ''}">${SRC.name} ${fmt(on1.p)}${on1.kg ? '/kg' : ''}${co && co.pct ? ` · ${co.pct < 0 ? 'baja' : 'sube'} ${Math.abs(co.pct)}%` : ''}${on1.list ? ' · oferta' : ''}</small>` : ''}</span>${l ? `<span class="cpr"><b>${fmt(l.p)}</b><small>${dm(l.d)}${perU(p, l)}</small></span>` : ''}</button>`; }).join('') || emptyBox('🎉', 'No falta nada')) + (list.length ? '</div>' : '') +
+      (list.length ? `<button class="btn wide cbuy" data-cmp="golist" data-k="${esc(pl)}">${pp ? `📝 Lista para ${esc(pp.name)}` : '📝 Elegir tienda y armar la lista'}</button>` : '') +
+      `<div class="cbtns cfoot"><button class="btn sec" data-cmp="buy">Registrar compra</button>${B().length ? `<button class="btn sec" data-cmp="t" data-k="compras">Compras hechas (${B().length})</button>` : ''}</div>`;
   }
   function vCompras() {
     const L = [...B()].sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
-    if (!L.length) return emptyBox('🧾', 'Todavía no hay compras', '<button class="btn" data-cmp="buy">Registrar compra</button>');
+    const back = '<div class="mkhead"><button class="mkback" data-cmp="t" data-k="falta" aria-label="Volver a Falta">←</button><h3 class="chh">Compras hechas</h3></div>';
+    if (!L.length) return back + emptyBox('🧾', 'Todavía no hay compras', '<button class="btn" data-cmp="buy">Registrar compra</button>');
     let m = ''; const MN = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
-    return L.map(b => { const k = b.date.slice(0, 7), h = k !== m ? `<div class="sec-t">${MN[+k.slice(5) - 1]} ${k.slice(0, 4)}</div>` : ''; m = k; const lost = b.var && !linked(b).length;
+    return back + L.map(b => { const k = b.date.slice(0, 7), h = k !== m ? `<div class="sec-t">${MN[+k.slice(5) - 1]} ${k.slice(0, 4)}</div>` : ''; m = k; const lost = b.var && !linked(b).length;
       return h + `<button class="crow" data-cmp="buy-edit" data-id="${esc(b.id)}"><span class="lf">🛒</span><span class="cname"><b>${esc(placeName(b.place) || 'Compra')}</b><small>${dm(b.date)} · ${b.lines.length} ${b.lines.length === 1 ? 'producto' : 'productos'}${!b.var || lost ? ' · sin gasto' : ''}</small></span><b class="lr">${fmt(buyTotal(b))}</b></button>`; }).join('');
   }
-  const TABS = [['falta', '📝', 'Falta'], ['stock', '📦', 'Stock'], ['menu', '🍽️', 'Menú'], ['compras', '🧾', 'Compras'], ['precios', '🏷️', 'Precios'], ['ajustes', '⚙️', 'Ajustes']];
-  const tabNow = () => { const T = TABS.filter(t => t[0] !== 'ajustes' || ctx.can('e')).map(t => t[0]); return T.includes(st().t) ? st().t : 'falta'; };
-  const nav = () => TABS.filter(t => t[0] !== 'ajustes' || ctx.can('e')).map(([k, i, l]) => `<button class="tab ctab ${tabNow() === k ? 'on' : ''}" data-cmp="t" data-k="${k}"><span class="ti">${i}</span><span class="tl">${l}</span></button>`).join('');
-  const vAjustes = () => ctx.precios.admin() + `<div class="sec-t">Productos y menú</div><div class="caj"><button class="crow" data-cmp="dishes"><span class="lf">🍽️</span><span class="cname"><b>Platos</b><small>${dishes().length}</small></span></button><button class="crow" data-cmp="paste"><span class="lf">📋</span><span class="cname"><b>Pegar una lista</b><small>Al stock</small></span></button></div>`;
-  function view() {
-    const t = tabNow(); ctx.precios.warm();
-    return `<div class="cmp ${['c', 'e', 'd'].filter(a => !ctx.can(a)).map(a => 'n' + a).join(' ')}">${{ stock: vStock, falta: vFalta, menu: vMenu, compras: vCompras, precios: ctx.precios.view, ajustes: vAjustes }[t]()}${t === 'stock' || t === 'compras' ? `<button class="fab" data-cmp="${t === 'stock' ? 'new' : 'buy'}" aria-label="Agregar">＋</button>` : ''}</div>`;
+  // Pestañas de cada módulo. "compras" (lo ya comprado) se abre desde Falta y no ocupa pestaña
+  const TABS = [['falta', '📝', 'Falta'], ['stock', '📦', 'Stock'], ['precios', '🏷️', 'Precios'], ['servicios', '💡', 'Servicios'], ['ajustes', '⚙️', 'Ajustes']], MTABS = [['semana', '📅', 'Semana'], ['platos', '🍲', 'Platos'], ['falta', '🛒', 'Para comprar']];
+  const tabsOk = () => TABS.filter(t => (t[0] !== 'ajustes' || ctx.can('e')) && (t[0] !== 'servicios' || ctx.bills() != null));
+  const tabNow = () => st().t === 'compras' || tabsOk().some(t => t[0] === st().t) ? st().t : 'falta', mTab = () => MTABS.some(t => t[0] === st().mt) ? st().mt : 'semana';
+  const nav = mod => (mod === 'menu' ? MTABS : tabsOk()).map(([k, i, l]) => `<button class="tab ctab ${(mod === 'menu' ? mTab() : tabNow() === 'compras' ? 'falta' : tabNow()) === k ? 'on' : ''}" data-cmp="${mod === 'menu' ? 'mt' : 't'}" data-k="${k}"><span class="ti">${i}</span><span class="tl">${l}</span></button>`).join('');
+  const vAjustes = () => ctx.precios.admin() + `<div class="sec-t">Productos</div><div class="caj"><button class="crow" data-cmp="paste"><span class="lf">📋</span><span class="cname"><b>Pegar una lista</b><small>Al stock</small></span></button></div>`;
+  function view(mod) {
+    const t = mod === 'menu' ? 'm-' + mTab() : tabNow(); ctx.precios.warm();
+    return `<div class="cmp ${['c', 'e', 'd'].filter(a => !ctx.can(a)).map(a => 'n' + a).join(' ')}">${{ stock: vStock, falta: vFalta, compras: vCompras, precios: ctx.precios.view, servicios: ctx.bills, ajustes: vAjustes, 'm-semana': vMenu, 'm-platos': vPlatos, 'm-falta': vMenuBuy }[t]()}${['stock', 'compras', 'm-platos'].includes(t) ? `<button class="fab" data-cmp="${{ stock: 'new', compras: 'buy', 'm-platos': 'dish' }[t]}" aria-label="Agregar">＋</button>` : ''}</div>`;
   }
 
   /* ---------- menú ---------- */
@@ -278,10 +283,17 @@ export function initCompras(ctx) {
   const lacks = i => [...new Set(MEALS.map(([k]) => dishOf(dayOf(i)[k])).filter(Boolean).flatMap(d => d.prods || []))].map(prod).filter(p => p && outOf(p));
   const badTreat = i => !dayOf(i).ok && MEALS.some(([k]) => (dishOf(dayOf(i)[k]) || {}).treat);
   function vMenu() {
-    const now = (new Date().getDay() + 6) % 7, L = [...new Set(DAYS.flatMap((_, i) => lacks(i)))].filter(p => !missing(p));
+    const now = (new Date().getDay() + 6) % 7;
     const card = i => { const d = dayOf(i), h = i === now, bad = badTreat(i);
       return `<button class="cday ${h ? 'hero now' : ''}" data-cmp="day" data-k="${i}"><span class="cdh"><b>${h ? 'Hoy · ' : ''}${DAYS[i]}</b>${d.ok ? '<i class="ctr">Permitido</i>' : bad ? '<i class="ctr off">No es día permitido</i>' : ''}</span>${MEALS.map(([k, l]) => d[k] ? `<span class="cml"><small>${l}</small><span>${esc(d[k])}${(dishOf(d[k]) || {}).treat ? ' 🍟' : ''}</span></span>` : '').join('') || '<span class="cml"><small>Sin planear</small></span>'}</button>`; };
-    return `<div class="cbtns cmt"><button class="btn sec" data-cmp="dishes">Platos</button>${L.length ? `<button class="btn" data-cmp="menu-want">Sumar a Falta (${L.length})</button>` : ''}</div>` + DAYS.map((_, k) => card((now + k) % 7)).join('');
+    return DAYS.map((_, k) => card((now + k) % 7)).join('');
+  }
+  const vPlatos = () => dishes().length ? `<div class="cgrid">${dishes().map(d => `<button class="crow" data-cmp="dish" data-id="${esc(d.id)}"><span class="cname"><b>${esc(d.name)}${d.treat ? ' 🍟' : ''}</b><small>${esc((d.prods || []).map(id => (prod(id) || {}).name).filter(Boolean).join(', '))}</small></span></button>`).join('')}</div>` : emptyBox('🍲', 'Todavía no hay platos', '<button class="btn" data-cmp="dish">Agregar plato</button>');
+  // Lo que llevan los platos de la semana: cada producto se suma o se saca de Falta con un toque
+  function vMenuBuy() {
+    const ps = [...new Set(DAYS.flatMap((_, i) => MEALS.map(([k]) => dishOf(dayOf(i)[k])).filter(Boolean).flatMap(d => d.prods || [])))].map(prod).filter(Boolean).sort(byName), L = ps.filter(p => outOf(p) && !missing(p));
+    if (!ps.length) return emptyBox('🛒', 'Los platos de esta semana no tienen productos cargados', '<button class="btn" data-cmp="mt" data-k="platos">Ver platos</button>');
+    return (L.length ? `<button class="btn wide cmt" data-cmp="menu-want">Sumar a Falta lo que no hay (${L.length})</button>` : '') + `<div class="cgrid">${ps.map(p => { const on = missing(p), fix = need(p) > 0; return `<button class="crow ctick ${on ? 'on' : ''}" data-cmp="want" data-id="${esc(p.id)}" aria-pressed="${on}"><i class="cbox">${on ? '✓' : ''}</i>${ctx.precios.photo(p)}<span class="cname"><b>${esc(p.name)}</b><small>${on ? fix ? 'En Falta, por el stock' : 'En Falta' : outOf(p) ? 'No hay' : 'Hay en casa'}</small></span></button>`; }).join('')}</div>`;
   }
   function dayModal(i) {
     const d = dayOf(i), ds = dishes();
@@ -294,12 +306,6 @@ export function initCompras(ctx) {
           commit([['set', 'menu', { id: 'semana', days: { ...(week().days || {}), [i]: n } }], ...fresh.map(name => ['set', 'menu', { id: uid(), name, treat: false, prods: [] }])]);
         }
       }]
-    });
-  }
-  function dishesModal() {
-    openModal({
-      title: 'Platos', body: dishes().map(d => `<button type="button" class="crow" data-de="${esc(d.id)}"><span class="cname"><b>${esc(d.name)}${d.treat ? ' 🍟' : ''}</b>${(d.prods || []).length ? `<small>${esc(d.prods.map(id => (prod(id) || {}).name).filter(Boolean).join(', '))}</small>` : ''}</span></button>`).join('') || '<p class="mut">Todavía no hay platos.</p>',
-      onOpen: el => el.addEventListener('click', e => { const b = e.target.closest('[data-de]'); if (b) dishModal(b.dataset.de); }), actions: [{ label: 'Agregar plato', fn: () => { later(() => dishModal()); } }]
     });
   }
   function dishModal(id) {
@@ -359,6 +365,20 @@ export function initCompras(ctx) {
   const later = fn => { setTimeout(fn, 0); };
   function ask(what, sub, fn) { later(() => openModal({ title: '¿Borrar?', body: `<p>Se borra “${esc(what)}”. ${sub || ''}</p>`, actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, { label: 'Borrar', cls: 'danger', fn }] })); }
 
+  // Stock por voz: lo nuevo se agrega y lo que ya estaba queda con la cantidad dictada
+  const talk = o => openDictado({ esc, fmt, toast, ...o });
+  const sayStock = () => talk({
+    title: 'Dictar el stock', label: 'Cargar al stock', ok: L => {
+      const ops = [], seen = new Map();
+      L.forEach(x => {
+        const k = norm(x.name), last = x.p ? { last: { p: x.p, d: today(), size: x.size, unit: x.unit } } : {}; if (seen.has(k)) { const o = seen.get(k); o.qty = r3((o.qty || 0) + x.q); return; }
+        const p = P().find(y => norm(y.name) === k || (y.alias || []).includes(k));
+        if (p) { const f = p.mode === 'lvl' ? { lvl: 2, want: false, ...last } : { qty: x.q, want: false, ...last }; seen.set(k, f); ops.push(['upd', 'prods', p.id, f]); }
+        else { const o = { id: uid(), name: x.name, mode: 'n', qty: x.q, min: 1, cat: '', place: '', size: x.size, unit: x.unit, ...last }; seen.set(k, o); ops.push(['set', 'prods', o]); }
+      });
+      for (let i = 0; i < ops.length; i += 400) commit(ops.slice(i, i + 400)); toast(`${ops.length} cargados`);
+    }
+  });
   function pasteModal() {
     openModal({
       title: 'Pegar una lista',
@@ -384,9 +404,9 @@ export function initCompras(ctx) {
   /* ---------- compra ---------- */
   const taken = skip => new Set(B().filter(b => b.id !== skip).flatMap(b => linked(b).map(v => v.id)));
   function buyModal(id, pre) {   // pre: compra ya armada desde Precios { place, placeName, lines, done }
-    const old = B().find(b => b.id === id), T = ticks(), pl0 = curPlace(), vs = old ? linked(old) : [], v0 = vs[0];
+    const old = B().find(b => b.id === id), pl0 = curPlace(), vs = old ? linked(old) : [], v0 = vs[0];
     const locked = vs.length > 1 || !!(v0 && v0.own);   // cuotas o gasto privado: el monto se cambia desde Gastos
-    let lines = old ? old.lines.map(l => ({ ...l })) : pre ? [] : listFor(pl0).filter(p => T[p.id]).map(p => newLine(p));
+    let lines = old ? old.lines.map(l => ({ ...l })) : [];
     function newLine(p, q, pr) { const l = lastPaid(p, B(), id); return { pid: p.id, name: p.name, q: q || (p.mode === 'lvl' ? 1 : need(p) || 1), p: pr ?? (l ? l.p : 0), size: p.size || 1, unit: p.unit || 'un' }; }
     const kn = ctx.precios.known(), k0 = pre && !pre.place && kn.find(k => k.src === pre.newPlace.src), newPl = pre && !pre.place ? k0 || { id: uid(), ...pre.newPlace } : null, PL = [...places(), ...kn, ...(newPl && !k0 ? [newPl] : [])];
     const place0 = old ? old.place : pre ? pre.place || newPl.id : placeName(pl0) ? pl0 : '', lastCat = pl => { const b = [...B()].sort((a, c) => a.date < c.date ? 1 : -1).find(x => x.place === pl && linked(x).length); return b ? linked(b)[0].cat || '' : ''; };
@@ -398,6 +418,7 @@ export function initCompras(ctx) {
     const body = (PL.length ? fld('¿Dónde?', chips('place', PL.map(p => [p.id, esc(p.name)]), place0)) : '') +
       fld('Fecha', `<input type="date" name="date" value="${esc(v0 ? v0.date : old ? old.date : today())}"${locked ? ' disabled' : ''}>`) +
       `<div data-lines></div><div class="cquick"><input type="text" name="add" list="${dl}" placeholder="Agregar producto" aria-label="Agregar producto" autocomplete="off"><button type="button" class="btn" data-add aria-label="Agregar">＋</button></div><datalist id="${dl}">${[...P()].sort(byName).map(p => `<option value="${esc(p.name)}">`).join('')}</datalist>` +
+      '<button type="button" class="btn sec wide cmt" data-say>🎤 Dictar la compra</button>' +
       more('Foto del ticket', '<div class="cshot"><label class="btn">📷 Sacar foto<input type="file" accept="image/*" capture="environment" data-shot></label><label class="btn sec">🖼️ Galería<input type="file" accept="image/*" multiple data-shot></label><label class="btn sec">📁 Archivos<input type="file" accept="*/*" multiple data-shot></label></div><p class="mut sm">Sacá una foto por tramo del ticket; podés repetir las veces que quieras, se van sumando.</p><div class="mut" data-ost role="status"></div>') +
       more('Pegar un ticket', fld('Un producto por renglón', '<textarea name="tk" rows="5" placeholder="Leche; 6; 1.850"></textarea>', 'Nombre; cantidad; precio de cada uno.') + '<button type="button" class="btn sec" data-tk>Sumar a la compra</button>') +
       `<div class="card hero ctotal"><label for="cmp-tot">Total pagado</label><input id="cmp-tot" type="text" inputmode="decimal" name="total"${locked ? ' disabled' : ''}><div class="mut" data-sum></div></div>` +
@@ -417,11 +438,12 @@ export function initCompras(ctx) {
         const draw = () => { box.innerHTML = lines.map(lineHTML).join(''); recalc(); };
         const add = (name, q, p, ex) => {
           name = name.trim(); if (!name) return; ex = ex || {}; const on0 = ex.bc && cat && cat.by.get(ex.bc);
-          let pr = (ex.bc && P().find(x => x.ean === ex.bc)) || P().find(x => norm(x.name) === norm(name) || (x.alias || []).includes(norm(name)));
+          let pr = (ex.pid && prod(ex.pid)) || (ex.bc && P().find(x => x.ean === ex.bc)) || P().find(x => norm(x.name) === norm(name) || (x.alias || []).includes(norm(name)));
           if (!pr && on0 && on0[1]) name = on0[1];
           const extra = ex.bc ? { bc: ex.bc, pl: ex.pl || p || 0, d: ex.d || 0, dn: ex.dn || '' } : {};
+          if (ex.pid && pr && norm(pr.name) !== norm(name)) { extra.name = name; extra.al = [norm(name)]; }   // queda anotado con qué nombre lo vende la tienda
           const same = lines.find(l => pr ? l.pid === pr.id : norm(l.name) === norm(name)); if (same) { same.q = r3(same.q + (q || 1)); if (p) same.p = p; Object.assign(same, extra); return; }
-          lines.push({ ...(pr ? newLine(pr, q, p || undefined) : { pid: uid(), isNew: true, name, q: q || 1, p: p || 0, size: 1, unit: ex.kg ? 'kg' : 'un' }), ...extra });
+          lines.push({ ...(pr ? newLine(pr, q, p || undefined) : { pid: uid(), isNew: true, name, q: q || 1, p: p || 0, size: 1, unit: ex.kg ? 'kg' : 'un' }), ...(ex.unit && ex.unit !== 'un' ? { size: ex.size || 1, unit: ex.unit } : {}), ...extra });
         };
         const sync = () => { const c = v0 ? 'new' : gc(el, 'cost'); el.querySelectorAll('[data-c]').forEach(x => x.classList.toggle('hid', x.dataset.c !== c || locked)); if (!catTouched && !v0) { const i = el.querySelector('[name=cat]'), g = lastCat(gc(el, 'place')); if (g) i.value = g; } };
         box.addEventListener('change', e => { if (!e.target.matches('[data-map]') || !e.target.value) return; const i = +e.target.closest('.cline').dataset.i, l = lines[i], p = prod(e.target.value), o = lines.find(x => x.pid === p.id), al = [...((o && o.al) || []), norm(l.name)]; if (o) { o.q = r3(o.q + l.q); o.al = al; lines.splice(i, 1); } else lines[i] = { ...newLine(p, l.q, l.p || undefined), al }; draw(); });
@@ -442,6 +464,7 @@ export function initCompras(ctx) {
         box.addEventListener('click', e => { const b = e.target.closest('[data-rm]'); if (!b) return; lines.splice(+b.closest('.cline').dataset.i, 1); draw(); });
         const ai = el.querySelector('[name=add]'), go = () => { add(ai.value); ai.value = ''; draw(); ai.focus(); };
         el.querySelector('[data-add]').onclick = go; ai.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+        el.querySelector('[data-say]').onclick = () => talk({ title: 'Dictar la compra', label: 'Sumar a la compra', ok: L => { L.forEach(x => add(x.name, x.q, x.p, { size: x.size, unit: x.unit })); draw(); } });
         el.querySelector('[data-tk]').onclick = () => { const t = el.querySelector('[name=tk]'), L = parseLines(t.value); L.forEach(x => add(x.name, x.q, x.p)); if (L.length) { t.value = ''; t.closest('details').open = false; } draw(); };
         tot.addEventListener('input', () => { manual = !!tot.value.trim(); recalc(); }); el.querySelector('[name=cat]').addEventListener('input', () => { catTouched = true; });
         el.addEventListener('chip', e => { if (e.target.dataset.name === 'place') plTouched = true; sync(); });
@@ -475,12 +498,12 @@ export function initCompras(ctx) {
           }
           if (cost === 'keep' && !locked) { const fid = await saveFile(el, 'file', v0.fid || ''); ops.push(['upd', XC(), v0.id, { amt: total, date, cat, fid, buy: bid, ...(EV() || v0.kind === 'comun' ? { paidBy: who } : { p: who === 'C' ? 'A' : who }) }]); }
           const d = stockDelta(old ? old.lines : [], L);
-          L.filter(l => l.isNew).forEach(l => { ops.push(['set', 'prods', { id: l.pid, name: l.name, mode: 'n', qty: l.q, min: 0, cat: '', place, size: 1, unit: l.unit || 'un', ...(l.bc ? { ean: l.bc } : {}) }]); delete d[l.pid]; });
+          L.filter(l => l.isNew).forEach(l => { ops.push(['set', 'prods', { id: l.pid, name: l.name, mode: 'n', qty: l.q, min: 0, cat: '', place, size: l.size || 1, unit: l.unit || 'un', ...(l.bc ? { ean: l.bc } : {}) }]); delete d[l.pid]; });
           L.filter(l => !l.isNew && l.bc && prod(l.pid) && !prod(l.pid).ean).forEach(l => ops.push(['upd', 'prods', l.pid, { ean: l.bc }]));
           Object.entries(d).forEach(([pid, q]) => { const p = prod(pid); if (!p) return; if (p.mode === 'lvl') { if (q > 0) ops.push(['upd', 'prods', pid, { lvl: 2, want: false }]); return; } ops.push(['inc', 'prods', pid, 'qty', q]); if (q > 0 && p.want) ops.push(['upd', 'prods', pid, { want: false }]); });
           L.filter(l => l.al && prod(l.pid)).forEach(l => ops.push(['upd', 'prods', l.pid, { alias: [...new Set([...(prod(l.pid).alias || []), ...l.al])].slice(-20) }]));
           ops.push(['set', 'buys', b]); commit(ops);
-          if (!old) { const T2 = { ...ticks() }; L.forEach(l => delete T2[l.pid]); if (pre) pre.done(); setSt({ tick: T2, t: 'compras' }); toast('Compra guardada'); }
+          if (!old) { if (pre) pre.done(); setSt({ t: 'compras' }); toast('Compra guardada'); }
         }
       }].filter(Boolean)
     });
@@ -499,24 +522,25 @@ export function initCompras(ctx) {
     });
   }
 
+  const want = name => { const p = P().find(x => norm(x.name) === norm(name)), pl = curPlace(); commit([p ? ['upd', 'prods', p.id, { want: true }] : ['set', 'prods', { id: uid(), name, mode: 'n', qty: 0, min: 0, cat: '', place: placeName(pl) ? pl : '', size: 1, unit: 'un', want: true }]]); };
   /* ---------- acciones ---------- */
   const ACT = {
     t: b => { if (b.dataset.k === 'precios' && st().t === 'precios') ctx.precios.home(); setSt({ t: b.dataset.k }); window.scrollTo(0, 0); }, cat: b => setSt({ cat: b.dataset.k }), place: b => setSt({ pl: b.dataset.k }),
     less: b => { const p = prod(b.dataset.id); if (p && p.qty > 0) commit([['inc', 'prods', p.id, 'qty', -Math.min(1, p.qty)]]); },
     more: b => commit([['inc', 'prods', b.dataset.id, 'qty', 1]]), lvl: b => commit([['upd', 'prods', b.dataset.id, { lvl: +b.dataset.k }]]),
-    tick: b => { const T = { ...ticks() }; if (T[b.dataset.id]) delete T[b.dataset.id]; else T[b.dataset.id] = 1; setSt({ tick: T }); },
-    new: () => prodModal(), edit: b => prodModal(b.dataset.id), paste: () => pasteModal(), places: () => ctx.precios.edit(), day: b => dayModal(+b.dataset.k), dishes: () => dishesModal(),
+    golist: b => { ctx.precios.openList(b.dataset.k); setSt({ t: 'precios' }); window.scrollTo(0, 0); },
+    new: () => prodModal(), edit: b => prodModal(b.dataset.id), paste: () => pasteModal(), 'say-want': () => talk({ title: 'Dictar lo que falta', label: 'Anotar', prices: false, ok: L => { L.forEach(x => want(x.name)); toast(`${L.length} anotados`); } }), say: () => sayStock(), places: () => ctx.precios.edit(), day: b => dayModal(+b.dataset.k), dish: b => dishModal(b.dataset.id), mt: b => { setSt({ mt: b.dataset.k }); window.scrollTo(0, 0); },
+    want: b => { const p = prod(b.dataset.id); if (!p) return; if (need(p) > 0) { toast('Falta por el stock mínimo: se cambia en Stock'); return; } commit([['upd', 'prods', p.id, { want: !p.want }]]); },
     'menu-want': () => { const L = [...new Set(DAYS.flatMap((_, i) => lacks(i)))].filter(p => !missing(p)); commit(L.map(p => ['upd', 'prods', p.id, { want: true }])); toast(`${L.length} en Falta`); }, buy: () => buyModal(), 'buy-edit': b => buyModal(b.dataset.id)
   };
-  document.addEventListener('click', e => { const b = e.target.closest('[data-cmp]'); if (b && ACT[b.dataset.cmp] && (['t', 'cat', 'place', 'tick'].includes(b.dataset.cmp) || ctx.canUse())) ACT[b.dataset.cmp](b); });
+  document.addEventListener('click', e => { const b = e.target.closest('[data-cmp]'); if (b && ACT[b.dataset.cmp] && (['t', 'mt', 'cat', 'place', 'golist'].includes(b.dataset.cmp) || ctx.canUse())) ACT[b.dataset.cmp](b); });
   document.addEventListener('input', e => {
     if (!e.target.matches('[data-cmpq]')) return; const q = norm(e.target.value);
     document.querySelectorAll('.cgrp').forEach(g => { let any = false; g.querySelectorAll('.crow').forEach(r => { const ok = r.dataset.n.includes(q); r.classList.toggle('hid', !ok); any = any || ok; }); g.classList.toggle('hid', !any); });
   });
   document.addEventListener('submit', e => {
     if (!e.target.matches('[data-cmpf=want]')) return; e.preventDefault(); const i = e.target.querySelector('input'), name = i.value.trim(); if (!name) return; i.blur();
-    const p = P().find(x => norm(x.name) === norm(name)), pl = curPlace();
-    commit([p ? ['upd', 'prods', p.id, { want: true }] : ['set', 'prods', { id: uid(), name, mode: 'n', qty: 0, min: 0, cat: '', place: placeName(pl) ? pl : '', size: 1, unit: 'un', want: true }]]);
+    want(name);
   });
   return { view, nav, buy: buyModal };
 }
