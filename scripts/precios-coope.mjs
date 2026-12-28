@@ -1,7 +1,9 @@
-// Baja los precios de la tienda web de la Cooperativa Obrera (lacoopeencasa.coop). No usa datos de la app ni de ningún hogar.
-const API = 'https://api.lacoopeencasa.coop/api', ROOTS = ['2', '3', '4', '5', '6', '7'];   // almacén, frescos, bebidas, perfumería, limpieza, casa y jardín
+// Baja los productos de la tienda web de la Cooperativa Obrera (lacoopeencasa.coop). No usa datos de la app ni de ningún hogar.
+const API = 'https://api.lacoopeencasa.coop/api', TOP = 2 ** 24;
+const ROOTS = { 2: 'Almacén', 3: 'Frescos', 4: 'Bebidas', 5: 'Perfumería', 6: 'Limpieza', 7: 'Casa y Jardín' };
+export const IMG = 'https://www.lacoopeencasa.coop/media/lcec/publico/articulos/*';
 const wait = ms => new Promise(r => setTimeout(r, ms));
-export async function call(path, body, { fetchFn = fetch, pause = 250 } = {}) {
+export async function call(path, body, { fetchFn = fetch, pause = 200 } = {}) {
   for (let k = 0; ; k++) {
     try {
       const r = await fetchFn(API + path, { method: body ? 'POST' : 'GET', headers: { accept: 'application/json', 'user-agent': 'precios-hogar/1.0', ...(body ? { 'content-type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(30000) });
@@ -10,28 +12,24 @@ export async function call(path, body, { fetchFn = fetch, pause = 250 } = {}) {
     } catch (e) { if (e.fatal || k >= 3) throw e; await wait(pause * 10 * (k + 1)); }
   }
 }
-// [c + código interno, nombre, precio, precio anterior (0 si no bajó), 1 si el precio es por kilo]. La tienda no informa el código de barras.
-export function row(a) {
+const cap = s => s && s[0].toUpperCase() + s.slice(1);
+export function row(a, names = new Map()) {
   const p = parseFloat(a?.precio), b = parseFloat(a?.precio_anterior), n = String(a?.descripcion || '').replace(/\s+/g, ' ').trim(); if (!a?.cod_interno || !n || !(p > 0)) return null;
-  return ['c' + a.cod_interno, n[0].toUpperCase() + n.slice(1), p, b > p ? b : 0, /^kg/i.test(String(a.unimed_desc || '').trim()) && parseFloat(a.gramaje || 1) === 1 ? 1 : 0];
+  // La tienda no informa el código de barras: el identificador es c + su código interno
+  return { id: 'c' + a.cod_interno, name: cap(n), p, list: b > p ? b : 0, kg: /^kg/i.test(String(a.unimed_desc || '').trim()) && parseFloat(a.gramaje || 1) === 1 ? 1 : 0, img: String(a.imagen || '').split('/articulos/')[1] || '', top: ROOTS[a.id_categoria_inicial] || names.get(String(a.id_categoria_inicial)) || '', sub: names.get(String(a.id_categoria_secundaria)) || '', brand: String(a.marca_desc || '').trim().toLowerCase().replace(/(^|[\s.-])\p{L}/gu, x => x.toUpperCase()) };
 }
-const listing = (id, page) => ({ id_busqueda: id, pagina: page, filtros: { tipo_seleccion: 'categoria', categoria: [], marca: [], preciomenor: -1, preciomayor: -1, filtros_gramaje: [], filtros_descuento: [], cant_articulos: 0, ofertas: false, modificado: false, primer_filtro: '' } });
+const listing = (id, a, b) => ({ id_busqueda: id, pagina: 0, filtros: { tipo_seleccion: 'categoria', categoria: [], marca: [], preciomenor: a, preciomayor: b, filtros_gramaje: [], filtros_descuento: [], cant_articulos: 0, ofertas: false, modificado: true, primer_filtro: 'precio' } });
 export async function collect(opt = {}) {
-  const log = opt.log || console.log, rows = new Map(), cats = (await call('/categorias/listado', null, opt)).datos || [];
-  const kids = new Map(); cats.forEach(c => { const k = String(c.id_categoria_padre); kids.set(k, [...(kids.get(k) || []), c]); });
-  const leaves = [], seen = new Set(), walk = (id, name) => { if (seen.has(id)) return; seen.add(id); const K = kids.get(id) || []; if (!K.length) leaves.push({ id, name }); K.forEach(k => walk(String(k.id_categoria), k.descripcion)); };
-  ROOTS.forEach(r => walk(r, r)); log(`${leaves.length} categorías`);
-  // Suma una página y dice si trajo algo que no estuviera ya en esa misma recorrida
-  const take = (list, own) => { let fresh = 0; list.forEach(a => { const r = row(a); if (a?.cod_interno && !own.has(a.cod_interno)) { own.add(a.cod_interno); fresh++; } if (r) rows.set(r[0], r); }); return fresh; };
-  const drain = async (name, page) => { const own = new Set(); try { for (let n = 0; n < 200; n++) if (!take(await page(n, own.size), own)) break; return true; } catch (e) { log(`${name}: ${e.message}`); return false; } };
-  let bad = 0;
-  for (const c of leaves) { bad = await drain(c.name, async n => (await call('/articulos/pagina', listing(c.id, n), opt)).datos?.articulos || []) ? 0 : bad + 1; if (bad >= 5) { log('El listado por categoría no responde'); break; } }
-  log(`Por categoría: ${rows.size}`);
-  // Si el listado falla o viene corto, se usa el buscador de la tienda con el nombre de cada categoría
-  if (rows.size < (opt.enough ?? 5000)) {
-    bad = 0;
-    for (const t of [...new Set(leaves.map(c => c.name))]) { bad = await drain(t, async (n, got) => { const d = (await call(`/buscar/articulos?q=${encodeURIComponent(t)}&offset=${got}&pedido=0`, null, opt)).datos; return Array.isArray(d) ? d : []; }) ? 0 : bad + 1; if (bad >= 5) break; }
-    log(`Con el buscador: ${rows.size}`);
+  const log = opt.log || console.log, items = new Map(), names = new Map(((await call('/categorias/listado', null, opt)).datos || []).map(c => [String(c.id_categoria), String(c.descripcion).trim()])); let total = 0, seen = 0;
+  for (const [id, name] of Object.entries(ROOTS)) {
+    const got = new Set(); let count = 0;
+    // La tienda corta los listados largos: se parte el rango de precios (en enteros) hasta que cada tramo entra completo
+    const go = async (a, b) => {
+      const d = (await call('/articulos/pagina', listing(id, a, b), opt)).datos || {}, L = d.articulos || [], n = +d.cantidad_articulos || 0; if (b === TOP && a === 0) count = n;
+      L.forEach(x => { got.add(x.cod_interno); const r = row(x, names); if (r) items.set(r.id, r); });
+      if (n <= L.length || b - a <= 1) return; const m = Math.floor((a + b) / 2); await go(a, m); await go(m, b);
+    };
+    await go(0, TOP); total += count; seen += got.size; log(`${name}: ${got.size} de ${count}`);
   }
-  return [...rows.values()].sort((a, b) => a[1].localeCompare(b[1], 'es'));
+  return { items: [...items.values()], total, seen, img: IMG };
 }
