@@ -4,8 +4,10 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as changomas from './precios-changomas.mjs';
 import * as coope from './precios-coope.mjs';
+import * as carrefour from './precios-carrefour.mjs';
+import * as regionales from './precios-regionales.mjs';
 const [out, prev] = process.argv.slice(2), LIMIT = 40 * 6e4;
-export const MARKETS = [['changomas', changomas.collect, 5000], ['coope', coope.collect, 3000]];
+export const MARKETS = [['changomas', changomas.collect, 5000], ['coope', coope.collect, 3000], ['carrefour', carrefour.collect, 8000], ['regionales', regionales.collect, 1]];
 // rows: [id, nombre, precio, precio de lista (0 si es igual), 1 si es por kilo, imagen, nº en cats, nº en brands]. out: sin stock [nombre, nº en cats]
 export function pack({ items, total, seen, img }, now = new Date()) {
   const cats = [], brands = [], ix = (a, m) => v => { if (!m.has(v)) { m.set(v, a.length); a.push(JSON.parse(v)); } return m.get(v); }, c = ix(cats, new Map()), b = ix(brands, new Map());
