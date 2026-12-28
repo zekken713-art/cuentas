@@ -547,7 +547,7 @@ function meModal() {
 const roleEmo = () => { const r = myRole(); if (r === 'owner') return '👑'; return (roleLbl(session.email) || '').split(' ')[0] || ''; };
 function modsModal() {
   const old = document.getElementById('mpop'); if (old) { old.remove(); return; }
-  const ev = store.type === 'event', M = [['cuentas', '💸', 'Cuentas'], ['', '', '']].slice(0, 1); if (canMod()) M.push(['compras', '🛒', 'Compras'], ['precios', '🏷️', 'Precios']);
+  const ev = store.type === 'event', M = [['cuentas', '💸', 'Cuentas'], ['', '', '']].slice(0, 1); if (canMod()) M.push(['compras', '🛒', 'Compras']);
   const p = document.createElement('div'); p.id = 'mpop'; const h = document.querySelector('header.top'); p.style.top = (h ? h.getBoundingClientRect().bottom + 6 : 70) + 'px';
   p.innerHTML = M.map(([k, i, t]) => `<button type="button" class="mpi ${(ui.mod || 'cuentas') === k ? 'on' : ''}" data-mod="${k}"><span>${i}</span>${t}</button>`).join('');
   document.body.appendChild(p);
@@ -611,7 +611,7 @@ function render() {
   if (ev && cur0 === 'ajustes') cur0 = 'mas';
   const tabNow = tabs.some(t => t[0] === cur0) ? cur0 : tabs[0][0];
   const view = ev ? { personas: vPersonas, gastos: vGastosEv, saldos: vSaldos, mas: vMas } : { resumen: vResumen, ingresos: vIngresos, gastos: vGastos, compras: compras.view, reportes: vReportes, mas: vMas };
-  const ro = myRole(), inMod = ['compras', 'precios'].includes(ui.mod) && canMod();
+  const ro = myRole(), inMod = ['compras', 'precios'].includes(ui.mod) && canMod(); if (inMod && ui.mod === 'precios') { ui.mod = 'compras'; ui.cmp = { ...(ui.cmp || {}), t: 'precios' }; }
   const fabOn = inMod ? false : ro === 'viewer' ? false : ro === 'editor' ? (ev ? tabNow === 'gastos' && store.people.length > 0 : (tabNow === 'gastos' && (ui.gtab === 'vars' ? has('gasto') : has('fijo'))) || (tabNow === 'ingresos' && has('ingreso'))) : ev ? ['personas', 'gastos'].includes(tabNow) && (tabNow === 'personas' || store.people.length) : ['ingresos', 'gastos'].includes(tabNow);
   const stB = (() => { const st = ev ? S().start : S().begin; if (typeof st !== 'string' || !st || st <= todayStr()) return ''; const n = Math.ceil((new Date(st) - new Date(todayStr())) / 864e5); if (ev === false && !(ui.sj || {})[store.activeId]) { ui.sj = { ...(ui.sj || {}), [store.activeId]: 1 }; if (ui.month < st.slice(0, 7)) ui.month = st.slice(0, 7); } return `<div class="banner start"><span>🚀 Arranca el ${st.slice(8, 10)}/${st.slice(5, 7)}/${st.slice(0, 4)} (${n === 1 ? 'mañana' : 'en ' + n + ' días'}). Ya podés ir cargando.</span>${ev ? '' : '<button data-act="go-start">Ir a ese mes</button>'}</div>`; })();
   const bdB = bdays().map(b => { const me = b.e === session.email, nmx = (store.names || {})[b.e] || (b.e || '').split('@')[0]; return me ? (b.when === 'hoy' ? `<div class="banner bday"><span>🎂🎉 ¡Feliz cumple, ${esc(userName())}!</span></div>` : '') : `<div class="banner bday"><span>🎂 ${b.when === 'hoy' ? 'Hoy' : 'Mañana'} cumple <b>${esc(nmx)}</b></span>${b.tel ? `<a class="bwa" href="https://wa.me/${waNum(b.tel)}?text=${encodeURIComponent('¡Feliz cumple! 🎂🎉')}" target="_blank" rel="noopener">💬 Saludar</a>` : ''}</div>`; }).join('');
@@ -620,9 +620,9 @@ function render() {
   <button class="calb" data-act="period" aria-label="Período" title="Elegir mes o período"><span>📅</span><small>${(ui.rng && (ui.rng.a || ui.rng.b)) ? 'rango' : esc(MONTHS_ES[+ui.month.split('-')[1] - 1].slice(0, 3).toLowerCase())}</small></button>
   <button class="curb" data-act="cur" aria-label="Moneda" title="Ver en dólares">${usdOn() ? 'US$' : '$'}</button>
   <button class="wand" id="wand" data-act="tour" aria-label="Guía">🪄</button></header>
-  <main id="app" class="pg">${inMod ? (ui.mod === 'precios' ? precios : compras).view() : view[tabNow]()}</main>
+  <main id="app" class="pg">${inMod ? compras.view() : view[tabNow]()}</main>
   ${fabOn ? '<button class="fab" data-act="fab" aria-label="Agregar">＋</button>' : ''}
-  <nav class="tabbar" ${inMod ? 'hidden' : ''}>${tabs.map(([k, i]) => `<button class="tab ${tabNow === k ? 'on' : ''}" data-act="tab" data-k="${k}"><span class="ti">${i}</span><span class="tl">${esc(tabLabel(k))}</span></button>`).join('')}</nav>`;
+  <nav class="tabbar">${inMod ? compras.nav() : tabs.map(([k, i]) => `<button class="tab ${tabNow === k ? 'on' : ''}" data-act="tab" data-k="${k}"><span class="ti">${i}</span><span class="tl">${esc(tabLabel(k))}</span></button>`).join('')}</nav>`;
   ui._tab = tabNow; selDecor(); profDecor(); permDecor();
   if (!backend.demo && !tour && !lsGet('cuentas-me-asked3', false) && !lsGet('cuentas-contact', null) && session.mode === 'app') { lsSet('cuentas-me-asked3', true); lsSet('cuentas-me-asked2', true); lsSet('cuentas-me-asked', true); setTimeout(() => { if (!modalEl) meModal(); }, 900); } else if (!backend.demo && !tour && !lsGet('cuentas-me-asked', false) && session.mode === 'app') { lsSet('cuentas-me-asked', true); setTimeout(() => { if (!modalEl) { const n = document.createElement('div'); n.className = 'toast tip3'; n.textContent = '📸 Tocá tu foto para cambiarla (y tu nombre)'; document.body.appendChild(n); setTimeout(() => n.remove(), 3500); } }, 900); }
   if (!tour && !lsGet('cuentas-tour2-' + store.type + '-' + myRole(), false)) { lsSet('cuentas-tour2-' + store.type + '-' + myRole(), true); startTour(); } else if (tour) tourApply();
@@ -1642,8 +1642,8 @@ function lockBackend() {
 }
 
 /* ================= compras y stock (solo el dueño, por ahora) ================= */
-const precios = initPrecios({ store, ui, setUI, render, toast, openModal, uid, esc, fmt, fld, inp, gv, backend: () => backend, can: a => has('compras:' + a), softRender: scheduleRender, buy: (id, pre) => compras.buy(id, pre) });
-const compras = initCompras({ store, ui, setUI, render, toast, openModal, closeModal, uid, esc, fmt, fld, inp, numInp, chips, sw, sugs, gv, gb, gc, fileFld, saveFile, personName, addM, backend: () => backend, canUse: () => ['c', 'e', 'd'].some(a => has('compras:' + a)), can: a => has('compras:' + a), email: () => session.email, people: () => pch(), softRender: scheduleRender, ocr: ocrTicket });
+const precios = initPrecios({ store, ui, setUI, render, toast, openModal, uid, esc, fmt, fld, inp, chips, gv, gc, wa: WA_ICON, backend: () => backend, can: a => has('compras:' + a), softRender: scheduleRender, buy: (id, pre) => compras.buy(id, pre) });
+const compras = initCompras({ store, ui, setUI, render, toast, openModal, closeModal, uid, esc, fmt, fld, inp, numInp, chips, sw, sugs, gv, gb, gc, fileFld, saveFile, personName, addM, backend: () => backend, canUse: () => ['c', 'e', 'd'].some(a => has('compras:' + a)), can: a => has('compras:' + a), email: () => session.email, people: () => pch(), softRender: scheduleRender, ocr: ocrTicket, precios });
 
 /* ================= arranque ================= */
 async function start() {
