@@ -93,7 +93,10 @@ export function findDate(text) {
   while ((m = re.exec(String(text || '')))) { const d = +m[1], mo = +m[2]; let y = +m[3]; if (y < 100) y += 2000; if (d < 1 || d > 31 || mo < 1 || mo > 12 || y < 2015) continue; const iso = `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`; if (new Date(iso) > now) continue; return iso; }
   return '';
 }
-export function parseTicket(text) { const r = parseTicket0(text); r.date = findDate(text); return r; }
+// Tienda que figura en el ticket
+const STORES = [['makro', /\bmakro\b/], ['coope', /cooperativa obrera|coop\.? obrera|lacoopeencasa/], ['changomas', /chan?go ?mas|mas ?online|dorinka/]];
+export function findStore(text, format) { const t = norm(text), s = STORES.find(x => x[1].test(t)); return s ? s[0] : format || ''; }
+export function parseTicket(text) { const r = parseTicket0(text); r.date = findDate(text); r.store = findStore(text, r.format); return r; }
 function parseTicket0(text) {
   for (const f of FORMATS) { if (f.test(String(text || ''))) { const r = f.parse(text); if (r.lines.length) return { ...r, format: f.id }; } }
   const out = []; let pend = null, total = 0;
@@ -110,12 +113,13 @@ function parseTicket0(text) {
     const v = monto(m[2]), low = norm(m[1]);
     if (/\btotal\b/.test(low) && !/sub ?total|ahorr|desc/.test(low)) { total = Math.max(total, v); continue; }
     if (v <= 0 || SKIP.test(low)) { continue; }
+    const code = (m[1].match(/^\s*(\d{13})\s/) || [])[1], bc = code && eanOk(code) ? code : '';
     let name = m[1].replace(/\(?\s*\d{1,2}([.,]\d+)?\s*%?\s*\)?$/, '').replace(/^\d{6,14}\s+/, '').replace(/[|_~"“”]+/g, ' ').trim(), q = 1, p = v;
     const inl = name.match(new RegExp(`^(.*?)\\s+(\\d+(?:[.,]\\d{1,3})?)\\s*[xX×*]\\s*\\$?(${AMT})$`));
     if (inl) { name = inl[1].trim(); q = parseFloat(inl[2].replace(',', '.')); p = monto(inl[3]); }
     else if (pend && Math.abs(pend.q * pend.p - v) <= Math.max(1, v * .005)) { q = pend.q; p = pend.p; }
     pend = null; if ((name.match(/[a-záéíóúñ]/gi) || []).length < 3) continue;
-    out.push({ name, q, p, fix: q !== 1 });
+    out.push({ name, q, p, ...(bc ? { bc } : {}), fix: q !== 1 });
   }
   return { lines: out.map(({ fix, ...l }) => l), total };
 }
@@ -384,9 +388,9 @@ export function initCompras(ctx) {
     const locked = vs.length > 1 || !!(v0 && v0.own);   // cuotas o gasto privado: el monto se cambia desde Gastos
     let lines = old ? old.lines.map(l => ({ ...l })) : pre ? [] : listFor(pl0).filter(p => T[p.id]).map(p => newLine(p));
     function newLine(p, q, pr) { const l = lastPaid(p, B(), id); return { pid: p.id, name: p.name, q: q || (p.mode === 'lvl' ? 1 : need(p) || 1), p: pr ?? (l ? l.p : 0), size: p.size || 1, unit: p.unit || 'un' }; }
-    const newPl = pre && !pre.place ? { id: uid(), ...pre.newPlace } : null, PL = newPl ? [...places(), newPl] : places();
+    const kn = ctx.precios.known(), k0 = pre && !pre.place && kn.find(k => k.src === pre.newPlace.src), newPl = pre && !pre.place ? k0 || { id: uid(), ...pre.newPlace } : null, PL = [...places(), ...kn, ...(newPl && !k0 ? [newPl] : [])];
     const place0 = old ? old.place : pre ? pre.place || newPl.id : placeName(pl0) ? pl0 : '', lastCat = pl => { const b = [...B()].sort((a, c) => a.date < c.date ? 1 : -1).find(x => x.place === pl && linked(x).length); return b ? linked(b)[0].cat || '' : ''; };
-    let manual = old ? Math.abs(buyTotal(old) - lineSum(old.lines)) > 1 : false, dupOk = false, catTouched = false, tkDate = '';
+    let plTouched = !!(old || pre || place0), manual = old ? Math.abs(buyTotal(old) - lineSum(old.lines)) > 1 : false, dupOk = false, catTouched = false, tkDate = '';
     const isNewCost = !v0, dl = 'cmp-dl';
     const alone = !EV() && String(S().nPeople) === '1';
     const free = () => { const t = taken(id); return XS().filter(v => !t.has(v.id)).sort((a, b) => (a.date || '') < (b.date || '') ? 1 : -1).slice(0, 40); };
@@ -415,7 +419,7 @@ export function initCompras(ctx) {
           name = name.trim(); if (!name) return; ex = ex || {}; const on0 = ex.bc && cat && cat.by.get(ex.bc);
           let pr = (ex.bc && P().find(x => x.ean === ex.bc)) || P().find(x => norm(x.name) === norm(name) || (x.alias || []).includes(norm(name)));
           if (!pr && on0 && on0[1]) name = on0[1];
-          const extra = ex.bc ? { bc: ex.bc, pl: ex.pl, d: ex.d || 0, dn: ex.dn || '' } : {};
+          const extra = ex.bc ? { bc: ex.bc, pl: ex.pl || p || 0, d: ex.d || 0, dn: ex.dn || '' } : {};
           const same = lines.find(l => pr ? l.pid === pr.id : norm(l.name) === norm(name)); if (same) { same.q = r3(same.q + (q || 1)); if (p) same.p = p; Object.assign(same, extra); return; }
           lines.push({ ...(pr ? newLine(pr, q, p || undefined) : { pid: uid(), isNew: true, name, q: q || 1, p: p || 0, size: 1, unit: ex.kg ? 'kg' : 'un' }), ...extra });
         };
@@ -427,6 +431,7 @@ export function initCompras(ctx) {
           try {
             const R = []; for (let i = 0; i < F.length; i++) R.push(parseTicket(await ctx.ocr(F[i], pc => { ost.textContent = `Leyendo foto ${i + 1} de ${F.length}${pc ? ` · ${pc}%` : '…'}`; })));
             const dtk = R.map(r => r.date).find(Boolean); if (dtk && !tkDate) { tkDate = dtk; const di = el.querySelector('[name=date]'); if (di && !di.disabled) { di.value = dtk; toast('Fecha del ticket: ' + dtk.slice(8, 10) + '/' + dtk.slice(5, 7)); } }
+            const sr = R.map(r => r.store).find(Boolean), sc = sr && !plTouched && ctx.precios.storeOf(sr), sb = sc && el.querySelector(`.chips[data-name=place] [data-v="${CSS.escape(sc)}"]`); if (sb && !sb.classList.contains('on')) sb.click();
             const L = joinPages(R.map(r => r.lines)), t = Math.max(0, ...R.map(r => r.total)); if (L.some(x => x.bc)) await loadCat().catch(() => { }); L.forEach(x => add(x.name, x.q, x.p, x)); if (t && !manual) { manual = true; tot.value = Math.round(t); }
             const sm = L.reduce((a, x) => a + (x.t || 0), 0), ck = t && L.some(x => x.t) ? (Math.abs(sm - t) <= 1 ? ' ✓ La suma coincide con el total del ticket.' : ` Ojo: los productos suman ${fmt(sm)} y el ticket dice ${fmt(t)}; falta leer alguna parte o algún renglón.`) : '';
             ost.textContent = L.length ? `${L.length} renglones leídos.${ck} Revisalos antes de guardar.` : 'No pude leer productos. Probá con más luz y el ticket estirado.'; draw();
@@ -439,14 +444,14 @@ export function initCompras(ctx) {
         el.querySelector('[data-add]').onclick = go; ai.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
         el.querySelector('[data-tk]').onclick = () => { const t = el.querySelector('[name=tk]'), L = parseLines(t.value); L.forEach(x => add(x.name, x.q, x.p)); if (L.length) { t.value = ''; t.closest('details').open = false; } draw(); };
         tot.addEventListener('input', () => { manual = !!tot.value.trim(); recalc(); }); el.querySelector('[name=cat]').addEventListener('input', () => { catTouched = true; });
-        el.addEventListener('chip', sync);
+        el.addEventListener('chip', e => { if (e.target.dataset.name === 'place') plTouched = true; sync(); });
         el.querySelector('[data-dup]').addEventListener('click', e => { const b = e.target.closest('[data-dk]'); if (!b) return; if (b.dataset.dk === 'other') dupOk = true; else { el.querySelector('.chips[data-name=cost] [data-v=link]').click(); el.querySelector('[name=link]').value = b.dataset.dk; } e.currentTarget.innerHTML = ''; });
         if (old) tot.value = Math.round(buyTotal(old)) || ''; if (pre) pre.lines.forEach(x => add(x.name, x.q, x.p, { ...x, pl: x.p })); draw(); sync();
       },
       actions: [old && { label: 'Borrar', cls: 'danger', fn: () => { later(() => delBuy(old)); } }, {
         label: 'Guardar', fn: async el => {
           const pend = gv(el, 'add').trim(); if (pend) { toast('Tocá ＋ para agregar ' + pend); return false; }
-          const L = lines.filter(l => l.q > 0), total = plata(gv(el, 'total')), date = gv(el, 'date') || today(), place = PL.length ? gc(el, 'place') : old ? old.place : '';
+          const L = lines.filter(l => l.q > 0), total = plata(gv(el, 'total')), date = gv(el, 'date') || today(); let place = PL.length ? gc(el, 'place') : old ? old.place : '';
           const cost = v0 ? 'keep' : gc(el, 'cost'), link = cost === 'link' ? XS().find(v => v.id === gv(el, 'link')) : null;
           if (!L.length && !total) { toast('Agregá un producto o el total'); return false; }
           if ((cost === 'new' || (cost === 'keep' && !locked)) && !total) { toast('Poné el total'); return false; }
@@ -455,7 +460,8 @@ export function initCompras(ctx) {
             const t = taken(id), near = XS().find(v => !t.has(v.id) && (EV() || v.date === date) && Math.abs(v.amt - total) <= Math.max(1, total * .01));
             if (near) { const d = el.querySelector('[data-dup]'); d.innerHTML = `<div class="card cdup"><b>¿Es este gasto?</b><p>${dm(near.date)} · ${esc(near.desc)} · ${fmt(near.amt)}</p><div class="cbtns"><button type="button" class="btn sm" data-dk="${esc(near.id)}">Sí, es ese</button><button type="button" class="btn sec sm" data-dk="other">No, es otro</button></div></div>`; d.scrollIntoView({ block: 'center' }); return false; }
           }
-          if (newPl && place === newPl.id) { S().places = [...places(), newPl]; ctx.backend().saveSettings(); }
+          const np = PL.find(p => p.id === place && !places().includes(p));   // primera compra en esa tienda: queda cargada
+          if (np) { const { id: ni, ...o } = np; place = ni.startsWith('k:') ? uid() : ni; S().places = [...places(), { every: 0, ...o, id: place }]; ctx.backend().saveSettings(); }
           const bid = old ? id : uid(), ops = [], who = alone ? 'A' : gc(el, 'who') || (EV() ? ((store.people[0] || {}).id || '') : 'A'), cat = gv(el, 'cat').trim();
           const b = { id: bid, date, place, total, lines: L.map(({ isNew, al, ...l }) => l), var: old && v0 ? old.var : '', grp: (old && v0 && old.grp) || '' };
           if (cost === 'link') { b.var = link.id; b.grp = link.grp || ''; ops.push(['upd', XC(), link.id, { buy: bid }]); }
