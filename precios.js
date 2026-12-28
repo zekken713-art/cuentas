@@ -143,7 +143,7 @@ export function initPrecios(ctx) {
   function filters(m) {
     const l = L[m.id] || {}; if (!l.rows || !(l.cats || []).length) return '';
     const num = new Map(); l.rows.forEach(r => { const c = l.cats[r[6]]; if (c && c[0]) num.set(c[0], (num.get(c[0]) || 0) + 1); });
-    const tops = [...num.keys()].sort((a, b) => num.get(b) - num.get(a)), subs = F.top ? [...new Set(l.rows.map(r => l.cats[r[6]]).filter(c => c && c[0] === F.top && c[1]).map(c => c[1]))].sort((a, b) => a.localeCompare(b, 'es')) : [];
+    const pos = t => { const i = EMO.findIndex(e => e[0].test(norm(t))); return i < 0 ? 99 : i; }, tops = [...num.keys()].sort((a, b) => pos(a) - pos(b)), subs = F.top ? [...new Set(l.rows.map(r => l.cats[r[6]]).filter(c => c && c[0] === F.top && c[1]).map(c => c[1]))].sort((a, b) => a.localeCompare(b, 'es')) : [];
     return `<div class="cpills">${chip('of', '', F.of, '🔥 Ofertas')}${tops.map(t => chip('top', t, F.top === t, `${emo(t)} ${esc(t)}`)).join('')}</div>${subs.length > 1 ? `<div class="cpills mksub">${subs.map(t => chip('sub', t, F.sub === t, esc(t))).join('')}</div>` : ''}`;
   }
   function results(m) {
