@@ -1319,24 +1319,40 @@ const svcBills = x => (store.pays || []).filter(p => p.kind === 'bill' && new Re
 /* Una factura suele llegar con dos vencimientos (1.º y 2.º): se agrupan en una sola */
 function svcGroups(x) { const G = []; for (const b of svcBills(x).slice().reverse()) { const g = G[G.length - 1]; if (g && (new Date(b.due) - new Date(g.due)) <= 12 * 864e5) { g.due2 = b.due; g.amt2 = b.amt; g.ids.push(b.id); } else G.push({ key: b.due, due: b.due, amt: b.amt, due2: '', amt2: 0, ids: [b.id] }); } return G.reverse(); }
 const evOf = (x, k) => (x.paid || []).find(e => typeof e === 'string' ? e === k : e.k === k);
-const svcPaidEv = (x, key, ids = []) => { const e = evOf(x, key) || ids.map(i => evOf(x, i)).find(Boolean); if (e) return typeof e === 'string' ? { w: 'mano' } : e; return x.upto && key <= x.upto ? { w: 'upto' } : null; };
+const svcPaidEv = (x, key, ids = []) => { const e = evOf(x, key) || ids.map(i => evOf(x, i)).find(Boolean); if (e) return typeof e === 'string' ? { w: 'mano' } : e; if (/^\d{4}-\d\d/.test(key) && (x.pm || []).includes(key.slice(0, 7))) return { w: 'mes' }; return x.upto && key <= x.upto ? { w: 'upto' } : null; };
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'], mLab = k => MESES[+k.slice(5, 7) - 1] + ' ' + k.slice(0, 4), mShort = k => MESES[+k.slice(5, 7) - 1];
+const ymAdd = (k, n) => { let y = +k.slice(0, 4), m = +k.slice(5, 7) - 1 + n; y += Math.floor(m / 12); m = ((m % 12) + 12) % 12; return y + '-' + String(m + 1).padStart(2, '0'); };
+/* Meses que cuenta la lista de facturas pagas: desde el primero que anotó hasta el de la factura actual */
+function svcMonths(x) {
+  const G = svcGroups(x), now = todayStr().slice(0, 7), cur = G[0] ? G[0].due.slice(0, 7) : now, end = cur > now ? cur : now, pm = x.pm || [];
+  const st = [x.pf, pm.slice().sort()[0], G.length ? G[G.length - 1].due.slice(0, 7) : ''].filter(Boolean).sort()[0] || ymAdd(end, -5), L = [];
+  for (let k = st; k <= end; k = ymAdd(k, 1)) L.push(k); return { L, cur, end, pm };
+}
 const SV_SRC = { comprobante: 'Comprobante cargado', mano: 'Marcada a mano', upto: 'Marcada como pagada' };
 /* Cada estado dice de dónde sale. Rojo solo con deuda confirmada por la empresa; sin evidencia nunca se afirma que está vencida */
 function svcState(x) {
+  const st = svcState0(x), M = svcMonths(x), pm = M.pm;
+  if (!pm.length) return st;
+  const miss = M.L.filter(k => k < M.cur && !pm.includes(k));
+  if (miss.length) return { ...st, k: 'debt', t: 'En deuda', s: `Falta pagar ${miss.map(mShort).join(', ')}` + (st.k === 'ok' ? '' : ' y la actual'), src: 'Según tu lista de facturas pagas' };
+  return st;
+}
+function svcState0(x) {
   const td = todayStr(), L = SV_LIVE[x.id], G = svcGroups(x), g = G[0], hh = t => { const d = new Date(t); return d.toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit' }) + ' ' + d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }); };
   if (L && !L.err && L.ref === x.ref) {
     const src = 'Consulta oficial de Camuzzi · ' + hh(L.t), f = (L.facs || []).slice().sort((a, b) => a.vto < b.vto ? -1 : 1);
-    const open = f.filter(y => !svcPaidEv(x, y.n)); if (!open.length) return { k: 'ok', t: 'Al día', s: 'Sin deuda', src };
+    const open = f.filter(y => !svcPaidEv(x, y.n) && !svcPaidEv(x, y.vto)); if (!open.length) return { k: 'ok', t: 'Al día', s: 'Sin deuda', src };
     const v = open.filter(y => y.vencida || y.vto < td), n = v[0] || open[0], want = open.map(y => y.imp);
     return v.length ? { k: 'debt', t: 'En deuda', s: `Venció el ${dm(n.vto)} · ${fmt(n.imp)}`, src, key: n.n, want } : { k: 'due', t: 'Por pagar', s: `Pagá hasta el ${dm(n.vto)} · ${fmt(n.imp)}`, src, key: n.n, want };
   }
   if (g) {
     const e = svcPaidEv(x, g.key, g.ids), want = [g.amt, g.amt2].filter(Boolean), src = 'Mail de la factura del ' + dm(g.due);
-    if (e) return { k: 'ok', t: 'Pagada', s: `Factura del ${dm(g.due)} · ${fmt(g.amt)}`, src: e.w === 'upto' ? SV_SRC.upto + ' hasta la del ' + dm(x.upto) : SV_SRC[e.w] || SV_SRC.mano, key: g.key, want };
+    if (e) return { k: 'ok', t: 'Pagada', s: `Factura del ${dm(g.due)} · ${fmt(g.amt)}`, src: e.w === 'upto' ? SV_SRC.upto + ' hasta la del ' + dm(x.upto) : e.w === 'mes' ? 'Según tu lista de facturas pagas' : SV_SRC[e.w] || SV_SRC.mano, key: g.key, want };
     if (g.due >= td) return { k: 'due', t: 'Por pagar', s: `Pagá hasta el ${dm(g.due)} · ${fmt(g.amt)}`, src, key: g.key, want };
     if (g.due2 && g.due2 >= td) return { k: 'due', t: 'Por pagar', s: `Pagá hasta el ${dm(g.due2)} · ${fmt(g.amt2)} con recargo`, src, key: g.key, want };
     return { k: 'chk', t: 'Revisar', s: `Venció el ${dm(g.due2 || g.due)} · ¿la pagaste?`, src: src + ' · sin comprobante', key: g.key, want };
   }
+  if ((x.pm || []).length) { const last = x.pm.slice().sort().pop(), now = td.slice(0, 7); return last >= now ? { k: 'ok', t: 'Al día', s: `Pagada hasta ${mLab(last)}`, src: 'Según tu lista de facturas pagas' } : { k: 'chk', t: 'Revisar', s: `Última paga: ${mLab(last)}`, src: 'Según tu lista de facturas pagas · falta marcar ' + mShort(now) }; }
   if (x.upto) return { k: 'ok', t: 'Al día', s: `Pagada hasta la factura del ${dm(x.upto)}`, src: SV_SRC.upto };
   return { k: 'none', t: 'Sin datos', s: L && L.err ? 'No pude consultar a la empresa' : 'Sin facturas todavía', src: 'Cargá un comprobante o marcá hasta qué factura pagaste', key: '', want: [] };
 }
@@ -1372,7 +1388,7 @@ function svcModal(id) {
       (old ? '' : `<button type="button" class="sbtn wide" data-scan>📷 Escanear la factura</button><input type="file" accept="image/*" capture="environment" name="scanf" class="hid"><div class="mut sm" data-scs></div>`) +
       fld('<span data-nml>Nombre (opcional)</span>', inp('label', x.label, 'placeholder="Casa, depto, gimnasio…"')) + fld('<span data-svl>Número</span>', inp('ref', x.ref, 'placeholder="" inputmode="numeric" autocomplete="off"'), '<span data-svh class="mut sm"></span>') +
       fld('Mail donde te llega la factura', inp('mail', x.mail || '', 'type="email" placeholder="ej. mi@gmail.com" autocomplete="off"'), 'Puede ser otra cuenta de Google distinta en cada servicio.') +
-      `<details class="par"><summary>Más opciones</summary><div data-urlf>` + fld('Link para pagar', inp('url', x.url || '', 'placeholder="https://…"')) + `</div>` + fld('Dirección (opcional)', inp('addr', x.addr, 'placeholder="Calle y número"')) + fld('Última factura paga (su vencimiento)', inp('upto', x.upto || '', 'type="date"'), 'Si ya pagaste hasta cierta factura, la app sabe que lo anterior está pago y lo siguiente se debe.') + sw('pv', old ? old.pv !== false : false, '🔒 Privado: solo lo veo yo') + `</details>`,
+      `<details class="par"><summary>Más opciones</summary><div data-urlf>` + fld('Link para pagar', inp('url', x.url || '', 'placeholder="https://…"')) + `</div>` + fld('Dirección (opcional)', inp('addr', x.addr, 'placeholder="Calle y número"')) + sw('pv', old ? old.pv !== false : false, '🔒 Privado: solo lo veo yo') + `</details>`,
     onOpen: el => {
       const H = { edes: ['Código de pago electrónico', '9 dígitos, está en la factura junto a "Banelco / Red Link". Sirve también el NIS de 7 dígitos.', 'Ej. 123456789'], camuzzi: ['Número de cuenta', '17 dígitos, arriba a la izquierda de la factura. Podés escanear la factura y se completa solo.', 'Ej. 12345678901234567'] };
       const cur = () => gv(el, 'prov') || x.prov, up = () => { const k = cur(), h = H[k] || ['N.º de cliente o cuenta (opcional)', 'Está en tu factura.', '']; el.querySelector('[data-svl]').textContent = h[0]; el.querySelector('[data-svh]').textContent = h[1]; el.querySelector('[name=ref]').placeholder = h[2]; el.querySelector('[data-nml]').textContent = k === 'otro' ? 'Nombre del servicio' : 'Nombre (opcional)'; el.querySelector('[data-urlf]').style.display = k === 'otro' ? '' : 'none'; };
@@ -1387,17 +1403,20 @@ function svcModal(id) {
         if (prov === 'otro' ? !label : !ref && (prov === 'edes' || prov === 'camuzzi')) { toast(prov === 'otro' ? 'Poné el nombre' : 'Poné el número'); return false; }
         if (prov === 'edes' && !/^(\d{7}|\d{9})$/.test(ref)) { toast('EDES: 9 dígitos (o NIS de 7)'); return false; } if (prov === 'camuzzi' && ref.length !== 17) { toast('Camuzzi: son 17 dígitos'); return false; }
         const url = gv(el, 'url').trim();
-        Promise.resolve(backend.mineSet({ id: x.id, k: 'svcs', own: myMail(), pv: gb(el, 'pv'), prov, label, ref, mail: gv(el, 'mail').trim().toLowerCase(), url: /^https:\/\//.test(url) ? url : '', upto: gv(el, 'upto') || '', paid: x.paid || [], addr: gv(el, 'addr').trim(), d: todayStr() })).catch(e => { console.error(e); toast('No se pudo guardar'); }); svcBack();
+        Promise.resolve(backend.mineSet({ id: x.id, k: 'svcs', own: myMail(), pv: gb(el, 'pv'), prov, label, ref, mail: gv(el, 'mail').trim().toLowerCase(), url: /^https:\/\//.test(url) ? url : '', upto: x.upto || '', pm: x.pm || [], pf: x.pf || '', paid: x.paid || [], addr: gv(el, 'addr').trim(), d: todayStr() })).catch(e => { console.error(e); toast('No se pudo guardar'); }); svcBack();
       }
     }].filter(Boolean)
   });
 }
-/* "Pagué hasta…": lo anterior queda pago y lo que venga después se ve como pendiente o vencido según su fecha */
+/* Lista de facturas pagas por mes: "pagué hasta ahí" tilda todo lo anterior y se puede destildar un mes salteado */
 function svcPaidModal(sid) {
-  const x = store.mine.find(v => v.k === 'svcs' && v.id === sid); if (!x) return; const G = svcGroups(x), L = SV_LIVE[sid], opts = [...G.map(g => [g.key, `Factura del ${dm(g.due)} · ${fmt(g.amt)}`]), ...(((L && L.facs) || []).map(f => [f.vto, `Factura del ${dm(f.vto)} · ${fmt(f.imp)}`]))];
+  const x = store.mine.find(v => v.k === 'svcs' && v.id === sid); if (!x) return; const M = svcMonths(x), now = todayStr().slice(0, 7), G = svcGroups(x), st = M.L[0], first = M.L.length > 11 ? st : ymAdd(M.end, -11) < st ? ymAdd(M.end, -11) : st;
+  const L = []; for (let k = first; k <= M.end; k = ymAdd(k, 1)) L.push(k);
+  const row = k => { const g = G.find(y => y.due.slice(0, 7) === k), on = (x.pm || []).includes(k) || !!(g && svcPaidEv(x, g.key, g.ids) && svcPaidEv(x, g.key, g.ids).w !== 'mes' && svcPaidEv(x, g.key, g.ids).w !== 'upto'); return `<div class="mrow2"><label class="sw"><input type="checkbox" name="m_${k}"${on ? ' checked' : ''}><span class="knob"></span><span>${esc(mLab(k))}${g ? `<small class="mut"> · ${fmt(g.amt)}</small>` : ''}</span></label><button type="button" class="sbtn" data-hasta="${k}">hasta acá</button></div>`; };
   openModal({
-    title: '✓ Ya pagué', body: `<p class="mut sm">¿Hasta qué factura pagaste? Lo anterior queda pago.</p>` + (opts.length ? chips('upto', opts, opts[0][0]) : '') + fld(opts.length ? 'O elegí otra fecha de vencimiento' : 'Vencimiento de la última factura paga', inp('ud', '', 'type="date"')),
-    actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, { label: 'Guardar', fn: el => { const u = gv(el, 'ud') || gc(el, 'upto'); if (!u) { toast('Elegí una factura o una fecha'); return false; } Promise.resolve(backend.mineSet({ ...x, upto: u })).then(() => render()).catch(() => toast('No se pudo guardar')); } }]
+    title: '✓ Facturas pagas', body: `<p class="mut sm">Tildá los meses que ya pagaste. “Hasta acá” tilda ese mes y todos los anteriores; después destildá el que te salteaste.</p>` + L.slice().reverse().map(row).join(''),
+    onOpen: el => el.addEventListener('click', e => { const b = e.target.closest('[data-hasta]'); if (!b) return; const k = b.dataset.hasta; el.querySelectorAll('input[name^="m_"]').forEach(i => { if (i.name.slice(2) <= k) i.checked = true; }); }),
+    actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, { label: 'Guardar', fn: el => { const pm = L.filter(k => gb(el, 'm_' + k)); Promise.resolve(backend.mineSet({ ...x, pm, pf: first, upto: '' })).then(() => render()).catch(() => toast('No se pudo guardar')); } }]
   });
 }
 /* Comprobante: foto, captura o PDF. Si el monto coincide con la factura, queda pagada */
