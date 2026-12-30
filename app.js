@@ -691,7 +691,7 @@ const ordRows = (col, arr) => { const o = (ui.rowO || {})[col]; if (!o) return a
 const dueTxt = (f, m) => { if (!f.due) return ''; if (m !== curMonth()) return ' · vence el ' + f.due; const d = f.due - new Date().getDate(); return d < 0 ? ' · venció el ' + f.due : d === 0 ? ' · vence hoy' : ' · vence el ' + f.due + ' (en ' + d + ' d)'; };
 const dueSoon = (f, m) => f.due && m === curMonth() && f.due - new Date().getDate() <= 3;
 const QA_ALL = [['addvar', '＋', 'Gasto'], ['addinc', '💵', 'Ingreso'], ['addfix', '📌', 'Fijo'], ['gtab-go', '🔔', 'Pagos'], ['m-goals', '🎯', 'Metas'], ['m-debts', '🤝', 'Deudas'], ['wa', '💬', 'WhatsApp'], ['go-rep', '📊', 'Reportes'], ['m-export', '📤', 'Exportar'], ['m-budgets', '📏', 'Presup.'], ['m-accts', '🏦', 'Cuentas'], ['m-bills', '🧾', 'Servicios'], ['m-banks', '📋', 'Alias/CBU']];
-function qaOk(k) { const ev = store.type === 'event', ad = canB(); return ({ addvar: has('gasto'), addinc: has('ingreso'), addfix: has('fijo'), 'gtab-go': true, 'm-goals': !ev, 'm-debts': !ev, wa: true, 'go-rep': true, 'm-export': canX(), 'm-budgets': ad, 'm-accts': !ev && canA(), 'm-banks': !ev, 'm-bills': !ev && has('fijo') && (store.pays || []).some(p => p.kind === 'bill') })[k]; }
+function qaOk(k) { const ev = store.type === 'event', ad = canB(); return ({ addvar: has('gasto'), addinc: has('ingreso'), addfix: has('fijo'), 'gtab-go': true, 'm-goals': !ev, 'm-debts': !ev, wa: true, 'go-rep': true, 'm-export': canX(), 'm-budgets': ad, 'm-accts': !ev && canA(), 'm-banks': !ev, 'm-bills': !ev })[k]; }
 function qaList() { const hide = ui.qaH || [], ord = ui.qaO || []; const all = QA_ALL.filter(t => qaOk(t[0])); const rank = t => { const i = ord.indexOf(t[0]); return i < 0 ? 100 + QA_ALL.indexOf(t) : i; }; return [...all].sort((x, y) => rank(x) - rank(y)).map(t => ({ t, off: hide.includes(t[0]) })); }
 function qaTiles() {
   const ed = !!window.__qe, L = qaList();
@@ -990,8 +990,8 @@ function vMas() {
   ${!ev && view ? sec('Plata y privacidad', [ow ? row('start', '🏁', 'Saldo inicial y reinicio', S().start ? 'Desde ' + monthLabel(S().start.m) : 'Empezar a contar de cero') : '', ow ? row('priv', '🔒', 'Privacidad total', S().privOn ? 'Activada: cada uno ve solo lo suyo' : 'Apagada: vos ves lo de la otra persona') : '', bu || ro === 'viewer' ? row('budgets', '📏', 'Presupuesto por categoría', 'Aviso cuando te pasás') : '']) : ''}
   ${ow ? sec('Personas y roles', [row('share', '👥', 'Personas, roles y permisos', 'Quién entra y qué puede hacer, ítem por ítem')]) : ''}
   ${ad ? sec('Datos y control', [row('log', '🕵️', 'Actividad', 'Quién cargó, editó o borró qué'), row('backup', '💾', 'Respaldo', 'Copiar o importar tus datos')]) : ''}</details>` : ''}
-  ${!ev && view ? sec('Plata', [row('goals', '🎯', 'Metas de ahorro', 'Cuánto falta y cuánto por mes'), row('debts', '🤝', 'Deudas entre ustedes', 'Quién prestó y cuánto falta'), row('banks', '📋', 'Alias y CBU', 'Copiar para transferir'), row('legajo', '📇', 'Legajo de personas', 'Datos de tus contactos, para reusar'), canA() ? row('accts', '🏦', 'Cuentas y ahorros', 'Saldo anotado a mano, privado si querés') : '']) : ''}
-  ${sec('Datos', [canX() ? row('export', '📤', 'Exportar a Excel', 'Archivo CSV con todos los movimientos') : '', !ad && has('bak') ? row('backup', '💾', 'Respaldo', 'Copiar o importar tus datos') : '', !ad && has('act') ? row('log', '🕵️', 'Actividad', 'Quién cargó, editó o borró qué') : ''])}
+  ${!ev && view ? sec('Plata', [row('goals', '🎯', 'Metas de ahorro', 'Cuánto falta y cuánto por mes'), row('debts', '🤝', 'Deudas entre ustedes', 'Quién prestó y cuánto falta'), row('bills', '🧾', 'Mis servicios', 'Luz, gas, agua: números y atajo para pagar'), row('banks', '📋', 'Alias y CBU', 'Copiar para transferir'), row('legajo', '📇', 'Legajo de personas', 'Datos de tus contactos, para reusar'), canA() ? row('accts', '🏦', 'Cuentas y ahorros', 'Saldo anotado a mano, privado si querés') : '']) : ''}
+  ${sec('Datos', [row('lock', '🔐', 'Seguridad', 'Huella para entrar y para ver cuentas'), canX() ? row('export', '📤', 'Exportar a Excel', 'Archivo CSV con todos los movimientos') : '', !ad && has('bak') ? row('backup', '💾', 'Respaldo', 'Copiar o importar tus datos') : '', !ad && has('act') ? row('log', '🕵️', 'Actividad', 'Quién cargó, editó o borró qué') : ''])}
   ${sec('En este teléfono', [row('fx', '💵', 'Cotización del dólar', usdOn() ? 'Viendo en dólares · $' + Math.round(fxRate()) : 'Elegí cuál usar y tocá $ arriba'), row('look', '🎨', 'Apariencia', 'Colores, fondos y letra'), row('help', '🪄', 'Guía paso a paso', 'Cómo funciona la app')])}
   ${accC}
   ${backend.demo ? '' : sec('Cuenta', [row('out', '🚪', 'Cerrar sesión', esc(session.email))])}</div>`;
@@ -1303,7 +1303,25 @@ function billsHTML() {
   const nx = l.filter(b => b.due >= td).reverse(), old = l.filter(b => b.due < td);
   return (nx.length ? `<h3 class="sub">Por pagar</h3>${nx.map(row).join('')}` : '') + `<h3 class="sub">Historial</h3>${old.map(row).join('') || empty('🧾', 'Sin facturas todavía', 'Aparecen solas cuando llegan al mail.')}`;
 }
-const billsModal = () => openModal({ title: '🧾 Servicios', body: billsHTML(), actions: [{ label: 'Cerrar', cls: 'sec', fn: () => { } }] });
+const SVC_PROV = [['edes', '💡', 'EDES (luz)', 'NIS o n.º de suministro', 'https://www.pagomiscuentas.com/'], ['camuzzi', '🔥', 'Camuzzi (gas)', 'N.º de cuenta (17 dígitos)', 'https://oficinavirtual.camuzzigas.com.ar/busqueda-suministro'], ['agua', '💧', 'Agua', 'N.º de cuenta', 'https://www.pagomiscuentas.com/'], ['internet', '🌐', 'Internet / TV', 'N.º de cliente', 'https://www.pagomiscuentas.com/'], ['otro', '🧾', 'Otro', 'N.º de cliente o cuenta', '']];
+function svcsHTML() {
+  const L = store.mine.filter(x => x.k === 'svcs'), P = id => SVC_PROV.find(p => p[0] === id) || SVC_PROV[4];
+  const card = x => { const p = P(x.prov); return `<div class="card bk"><div class="bkh"><b>${p[1]} ${esc(x.label || p[2])}</b><small class="mut"> · ${esc(p[2])}</small>${x.pv === false ? '' : ' <small class="mut">🔒</small>'}${x.own === myMail() ? `<button class="chp" data-sv="${esc(x.id)}">✏️</button>` : ''}</div>${legCp(p[3], x.ref)}${x.addr ? `<small class="mut">📍 ${esc(x.addr)}</small>` : ''}${p[4] ? `<div class="billrow"><a href="${esc(p[4])}" target="_blank" rel="noopener" data-w="${esc(p[2])}"${x.ref ? ` data-cpa="${esc(x.ref)}"` : ''}>Pagar${x.ref ? ' (copia el número)' : ''}</a></div>` : ''}</div>`; };
+  return `<h3 class="sub">Mis servicios</h3>` + (L.map(card).join('') || '<p class="mut sm">Sumá tu luz, gas, agua o internet con su número: queda guardado en tu usuario y ya tenés el atajo para pagar.</p>');
+}
+function svcModal(id) {
+  const old = store.mine.find(x => x.k === 'svcs' && x.id === id), x = old || { id: uid(), prov: 'edes', label: '', ref: '', addr: '' };
+  openModal({
+    title: old ? 'Editar servicio' : 'Nuevo servicio',
+    body: fld('Servicio', chips('prov', SVC_PROV.map(p => [p[0], p[1] + ' ' + p[2]]), x.prov)) + fld('Nombre (opcional)', inp('label', x.label, 'placeholder="Casa, depto, local…"')) + fld('Número', inp('ref', x.ref, 'placeholder="NIS, n.º de cuenta o de cliente" inputmode="numeric" autocomplete="off"')) + fld('Dirección en la factura (opcional)', inp('addr', x.addr, 'placeholder="Calle y número"'), 'Sirve para reconocer cuál es cuando te llegan varias facturas.') + sw('pv', old ? old.pv !== false : false, '🔒 Privado: solo lo veo yo'),
+    actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(x.label || 'servicio', () => { backend.mineDel(x.id); setTimeout(billsModal, 80); }) }, { label: 'Guardar', fn: el => { const prov = gc(el, 'prov') || x.prov, ref = gv(el, 'ref').trim(); if (!ref) { toast('Poné el número'); return false; } Promise.resolve(backend.mineSet({ id: x.id, k: 'svcs', own: myMail(), pv: gb(el, 'pv'), prov, label: gv(el, 'label').trim(), ref, addr: gv(el, 'addr').trim(), d: todayStr() })).catch(e => { console.error(e); toast('No se pudo guardar'); }); setTimeout(billsModal, 80); } }].filter(Boolean)
+  });
+}
+const billsModal = () => openModal({
+  title: '🧾 Servicios', body: svcsHTML() + billsHTML(),
+  onOpen: el => el.addEventListener('click', e => { const c = e.target.closest('[data-cp]'); if (c) { copyTxt(c.dataset.cp, c.dataset.w); return; } const a = e.target.closest('[data-cpa]'); if (a) { copyTxt(a.dataset.cpa, 'Número'); return; } const b = e.target.closest('[data-sv]'); if (b) { closeModal(); setTimeout(() => svcModal(b.dataset.sv), 60); } }),
+  actions: [{ label: 'Cerrar', cls: 'sec', fn: () => { } }, myRole() !== 'viewer' && { label: '＋ Servicio', fn: () => setTimeout(() => svcModal(), 60) }].filter(Boolean)
+});
 function goalsModal() {
   const ad = isAdmin() || has('meta');
   const row = g => { const left = Math.max(0, (g.target || 0) - (g.saved || 0)), r = gRate(g); return `<div class="goal">${li(ad ? 'goal-edit' : 'noop', g.id, g.emoji || '🎯', esc(g.name), `${pc((g.saved || 0) / (g.target || 1))} · faltan ${gFmt(left, g)}${gCur(g) !== 'ARS' && r ? ' (≈ ' + fmt(left * r) + ')' : ''}`, gFmt(g.saved || 0, g))}<div class="bar thin"><i style="width:${Math.min(100, (g.saved || 0) / (g.target || 1) * 100)}%;background:var(--accent)"></i></div>${goalPlan(g) ? `<div class="mut sm plan">${goalPlan(g)}</div>` : ''}</div>`; };
@@ -1563,7 +1581,7 @@ const ACT = {
   'gtab-go': () => { ui.tab = 'gastos'; ui.gtab = 'fijos'; setUI(); render(); },
   'm-close': () => { S().closed = true; backend.saveSettings(); toast('Guardado en el historial'); render(); }, 'm-reopen': () => { S().closed = false; backend.saveSettings(); render(); },
   'menu-reparto': () => methodModal(), 'm-reparto': () => methodModal(), 'menu-names': () => namesModal(), 'm-names': () => namesModal(),
-  'm-look': () => lookModal(), 'm-share': () => shareModal(), 'm-backup': () => backupModal(), 'm-help': () => startTour(), tour: () => startTour(), 'm-goals': () => goalsModal(), 'm-bills': () => billsModal(), 'm-banks': () => banksModal(), 'm-legajo': () => legajoModal(), 'm-fx': () => fxModal(), 'fx-add': () => fxAddModal(), cur: () => toggleUsd(), 'm-debts': () => debtsModal(), 'm-accts': () => acctsModal(), 'm-start': () => startModal(), 'm-priv': () => openModal({ title: '🔒 Privacidad total', body: `<p>Apagada (hoy): lo que marquen como privado lo ve su dueño y también vos, como administrador.</p><p>Activada: cada uno ve solo lo suyo privado. Ni el dueño de la app puede verlo.</p>` + sw('on', !!S().privOn, 'Activar privacidad total'), actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, { label: 'Guardar', fn: el => { S().privOn = gb(el, 'on'); backend.saveSettings(); render(); } }] }), 'mine-edit': t => { const [k, id] = t.dataset.id.split(':'); ({ incomes: incomeModal, fixed: fixedModal, vars: varModal, debts: debtModal, goals: goalModal })[k](id); }, 'priv-new': t => { pvDef = true; try { ({ incomes: incomeModal, fixed: fixedModal, vars: varModal, debts: debtModal, goals: goalModal, accts: acctModal })[t.dataset.k](); } finally { pvDef = false; } }, 'acct-edit': t => acctModal(t.dataset.id), 'inicio-cfg': () => inicioCfg(), 'qa-edit': () => { window.__qe = true; render(); }, 'qa-done': () => { window.__qe = false; render(); }, 'qa-add': () => { const hid = qaList().filter(x => x.off); if (!hid.length) return toast('Ya tenés todos los atajos'); openModal({ title: 'Agregar atajos', body: `<div class="qa">${hid.map(({ t }) => `<button class="qt" data-addqa="${t[0]}"><span>${t[1]}</span><small>${t[2]}</small></button>`).join('')}</div>`, onOpen: el => el.addEventListener('click', e => { const b = e.target.closest('[data-addqa]'); if (!b) return; ui.qaH = (ui.qaH || []).filter(k => k !== b.dataset.addqa); setUI(); closeModal(); render(); }), actions: [{ label: 'Cerrar', cls: 'sec', fn: () => { } }] }); }, period: () => periodModal(), 'rng-clear': () => { ui.rng = {}; setUI(); render(); }, 'm-budgets': () => budgetsModal(), 'm-export': () => exportCSV(), 'm-log': () => logModal(), 'goal-edit': t => goalModal(t.dataset.id), 'debt-edit': t => debtModal(t.dataset.id), noop: () => { }, 'go-rep': () => { ui.tab = 'reportes'; setUI(); render(); }, 'm-out': () => backend.logout()
+  'm-look': () => lookModal(), 'm-share': () => shareModal(), 'm-backup': () => backupModal(), 'm-help': () => startTour(), tour: () => startTour(), 'm-goals': () => goalsModal(), 'm-bills': () => billsModal(), 'm-banks': () => banksModal(), 'm-legajo': () => legajoModal(), 'm-lock': () => lockModal(), 'm-fx': () => fxModal(), 'fx-add': () => fxAddModal(), cur: () => toggleUsd(), 'm-debts': () => debtsModal(), 'm-accts': () => gate('accts', acctsModal), 'm-start': () => startModal(), 'm-priv': () => openModal({ title: '🔒 Privacidad total', body: `<p>Apagada (hoy): lo que marquen como privado lo ve su dueño y también vos, como administrador.</p><p>Activada: cada uno ve solo lo suyo privado. Ni el dueño de la app puede verlo.</p>` + sw('on', !!S().privOn, 'Activar privacidad total'), actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, { label: 'Guardar', fn: el => { S().privOn = gb(el, 'on'); backend.saveSettings(); render(); } }] }), 'mine-edit': t => { const [k, id] = t.dataset.id.split(':'); ({ incomes: incomeModal, fixed: fixedModal, vars: varModal, debts: debtModal, goals: goalModal })[k](id); }, 'priv-new': t => { pvDef = true; try { ({ incomes: incomeModal, fixed: fixedModal, vars: varModal, debts: debtModal, goals: goalModal, accts: acctModal })[t.dataset.k](); } finally { pvDef = false; } }, 'acct-edit': t => acctModal(t.dataset.id), 'inicio-cfg': () => inicioCfg(), 'qa-edit': () => { window.__qe = true; render(); }, 'qa-done': () => { window.__qe = false; render(); }, 'qa-add': () => { const hid = qaList().filter(x => x.off); if (!hid.length) return toast('Ya tenés todos los atajos'); openModal({ title: 'Agregar atajos', body: `<div class="qa">${hid.map(({ t }) => `<button class="qt" data-addqa="${t[0]}"><span>${t[1]}</span><small>${t[2]}</small></button>`).join('')}</div>`, onOpen: el => el.addEventListener('click', e => { const b = e.target.closest('[data-addqa]'); if (!b) return; ui.qaH = (ui.qaH || []).filter(k => k !== b.dataset.addqa); setUI(); closeModal(); render(); }), actions: [{ label: 'Cerrar', cls: 'sec', fn: () => { } }] }); }, period: () => periodModal(), 'rng-clear': () => { ui.rng = {}; setUI(); render(); }, 'm-budgets': () => budgetsModal(), 'm-export': () => exportCSV(), 'm-log': () => logModal(), 'goal-edit': t => goalModal(t.dataset.id), 'debt-edit': t => debtModal(t.dataset.id), noop: () => { }, 'go-rep': () => { ui.tab = 'reportes'; setUI(); render(); }, 'm-out': () => backend.logout()
 };
 ACT.csettle = t => coupleSettle(t.dataset.f, t.dataset.t, +t.dataset.a);
 document.addEventListener('click', e => { if (modalEl && modalEl.contains(e.target)) return; const t = e.target.closest('[data-act]'); if (t && ACT[t.dataset.act]) ACT[t.dataset.act](t, e); });
@@ -1721,13 +1739,47 @@ const precios = initPrecios({ store, ui, setUI, render, toast, openModal, uid, e
 const compras = initCompras({ store, ui, setUI, render, toast, openModal, closeModal, uid, esc, fmt, fld, inp, numInp, chips, sw, sugs, gv, gb, gc, fileFld, saveFile, personName, addM, backend: () => backend, canUse: () => ['c', 'e', 'd'].some(a => has('compras:' + a)), can: a => has('compras:' + a), email: () => session.email, people: () => pch(), softRender: scheduleRender, ocr: ocrTicket, precios, bills: () => store.type !== 'event' && has('fijo') ? billsHTML() : null });
 
 /* ================= arranque ================= */
+/* Huella / Face ID: bloqueo local por dispositivo (WebAuthn). No reemplaza al login de Google. */
+const LK = { get() { return lsGet('cuentas-lock', {}); }, set(o) { lsSet('cuentas-lock', { ...LK.get(), ...o }); } };
+const b64 = b => btoa(String.fromCharCode(...new Uint8Array(b))), unb64 = t => Uint8Array.from(atob(t), c => c.charCodeAt(0));
+const lockOk = () => !!(window.PublicKeyCredential && navigator.credentials);
+async function lockAsk() {
+  const c = LK.get(); if (!c.id) return true;
+  try { await navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), allowCredentials: [{ id: unb64(c.id), type: 'public-key', transports: ['internal'] }], userVerification: 'required', timeout: 60000 } }); return true; } catch (e) { return false; }
+}
+async function lockEnroll() {
+  const cr = await navigator.credentials.create({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), rp: { name: 'Cuentas' }, user: { id: crypto.getRandomValues(new Uint8Array(16)), name: myMail() || 'yo', displayName: 'Cuentas' }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged' }, timeout: 60000 } });
+  LK.set({ id: b64(cr.rawId) });
+}
+let lockUp = false, lockT = 0;
+function lockShow() {
+  if (lockUp || !LK.get().on || !LK.get().id) return; lockUp = true;
+  const d = document.createElement('div'); d.id = 'lockov'; d.innerHTML = '<div class="lkb"><div class="lki">🔐</div><h2>Cuentas</h2><p>Bloqueada</p><button class="btn" data-lk>Desbloquear con huella</button></div>'; document.body.appendChild(d);
+  const go = async () => { if (await lockAsk()) { d.remove(); lockUp = false; } };
+  d.querySelector('[data-lk]').addEventListener('click', go); setTimeout(go, 200);
+}
+async function gate(k, fn) { const c = LK.get(); if (c.id && c[k]) { if (!(await lockAsk())) { toast('No se pudo verificar'); return; } } fn(); }
+function lockModal() {
+  const c = LK.get(), on = !!(c.id && c.on);
+  openModal({
+    title: '🔐 Seguridad', body: lockOk() ? `<p class="mut sm">La huella (o Face ID) se pide en este celu. Es un bloqueo extra sobre tu login de Google, por dispositivo.</p>` + sw('on', on, 'Pedir huella al abrir la app') + sw('accts', !!c.accts && !!c.id, 'Pedir huella para ver Cuentas y ahorros') : '<p class="mut">Este dispositivo no permite huella desde el navegador.</p>',
+    actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, lockOk() && {
+      label: 'Guardar', fn: async el => {
+        const wOn = gb(el, 'on'), wA = gb(el, 'accts');
+        if ((wOn || wA) && !LK.get().id) { try { await lockEnroll(); } catch (e) { console.error(e); toast('No se pudo activar la huella'); return; } }
+        LK.set({ on: wOn, accts: wA }); toast(wOn || wA ? 'Huella activada' : 'Huella apagada');
+      }
+    }].filter(Boolean)
+  });
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) lockT = Date.now(); else if (lockT && Date.now() - lockT > 45000) lockShow(); });
 async function start() {
   render();
   if (FIREBASE_CONFIG.apiKey) {
     try { backend = await firebaseBackend(FIREBASE_CONFIG); }
     catch (e) { console.error(e); backend = localBackend(); }
   } else backend = localBackend();
-  lockBackend(); fxLoad(); fxLoad2();
+  lockBackend(); fxLoad(); fxLoad2(); lockShow();
   if (backend.demo) { session = { mode: 'app', email: '', msg: '' }; render(); migrateAccts(); }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
 }
