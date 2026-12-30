@@ -1,7 +1,7 @@
 /* Módulo de compras y stock. No importa nada de app.js: recibe lo que necesita por initCompras(ctx).
    Datos: prods (productos), buys (compras), menu (platos y la semana), settings.places (lugares), vars[].buy (gasto → compra). */
 
-import { openDictado } from './dictado.js';
+import { openDictado, fmtSize, readSize } from './dictado.js';
 
 /* ================= funciones puras ================= */
 // Acepta "1.500", "1.500,50", "1500,5" y "1.5"
@@ -175,6 +175,22 @@ export async function ocrTicket(file, pc) {
   try { return (await (await worker).recognize(img)).data.text; } catch (e) { worker = null; throw e; }
 }
 
+/* ================= ordenar =================
+   Mantener apretado y arrastrar. item: selector; key: dataset que identifica; save(ids del contenedor) al soltar. */
+export function holdDrag({ item, key, can = () => true, save, done }) {
+  let d = null, end = 0; const near = t => t && t.closest ? t.closest(item) : null;
+  const drop = ok => { if (!d) return; clearTimeout(d.t); const x = d; d = null; if (!x.on) return; x.el.classList.remove('hdrag'); end = Date.now(); if (ok) save([...x.box.querySelectorAll(item)].map(e => e.dataset[key])); done(); };
+  document.addEventListener('pointerdown', e => { const c = near(e.target); if (!c || !e.isPrimary || !can()) return; drop(); d = { el: c, box: c.parentElement, x: e.clientX, y: e.clientY, on: false }; d.t = setTimeout(() => { if (!d) return; d.on = true; c.classList.add('hdrag'); if (navigator.vibrate) navigator.vibrate(15); }, 420); });
+  document.addEventListener('pointermove', e => {
+    if (!d) return; if (!d.on) { if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 9) drop(); return; }
+    const o = near(document.elementFromPoint(e.clientX, e.clientY)); if (!o || o === d.el || o.parentElement !== d.box) return; const all = [...d.box.querySelectorAll(item)]; if (all.indexOf(o) > all.indexOf(d.el)) o.after(d.el); else o.before(d.el);
+  });
+  document.addEventListener('pointerup', () => drop(true)); document.addEventListener('pointercancel', () => drop(true));
+  document.addEventListener('touchmove', e => { if (d && d.on) e.preventDefault(); }, { passive: false });
+  document.addEventListener('click', e => { if (Date.now() - end < 350) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  ['contextmenu', 'dragstart'].forEach(t => document.addEventListener(t, e => { if (near(e.target)) e.preventDefault(); }));
+}
+
 /* ================= pantalla ================= */
 export function initCompras(ctx) {
   const { store, ui, setUI, render, toast, openModal, closeModal, uid, esc, fmt, fld, inp, numInp, chips, sw, sugs, gv, gb, gc, fileFld, saveFile, personName } = ctx;
@@ -220,9 +236,10 @@ export function initCompras(ctx) {
 
   function vStock() {
     const all = [...P()].sort(byName), cs = cats(), f = cs.includes(st().cat) ? st().cat : '';
-    if (!all.length) return emptyBox('🧺', 'Todavía no hay productos', '<div class="cbtns"><button class="btn" data-cmp="new">Agregar</button><button class="btn" data-cmp="say">🎤 Dictar</button><button class="btn sec" data-cmp="paste">Pegar una lista</button></div>');
+    const from = `<div class="cfrom" aria-label="Agregar desde una tienda">${ctx.precios.stores().map(m => `<button data-cmp="from" data-k="${esc(m.id)}" aria-label="Agregar desde ${esc(m.name)}">${m.logo}</button>`).join('')}</div>`;
+    if (!all.length) return from + emptyBox('🧺', 'Todavía no hay productos', '<div class="cbtns"><button class="btn" data-cmp="new">Agregar</button><button class="btn sec" data-cmp="say">🎤 Dictar</button><button class="btn sec" data-cmp="paste">Pegar una lista</button></div>');
     const list = all.filter(p => !f || p.cat === f), groups = [...new Set(list.map(p => p.cat || ''))].sort((a, b) => !a - !b || a.localeCompare(b, 'es'));
-    return `<input type="text" class="csearch" data-cmpq placeholder="Buscar" aria-label="Buscar producto">` +
+    return from + `<input type="text" class="csearch" data-cmpq placeholder="Buscar" aria-label="Buscar producto">` +
       (cs.length ? `<div class="cpills">${pill('cat', '', !f, 'Todo')}${cs.map(c => pill('cat', c, f === c, esc(c))).join('')}</div>` : '') +
       groups.map(g => `<section class="cgrp">${cs.length ? `<div class="sec-t">${esc(g || 'Sin sector')}</div>` : ''}${list.filter(p => (p.cat || '') === g).map(stockRow).join('')}</section>`).join('') +
       '<div class="cbtns cfoot"><button class="btn sec" data-cmp="say">🎤 Dictar</button><button class="btn sec" data-cmp="paste">Pegar una lista</button></div>';
@@ -264,15 +281,20 @@ export function initCompras(ctx) {
     return back + L.map(b => { const k = b.date.slice(0, 7), h = k !== m ? `<div class="sec-t">${MN[+k.slice(5) - 1]} ${k.slice(0, 4)}</div>` : ''; m = k; const lost = b.var && !linked(b).length;
       return h + `<button class="crow" data-cmp="buy-edit" data-id="${esc(b.id)}"><span class="lf">🛒</span><span class="cname"><b>${esc(placeName(b.place) || 'Compra')}</b><small>${dm(b.date)} · ${b.lines.length} ${b.lines.length === 1 ? 'producto' : 'productos'}${!b.var || lost ? ' · sin gasto' : ''}</small></span><b class="lr">${fmt(buyTotal(b))}</b></button>`; }).join('');
   }
-  // Pestañas de cada módulo. "compras" (lo ya comprado) se abre desde Falta y no ocupa pestaña
-  const TABS = [['falta', '📝', 'Falta'], ['stock', '📦', 'Stock'], ['precios', '🏷️', 'Precios'], ['servicios', '💡', 'Servicios'], ['ajustes', '⚙️', 'Ajustes']], MTABS = [['semana', '📅', 'Semana'], ['platos', '🍲', 'Platos'], ['falta', '🛒', 'Para comprar']];
-  const tabsOk = () => TABS.filter(t => (t[0] !== 'ajustes' || ctx.can('e')) && (t[0] !== 'servicios' || ctx.bills() != null));
-  const tabNow = () => st().t === 'compras' || tabsOk().some(t => t[0] === st().t) ? st().t : 'falta', mTab = () => MTABS.some(t => t[0] === st().mt) ? st().mt : 'semana';
-  const nav = mod => (mod === 'menu' ? MTABS : tabsOk()).map(([k, i, l]) => `<button class="tab ctab ${(mod === 'menu' ? mTab() : tabNow() === 'compras' ? 'falta' : tabNow()) === k ? 'on' : ''}" data-cmp="${mod === 'menu' ? 'mt' : 't'}" data-k="${k}"><span class="ti">${i}</span><span class="tl">${l}</span></button>`).join('');
-  const vAjustes = () => ctx.precios.admin() + `<div class="sec-t">Productos</div><div class="caj"><button class="crow" data-cmp="paste"><span class="lf">📋</span><span class="cname"><b>Pegar una lista</b><small>Al stock</small></span></button></div>`;
+  // Categorías de cada módulo: para sumar una nueva, agregarla acá y en view(). "compras" (lo ya comprado) se abre desde Falta y no ocupa lugar.
+  // El orden y las apagadas son de cada usuario: settings.ctabs[usuario] = { c: { ord, off }, m: { ord } }, con copia en el celular
+  const TABS = [['falta', '📝', 'Falta'], ['stock', '📦', 'Stock'], ['precios', '🏷️', 'Precios'], ['ajustes', '⚙️', 'Ajustes']], MTABS = [['semana', '📅', 'Semana'], ['platos', '🍲', 'Platos'], ['falta', '🛒', 'Para comprar']];
+  const me = () => String(ctx.email() || 'yo').replace(/[^\w@-]/g, '_'), prefs = k => (((S().ctabs || {})[me()] || ui.ctabs || {})[k]) || {};
+  function setPrefs(k, o) { const all = { ...((S().ctabs || {})[me()] || ui.ctabs || {}) }; all[k] = { ...(all[k] || {}), ...o }; ui.ctabs = all; setUI(); if (ctx.can('e')) { S().ctabs = { ...(S().ctabs || {}), [me()]: all }; ctx.backend().saveSettings(); } }
+  const sorted = (T, k) => { const O = prefs(k).ord || [], at = t => { const i = O.indexOf(t[0]); return i < 0 ? 99 : i; }; return T.map((t, i) => [at(t), i, t]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]); };
+  const allTabs = () => sorted(TABS.filter(t => t[0] !== 'ajustes' || ctx.can('e')), 'c'), tabsOk = () => { const off = prefs('c').off || [], T = allTabs().filter(t => t[0] === 'ajustes' || !off.includes(t[0])); return T.length ? T : allTabs(); };
+  const tabNow = () => st().t === 'compras' || tabsOk().some(t => t[0] === st().t) ? st().t : (tabsOk().find(t => t[0] !== 'ajustes') || tabsOk()[0])[0], mTab = () => MTABS.some(t => t[0] === st().mt) ? st().mt : sorted(MTABS, 'm')[0][0];
+  const nav = mod => (mod === 'menu' ? sorted(MTABS, 'm') : tabsOk()).map(([k, i, l]) => `<button class="tab ctab ${(mod === 'menu' ? mTab() : tabNow() === 'compras' ? 'falta' : tabNow()) === k ? 'on' : ''}" data-cmp="${mod === 'menu' ? 'mt' : 't'}" data-k="${k}"><span class="ti">${i}</span><span class="tl">${l}</span></button>`).join('');
+  const vAjustes = () => `<div class="sec-t">Categorías</div><p class="mut csub">Mantené apretado para cambiar el orden.</p><div class="ctrows">${allTabs().map(([k, i, l]) => `<div class="ctrow" data-tk="${k}"><i>⠿</i><span>${i}</span><b>${l}</b>${k === 'ajustes' ? '' : `<button class="csw ${(prefs('c').off || []).includes(k) ? '' : 'on'}" role="switch" aria-checked="${!(prefs('c').off || []).includes(k)}" aria-label="Mostrar ${l}" data-cmp="tab-sw" data-k="${k}"></button>`}</div>`).join('')}</div>` +
+    ctx.precios.admin() + `<div class="sec-t">Productos</div><div class="cbtns cfoot"><button class="btn sec" data-cmp="say">🎤 Dictar stock</button><button class="btn sec" data-cmp="paste">📋 Pegar una lista</button></div>`;
   function view(mod) {
     const t = mod === 'menu' ? 'm-' + mTab() : tabNow(); ctx.precios.warm();
-    return `<div class="cmp ${['c', 'e', 'd'].filter(a => !ctx.can(a)).map(a => 'n' + a).join(' ')}">${{ stock: vStock, falta: vFalta, compras: vCompras, precios: ctx.precios.view, servicios: ctx.bills, ajustes: vAjustes, 'm-semana': vMenu, 'm-platos': vPlatos, 'm-falta': vMenuBuy }[t]()}${['stock', 'compras', 'm-platos'].includes(t) ? `<button class="fab" data-cmp="${{ stock: 'new', compras: 'buy', 'm-platos': 'dish' }[t]}" aria-label="Agregar">＋</button>` : ''}</div>`;
+    return `<div class="cmp ${['c', 'e', 'd'].filter(a => !ctx.can(a)).map(a => 'n' + a).join(' ')}">${{ stock: vStock, falta: vFalta, compras: vCompras, precios: ctx.precios.view, ajustes: vAjustes, 'm-semana': vMenu, 'm-platos': vPlatos, 'm-falta': vMenuBuy }[t]()}${['stock', 'compras', 'm-platos'].includes(t) ? `<button class="fab" data-cmp="${{ stock: 'new', compras: 'buy', 'm-platos': 'dish' }[t]}" aria-label="Agregar">＋</button>` : ''}</div>`;
   }
 
   /* ---------- menú ---------- */
@@ -359,6 +381,43 @@ export function initCompras(ctx) {
           commit(ops);
         }
       }].filter(Boolean)
+    });
+  }
+  // Carga rápida al stock: tienda → producto de su lista (o uno nuevo) → cantidad. Tamaño y precio vienen de la lista y se pueden corregir
+  function addModal(sid) {
+    const X = ctx.precios, ST = X.stores(); let m = ST.find(x => x.id === (sid || st().qs)) || ST[0], pick = null, ex = null;   // pick: fila elegida o { name } si es nuevo; ex: ya está en el stock
+    const save = el => {
+      const typed = gv(el, 'pn').trim(); if (!pick && typed) choose(el, { name: typed }); if (!pick) { toast('Elegí un producto'); return false; }
+      const q = plata(gv(el, 'q')); if (!(q > 0)) { toast('Poné la cantidad'); el.querySelector('[name=q]').focus(); return false; }
+      const p = Math.max(0, plata(gv(el, 'p'))), z = readSize(gv(el, 'z')), last = p ? { last: { p, d: today(), ...z } } : {}, place = m ? X.placeOf(m.id) : '', ean = pick.ean || '';
+      if (ex) commit([['upd', 'prods', ex.id, { ...last, want: false, ...(ex.mode === 'lvl' ? { lvl: 2 } : {}), ...(ean && !ex.ean ? { ean } : {}), ...(placeName(ex.place) ? {} : { place }) }], ...(ex.mode === 'lvl' ? [] : [['inc', 'prods', ex.id, 'qty', q]])]);
+      else commit([['set', 'prods', { id: uid(), name: pick.name, brand: pick.brand || '', mode: 'n', qty: q, min: 1, cat: pick.cat || '', place, ...z, ean, ...last }]]);
+      toast(`${pick.name}: ${ex ? 'sumado' : 'agregado'}`); return true;
+    };
+    function choose(el, x) {
+      pick = x; const k = norm(x.name); ex = P().find(p => (x.ean && p.ean === x.ean) || norm(p.name) === k || (p.alias || []).includes(k)) || null; const l = ex && lastPaid(ex, B());
+      el.querySelector('[name=pn]').value = x.name; el.querySelector('[data-pl]').innerHTML = ''; el.querySelector('[data-pf]').classList.remove('hid');
+      el.querySelector('[data-pi]').textContent = ex ? ex.mode === 'lvl' ? 'Ya está en tu stock' : `Ya tenés ${n2(ex.qty || 0)}: se suma` : x.p ? '' : 'Producto nuevo';
+      el.querySelector('[name=z]').value = x.unit ? fmtSize(x) : ex ? fmtSize({ size: ex.size || 1, unit: ex.unit || 'un' }) : ''; el.querySelector('[name=p]').value = x.p || (l && l.p) ? Math.round(x.p || l.p).toLocaleString('es-AR') : ''; const q = el.querySelector('[name=q]'); q.value = ''; q.focus();
+    }
+    const clear = el => { pick = ex = null; el.querySelector('[name=pn]').value = ''; el.querySelector('[data-pf]').classList.add('hid'); };
+    openModal({
+      title: 'Agregar al stock',
+      body: `<div class="cfrom" data-st>${ST.map(x => `<button type="button" data-sid="${esc(x.id)}" class="${m && x.id === m.id ? 'on' : ''}" aria-label="${esc(x.name)}">${x.logo}</button>`).join('')}</div><input type="text" name="pn" class="csearch" placeholder="🔍 Producto" aria-label="Producto" autocomplete="off"><div class="cdrop" data-pl></div>` +
+        `<div class="hid" data-pf><p class="mut" data-pi></p><div class="cq3"><label>Cantidad<input type="text" name="q" inputmode="decimal" placeholder="1"></label><label>Tamaño<input type="text" name="z" placeholder="1 l, 500 g"></label><label>Precio<input type="text" name="p" inputmode="decimal" placeholder="$"></label></div></div>`,
+      onOpen: el => {
+        const i = el.querySelector('[name=pn]'), dl = el.querySelector('[data-pl]'); let R = [];
+        const list = () => {
+          const t = i.value.trim(), s = m ? X.search(m.id, t, 30) : { rows: [] }; R = s.rows; const same = R.some(r => norm(r.name) === norm(t));
+          dl.innerHTML = R.map((r, n) => `<button type="button" data-n="${n}">${r.photo}<span>${esc(r.name)}</span><b>${r.p ? fmt(r.p) : ''}</b></button>`).join('') + (s.busy ? '<p class="mut">Cargando la lista…</p>' : '') + (t && !same ? `<button type="button" class="cnew" data-n="-1">＋ Agregar “${esc(t)}” como nuevo</button>` : '');
+        };
+        const wait = () => { if (m) { const id = m.id; X.ready(id).then(() => { if (el.isConnected && m.id === id && !pick) list(); }); } };
+        el.querySelector('[data-st]').addEventListener('click', e => { const b = e.target.closest('[data-sid]'); if (!b) return; m = ST.find(x => x.id === b.dataset.sid); ui.cmp = { ...st(), qs: m.id }; setUI(); el.querySelectorAll('[data-sid]').forEach(x => x.classList.toggle('on', x === b)); const t = pick && pick.ean === undefined ? '' : i.value; clear(el); i.value = t; list(); wait(); i.focus(); });
+        i.addEventListener('focus', () => { if (!pick) list(); }); i.addEventListener('input', () => { pick = ex = null; el.querySelector('[data-pf]').classList.add('hid'); list(); });
+        dl.addEventListener('click', e => { const b = e.target.closest('[data-n]'); if (b) choose(el, +b.dataset.n < 0 ? { name: i.value.trim() } : R[+b.dataset.n]); });
+        if (sid) { ui.cmp = { ...st(), qs: sid }; setUI(); } list(); wait();
+      },
+      actions: [{ label: 'Guardar y sumar otro', cls: 'sec', fn: el => { if (save(el)) { clear(el); el.querySelector('[name=pn]').focus(); } return false; } }, { label: 'Guardar', fn: el => save(el) }]
     });
   }
   // app.js cierra la ventana después de cada acción: la siguiente se abre en el próximo turno
@@ -529,11 +588,15 @@ export function initCompras(ctx) {
     less: b => { const p = prod(b.dataset.id); if (p && p.qty > 0) commit([['inc', 'prods', p.id, 'qty', -Math.min(1, p.qty)]]); },
     more: b => commit([['inc', 'prods', b.dataset.id, 'qty', 1]]), lvl: b => commit([['upd', 'prods', b.dataset.id, { lvl: +b.dataset.k }]]),
     golist: b => { ctx.precios.openList(b.dataset.k); setSt({ t: 'precios' }); window.scrollTo(0, 0); },
-    new: () => prodModal(), edit: b => prodModal(b.dataset.id), paste: () => pasteModal(), 'say-want': () => talk({ title: 'Dictar lo que falta', label: 'Anotar', prices: false, ok: L => { L.forEach(x => want(x.name)); toast(`${L.length} anotados`); } }), say: () => sayStock(), places: () => ctx.precios.edit(), day: b => dayModal(+b.dataset.k), dish: b => dishModal(b.dataset.id), mt: b => { setSt({ mt: b.dataset.k }); window.scrollTo(0, 0); },
+    'tab-sw': b => { const off = prefs('c').off || [], k = b.dataset.k; if (!off.includes(k) && tabsOk().filter(t => t[0] !== 'ajustes').length < 2) { toast('Dejá al menos una prendida'); return; } setPrefs('c', { off: off.includes(k) ? off.filter(x => x !== k) : [...off, k] }); render(); },
+    new: () => addModal(), from: b => addModal(b.dataset.k), edit: b => prodModal(b.dataset.id), paste: () => pasteModal(), 'say-want': () => talk({ title: 'Dictar lo que falta', label: 'Anotar', prices: false, ok: L => { L.forEach(x => want(x.name)); toast(`${L.length} anotados`); } }), say: () => sayStock(), places: () => ctx.precios.edit(), day: b => dayModal(+b.dataset.k), dish: b => dishModal(b.dataset.id), mt: b => { setSt({ mt: b.dataset.k }); window.scrollTo(0, 0); },
     want: b => { const p = prod(b.dataset.id); if (!p) return; if (need(p) > 0) { toast('Falta por el stock mínimo: se cambia en Stock'); return; } commit([['upd', 'prods', p.id, { want: !p.want }]]); },
     'menu-want': () => { const L = [...new Set(DAYS.flatMap((_, i) => lacks(i)))].filter(p => !missing(p)); commit(L.map(p => ['upd', 'prods', p.id, { want: true }])); toast(`${L.length} en Falta`); }, buy: () => buyModal(), 'buy-edit': b => buyModal(b.dataset.id)
   };
-  document.addEventListener('click', e => { const b = e.target.closest('[data-cmp]'); if (b && ACT[b.dataset.cmp] && (['t', 'mt', 'cat', 'place', 'golist'].includes(b.dataset.cmp) || ctx.canUse())) ACT[b.dataset.cmp](b); });
+  // Al arrastrar se guarda lo visible; lo apagado conserva su lugar al final
+  const reord = (k, ids) => setPrefs(k, { ord: [...ids, ...(k === 'c' ? allTabs().map(t => t[0]).filter(x => !ids.includes(x)) : [])] });
+  holdDrag({ item: '.ctab', key: 'k', save: ids => reord(ui.mod === 'menu' ? 'm' : 'c', ids), done: render }); holdDrag({ item: '.ctrow', key: 'tk', save: ids => reord('c', ids), done: render });
+  document.addEventListener('click', e => { const b = e.target.closest('[data-cmp]'); if (b && ACT[b.dataset.cmp] && (['t', 'mt', 'cat', 'place', 'golist', 'tab-sw'].includes(b.dataset.cmp) || ctx.canUse())) ACT[b.dataset.cmp](b); });
   document.addEventListener('input', e => {
     if (!e.target.matches('[data-cmpq]')) return; const q = norm(e.target.value);
     document.querySelectorAll('.cgrp').forEach(g => { let any = false; g.querySelectorAll('.crow').forEach(r => { const ok = r.dataset.n.includes(q); r.classList.toggle('hid', !ok); any = any || ok; }); g.classList.toggle('hid', !any); });

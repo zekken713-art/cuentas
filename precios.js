@@ -1,5 +1,5 @@
 // Categoría "Precios" de Compras: proveedores, productos de cada tienda y la lista que pasa a "Registrar compra".
-import { norm, plata, need, missing as lacking } from './compras.js';
+import { norm, plata, need, missing as lacking, holdDrag } from './compras.js';
 import { openDictado, fmtSize } from './dictado.js';
 
 const RAW = 'https://raw.githubusercontent.com/zekken713-art/cuentas/precios/';
@@ -274,11 +274,10 @@ export function initPrecios(ctx) {
   }
   function view() { wantAll(); const m = mk(); if (m && F.m !== m.id) reset({ m: m.id }); return `<div class="prc">${!m ? vHome() : st().v === 'lista' && canAdd() ? vCart(m) : vStore(m)}</div>`; }
 
-  // Para Configuración: proveedores y estado de cada lista
+  // Para Ajustes: las tiendas, para editarlas y ordenarlas
   function admin() {
-    wantAll(); const hid = KNOWN.filter(k => !provs().some(p => p.id === k.id));
-    return `<div class="sec-t">Proveedores</div><div class="mkprovs mkadm">${provs().map(m => `<button class="mkprov" data-prc="edit-m" data-k="${esc(m.id)}">${logo(m)}<small>${(EVERY.find(e => +e[0] === (m.every || 0)) || EVERY[0])[1]}</small></button>`).join('')}<button class="mkprov mknew" data-prc="new-m">＋<small>Proveedor</small></button></div>${hid.length ? `<div class="cbtns cmt">${hid.map(k => `<button class="btn sec sm" data-prc="show-m" data-k="${k.id}">Mostrar ${esc(k.name)}</button>`).join('')}</div>` : ''}
-      <div class="sec-t">Listas de precios</div>${provs().filter(m => m.file).map(m => { const l = L[m.id] || {}; return `<div class="card mkst"><div><b>${esc(m.name)}</b><small>${l.rows ? `${when(l.d)} · ${l.rows.length.toLocaleString('es-AR')} con precio${l.out.length ? ` · ${l.out.length.toLocaleString('es-AR')} sin stock` : ''}` : l.err ? 'No disponible' : 'Cargando…'}</small>${l.total ? `<small class="${l.seen >= l.total * .995 ? 'ok' : 'bad'}">Leídos ${l.seen.toLocaleString('es-AR')} de ${l.total.toLocaleString('es-AR')} que publica su web</small>` : ''}</div><button class="btn sec sm" data-prc="refresh" data-k="${esc(m.id)}"${l.busy ? ' disabled' : ''}>Actualizar</button></div>`; }).join('')}`;
+    const hid = KNOWN.filter(k => !provs().some(p => p.id === k.id));
+    return `<div class="sec-t">Tiendas</div><p class="mut csub">Tocá para editar. Mantené apretado para mover.</p><div class="mkprovs mkadm">${provs().map(m => `<button class="mkprov" data-pv="${esc(m.id)}" data-prc="edit-m" data-k="${esc(m.id)}">${logo(m)}<small>${(EVERY.find(e => +e[0] === (m.every || 0)) || EVERY[0])[1]}</small></button>`).join('')}<button class="mkprov mknew" data-prc="new-m">＋<small>Tienda</small></button></div>${hid.length ? `<div class="cbtns cmt">${hid.map(k => `<button class="btn sec sm" data-prc="show-m" data-k="${k.id}">Mostrar ${esc(k.name)}</button>`).join('')}</div>` : ''}`;
   }
 
   /* ---------- editar proveedor ---------- */
@@ -357,18 +356,8 @@ export function initPrecios(ctx) {
   document.addEventListener('error', e => { const i = e.target; if (!i.matches || !i.matches('img[data-mkerr]')) return; if (i.classList.contains('mklogo')) { const b = document.createElement('b'); b.className = i.className.replace('mklogo', 'mkname'); b.textContent = i.alt; i.replaceWith(b); } else i.remove(); }, true);
   // Sigue mostrando productos al bajar, sin botón
   addEventListener('scroll', () => { const g = $('.mkgrid'), m = mk(); if (!g || !m || st().v === 'lista' || !$('[data-prcr]') || g.getBoundingClientRect().bottom > innerHeight + 900) return; const R = source(m); if (F.n >= R.length) return; const O = others(m), I = items(m); g.insertAdjacentHTML('beforeend', R.slice(F.n, F.n + STEP).map(r => card(m, r, O, I)).join('')); F.n += STEP; }, { passive: true });
-  // Mantener apretada una tienda para moverla
-  let dg = null, dgEnd = 0;
-  const drop = save => { if (!dg) return; clearTimeout(dg.t); const d = dg; dg = null; if (!d.on) return; d.el.classList.remove('mkdrag'); dgEnd = Date.now(); if (save) { S().provOrd = [...document.querySelectorAll('.mkhome [data-pv]')].map(x => x.dataset.pv); ctx.backend().saveSettings(); } render(); };
-  document.addEventListener('pointerdown', e => { const c = e.target.closest('.mkhome [data-pv]'); if (!c || !e.isPrimary || !canBuy()) return; drop(); dg = { el: c, x: e.clientX, y: e.clientY, on: false }; dg.t = setTimeout(() => { if (!dg) return; dg.on = true; c.classList.add('mkdrag'); if (navigator.vibrate) navigator.vibrate(15); }, 420); });
-  document.addEventListener('pointermove', e => {
-    if (!dg) return; if (!dg.on) { if (Math.hypot(e.clientX - dg.x, e.clientY - dg.y) > 9) drop(); return; }
-    const o = (document.elementFromPoint(e.clientX, e.clientY) || document.body).closest('.mkhome [data-pv]'); if (!o || o === dg.el) return; const all = [...o.parentElement.querySelectorAll('[data-pv]')]; if (all.indexOf(o) > all.indexOf(dg.el)) o.after(dg.el); else o.before(dg.el);
-  });
-  document.addEventListener('pointerup', () => drop(true)); document.addEventListener('pointercancel', () => drop(true));
-  document.addEventListener('touchmove', e => { if (dg && dg.on) e.preventDefault(); }, { passive: false });
-  document.addEventListener('click', e => { if (Date.now() - dgEnd < 350) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
-  ['contextmenu', 'dragstart'].forEach(t => document.addEventListener(t, e => { if (e.target.closest && e.target.closest('.mkhome [data-pv]')) e.preventDefault(); }));
+  // Mantener apretada una tienda para moverla, en el inicio o en Ajustes
+  holdDrag({ item: '[data-pv]', key: 'pv', can: canBuy, save: ids => { S().provOrd = ids; ctx.backend().saveSettings(); }, done: render });
   document.addEventListener('submit', e => {
     if (!e.target.matches('[data-prcf]')) return; e.preventDefault(); const n = e.target.n.value.trim(), p = Math.max(0, plata(e.target.p.value)); if (!n) return; document.activeElement.blur();
     note(mk(), n, 1, p); render(); toast('Sumado a tu lista');
@@ -378,5 +367,11 @@ export function initPrecios(ctx) {
   const known = () => provs().filter(m => m.like && !m.pid).map(m => ({ id: 'k:' + m.id, name: m.name, src: m.id }));
   const storeOf = src => { const m = provs().find(x => x.id === src); return m ? m.pid || 'k:' + m.id : ''; };
   const openList = pid => { const m = provs().find(x => x.pid === pid); keep(m ? { m: m.id, v: 'lista' } : { m: '', v: '' }); };
-  return { view, admin, edit, openList, known, storeOf, photo: prodPhoto, warm: () => { if ((store.prods || []).some(p => p.ean)) wantAll(); }, home: () => keep({ m: '', v: '' }) };
+  // Para cargar el stock desde la lista de una tienda
+  const get = id => provs().find(m => m.id === id), stores = () => provs().map(m => ({ id: m.id, name: m.name, logo: logo(m) }));
+  const ready = async id => { const m = get(id); if (m && m.file && !(L[id] && L[id].rows)) { if (L[id] && L[id].busy) { for (let i = 0; i < 100 && L[id].busy; i++) await new Promise(r => setTimeout(r, 200)); } else await load(m); } };
+  const sizeOf = r => { if (r[4]) return { size: 1, unit: 'kg' }; const z = parts(r[1]).z.match(/^(\d+)(g|ml|u)$/); if (!z) return { size: 1, unit: 'un' }; return z[2] === 'u' ? { size: +z[1], unit: 'un' } : z[2] === 'ml' && +z[1] >= 1000 ? { size: +z[1] / 1000, unit: 'l' } : { size: +z[1], unit: z[2] }; };
+  const search = (id, t, n) => { const m = get(id), ix = m && ixOf(m), e = m && eff(m); return { busy: !!(m && m.file && !ix && !(L[id] && L[id].err)), rows: ix ? find(ix, t).slice(0, n).map(r => ({ name: r[1], p: r[2], ean: /^\d{8,14}$/.test(r[0]) ? r[0] : '', ...sizeOf(r), cat: catOf(m, r)[0], brand: (e && e.brands[r[7]]) || '', photo: photo(pic(m, r), catOf(m, r)[0]) })) : [] }; };
+  const placeOf = id => { const m = get(id); if (!m) return ''; if (m.pid) return m.pid; const p = { id: uid(), name: m.name, every: 0, ...(m.like ? { src: m.id } : {}) }; S().places = [...places(), p]; ctx.backend().saveSettings(); return p.id; };
+  return { view, admin, edit, stores, ready, search, placeOf, openList, known, storeOf, photo: prodPhoto, warm: () => { if ((store.prods || []).some(p => p.ean)) wantAll(); }, home: () => keep({ m: '', v: '' }) };
 }
