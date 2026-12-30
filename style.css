@@ -395,3 +395,11 @@ details.par .sumr{margin-left:auto;margin-right:18px;color:var(--mut);font-weigh
 .svp{font-size:12px;font-weight:700;padding:4px 10px;border-radius:99px;color:#fff;background:var(--c);white-space:nowrap}.sv-pend .svp{color:#3a2800}
 .svs{margin:8px 0 10px;font-size:15px;font-weight:600}.svb{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.svb .btn{width:auto;flex:none;text-decoration:none}
 details.svd{margin-top:10px;background:transparent}details.svd summary{font-size:13px;color:var(--mut)}
+.svsum{grid-template-columns:repeat(4,1fr)!important;gap:6px!important}.svsum span{font-size:20px!important;padding:8px 2px!important}.svsum small{font-size:10.5px!important}.sv-due{--c:#f2a516}.sv-chk{--c:#8a6fdc}
+.sv2{background:var(--card);border-radius:20px;padding:12px 14px;margin-bottom:10px;box-shadow:0 2px 12px rgba(30,30,70,.07);position:relative;overflow:hidden}.sv2::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--c)}
+.sv2h{display:flex;align-items:center;gap:10px}.sv2 .svi{width:40px;height:40px;border-radius:13px;display:grid;place-items:center;font-size:21px;background:color-mix(in srgb,var(--c) 14%,transparent)}
+.sv2 .svt b{font-size:15.5px;line-height:1.2}.sv2 .svt small{font-size:12px;color:var(--mut)}.sv2 .svp{font-size:11.5px}
+.sv2s{margin:8px 0 0;font-size:15px;font-weight:700}.sv2m{font-size:11.5px;color:var(--mut);margin:1px 0 8px}
+.sv2a{display:flex;gap:6px;flex-wrap:wrap}.sbtn{border:0;border-radius:99px;background:color-mix(in srgb,var(--accent) 10%,var(--card));color:var(--ink);padding:7px 13px;font:inherit;font-size:13px;font-weight:600;text-decoration:none;line-height:1.2}.sbtn.pri{background:var(--grad);color:#fff}.sbtn.wide{width:100%;margin:6px 0 4px;padding:11px}
+.ptl{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}.ptl button{border:2px solid transparent;background:color-mix(in srgb,var(--accent) 7%,var(--card));border-radius:16px;padding:10px 4px;display:flex;flex-direction:column;align-items:center;gap:1px;font:inherit;color:var(--ink)}.ptl button span{font-size:24px}.ptl button b{font-size:13.5px}.ptl button small{font-size:11px;color:var(--mut)}.ptl button.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 16%,var(--card))}
+.svpr{margin:8px 0;font-size:13.5px;font-weight:600}
