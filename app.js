@@ -690,8 +690,8 @@ const note = (k, h) => dis(k) ? '' : `<div class="note nt">${h}<button class="nx
 const ordRows = (col, arr) => { const o = (ui.rowO || {})[col]; if (!o) return arr; const r = x => { const i = o.indexOf(x.id); return i < 0 ? 9999 : i; }; return [...arr].sort((x, y) => r(x) - r(y)); };
 const dueTxt = (f, m) => { if (!f.due) return ''; if (m !== curMonth()) return ' · vence el ' + f.due; const d = f.due - new Date().getDate(); return d < 0 ? ' · venció el ' + f.due : d === 0 ? ' · vence hoy' : ' · vence el ' + f.due + ' (en ' + d + ' d)'; };
 const dueSoon = (f, m) => f.due && m === curMonth() && f.due - new Date().getDate() <= 3;
-const QA_ALL = [['addvar', '＋', 'Gasto'], ['addinc', '💵', 'Ingreso'], ['addfix', '📌', 'Fijo'], ['gtab-go', '🔔', 'Pagos'], ['m-goals', '🎯', 'Metas'], ['m-debts', '🤝', 'Deudas'], ['wa', '💬', 'WhatsApp'], ['go-rep', '📊', 'Reportes'], ['m-export', '📤', 'Exportar'], ['m-budgets', '📏', 'Presup.'], ['m-accts', '🏦', 'Cuentas'], ['m-bills', '🧾', 'Servicios']];
-function qaOk(k) { const ev = store.type === 'event', ad = canB(); return ({ addvar: has('gasto'), addinc: has('ingreso'), addfix: has('fijo'), 'gtab-go': true, 'm-goals': !ev, 'm-debts': !ev, wa: true, 'go-rep': true, 'm-export': canX(), 'm-budgets': ad, 'm-accts': !ev && canA(), 'm-bills': !ev && has('fijo') && (store.pays || []).some(p => p.kind === 'bill') })[k]; }
+const QA_ALL = [['addvar', '＋', 'Gasto'], ['addinc', '💵', 'Ingreso'], ['addfix', '📌', 'Fijo'], ['gtab-go', '🔔', 'Pagos'], ['m-goals', '🎯', 'Metas'], ['m-debts', '🤝', 'Deudas'], ['wa', '💬', 'WhatsApp'], ['go-rep', '📊', 'Reportes'], ['m-export', '📤', 'Exportar'], ['m-budgets', '📏', 'Presup.'], ['m-accts', '🏦', 'Cuentas'], ['m-bills', '🧾', 'Servicios'], ['m-banks', '📋', 'Alias/CBU']];
+function qaOk(k) { const ev = store.type === 'event', ad = canB(); return ({ addvar: has('gasto'), addinc: has('ingreso'), addfix: has('fijo'), 'gtab-go': true, 'm-goals': !ev, 'm-debts': !ev, wa: true, 'go-rep': true, 'm-export': canX(), 'm-budgets': ad, 'm-accts': !ev && canA(), 'm-banks': !ev, 'm-bills': !ev && has('fijo') && (store.pays || []).some(p => p.kind === 'bill') })[k]; }
 function qaList() { const hide = ui.qaH || [], ord = ui.qaO || []; const all = QA_ALL.filter(t => qaOk(t[0])); const rank = t => { const i = ord.indexOf(t[0]); return i < 0 ? 100 + QA_ALL.indexOf(t) : i; }; return [...all].sort((x, y) => rank(x) - rank(y)).map(t => ({ t, off: hide.includes(t[0]) })); }
 function qaTiles() {
   const ed = !!window.__qe, L = qaList();
@@ -990,7 +990,7 @@ function vMas() {
   ${!ev && view ? sec('Plata y privacidad', [ow ? row('start', '🏁', 'Saldo inicial y reinicio', S().start ? 'Desde ' + monthLabel(S().start.m) : 'Empezar a contar de cero') : '', ow ? row('priv', '🔒', 'Privacidad total', S().privOn ? 'Activada: cada uno ve solo lo suyo' : 'Apagada: vos ves lo de la otra persona') : '', bu || ro === 'viewer' ? row('budgets', '📏', 'Presupuesto por categoría', 'Aviso cuando te pasás') : '']) : ''}
   ${ow ? sec('Personas y roles', [row('share', '👥', 'Personas, roles y permisos', 'Quién entra y qué puede hacer, ítem por ítem')]) : ''}
   ${ad ? sec('Datos y control', [row('log', '🕵️', 'Actividad', 'Quién cargó, editó o borró qué'), row('backup', '💾', 'Respaldo', 'Copiar o importar tus datos')]) : ''}</details>` : ''}
-  ${!ev && view ? sec('Plata', [row('goals', '🎯', 'Metas de ahorro', 'Cuánto falta y cuánto por mes'), row('debts', '🤝', 'Deudas entre ustedes', 'Quién prestó y cuánto falta'), canA() ? row('accts', '🏦', 'Cuentas y ahorros', 'Saldo anotado a mano, privado si querés') : '']) : ''}
+  ${!ev && view ? sec('Plata', [row('goals', '🎯', 'Metas de ahorro', 'Cuánto falta y cuánto por mes'), row('debts', '🤝', 'Deudas entre ustedes', 'Quién prestó y cuánto falta'), row('banks', '📋', 'Alias y CBU', 'Copiar para transferir'), row('legajo', '📇', 'Legajo de personas', 'Datos de tus contactos, para reusar'), canA() ? row('accts', '🏦', 'Cuentas y ahorros', 'Saldo anotado a mano, privado si querés') : '']) : ''}
   ${sec('Datos', [canX() ? row('export', '📤', 'Exportar a Excel', 'Archivo CSV con todos los movimientos') : '', !ad && has('bak') ? row('backup', '💾', 'Respaldo', 'Copiar o importar tus datos') : '', !ad && has('act') ? row('log', '🕵️', 'Actividad', 'Quién cargó, editó o borró qué') : ''])}
   ${sec('En este teléfono', [row('fx', '💵', 'Cotización del dólar', usdOn() ? 'Viendo en dólares · $' + Math.round(fxRate()) : 'Elegí cuál usar y tocá $ arriba'), row('look', '🎨', 'Apariencia', 'Colores, fondos y letra'), row('help', '🪄', 'Guía paso a paso', 'Cómo funciona la app')])}
   ${accC}
@@ -1093,7 +1093,8 @@ function memberModal(e) {
   const nw = !e, R = allRoles(), cur = nw ? (Object.keys(R).find(k => !R[k].fixed) || 'viewer') : roleIdOf(e);
   openModal({
     title: nw ? 'Agregar persona' : 'Persona',
-    body: fld('Nombre', inp('pname', nw ? '' : (store.names || {})[e] || '', 'placeholder="Cómo la llamás"')) + fld('Mail de Google', `<input type="text" inputmode="email" name="mail" value="${nw ? '' : esc(e)}" placeholder="nombre@gmail.com">`, nw ? 'Con ese mail entra a la app.' : 'Si te equivocaste, corregilo acá: pierde el acceso el mail viejo y entra el nuevo.') + `<div class="two">${fld('Teléfono', `<input type="tel" inputmode="tel" name="tel" value="${nw ? '' : esc(((store.contacts || {})[e] || {}).tel || '')}" placeholder="11 5555 5555">`)}${fld('Cumpleaños', `<input type="date" name="bday" value="${nw ? '' : esc(((store.contacts || {})[e] || {}).bday || '')}">`)}</div>` +
+    onOpen: el => el.addEventListener('click', ev => { const b = ev.target.closest('[data-lgp]'); if (!b) return; const p = (store.legajo || []).find(x => x.id === b.dataset.lgp); if (!p) return; const sv = (n, v) => { const f = el.querySelector(`[name="${n}"]`); if (f) f.value = v || ''; }; sv('pname', p.name); sv('mail', p.mail); sv('tel', p.tel); sv('bday', p.bday); }),
+    body: (nw && (store.legajo || []).filter(p => p.mail && !(store.members || []).includes(p.mail)).length ? `<div class="hx">${(store.legajo || []).filter(p => p.mail && !(store.members || []).includes(p.mail)).map(p => `<button type="button" class="chp" data-lgp="${esc(p.id)}">📇 ${esc(p.name || p.mail)}</button>`).join('')}</div>` : '') + fld('Nombre', inp('pname', nw ? '' : (store.names || {})[e] || '', 'placeholder="Cómo la llamás"')) + fld('Mail de Google', `<input type="text" inputmode="email" name="mail" value="${nw ? '' : esc(e)}" placeholder="nombre@gmail.com">`, nw ? 'Con ese mail entra a la app.' : 'Si te equivocaste, corregilo acá: pierde el acceso el mail viejo y entra el nuevo.') + `<div class="two">${fld('Teléfono', `<input type="tel" inputmode="tel" name="tel" value="${nw ? '' : esc(((store.contacts || {})[e] || {}).tel || '')}" placeholder="11 5555 5555">`)}${fld('Cumpleaños', `<input type="date" name="bday" value="${nw ? '' : esc(((store.contacts || {})[e] || {}).bday || '')}">`)}</div>` +
       fld('Rol', chips('role', Object.entries(R).map(([k, r]) => [k, esc(r.emoji + ' ' + r.name)]), cur)),
     actions: [{ label: 'Cancelar', cls: 'sec', fn: () => setTimeout(shareModal, 60) }, {
       label: nw ? 'Dar acceso' : 'Guardar', fn: el => {
@@ -1103,7 +1104,7 @@ function memberModal(e) {
         if (nw) { store.members = [...new Set([...(store.members || []), m])]; backend.addMember(m, base); }
         backend.setRole(m, base); if (base === 'editor') backend.setPerms(m, def ? def.perms : ((store.perms || {})[m] || []));
         store.names = { ...(store.names || {}), [m]: gv(el, 'pname').trim() }; store.roleOf = { ...(store.roleOf || {}), [m]: rid }; backend.setContact(m, { tel: gv(el, 'tel').trim(), bday: gv(el, 'bday') });
-        backend.setMeta({ names: store.names, roleOf: store.roleOf }); toast('Listo'); setTimeout(() => (nw || m !== e) ? inviteModal(m) : shareModal(), 60);
+        backend.setMeta({ names: store.names, roleOf: store.roleOf }); legajoPut(m, gv(el, 'pname').trim(), gv(el, 'tel').trim(), gv(el, 'bday')); toast('Listo'); setTimeout(() => (nw || m !== e) ? inviteModal(m) : shareModal(), 60);
       }
     }]
   });
@@ -1361,6 +1362,62 @@ function acctModal(id) {
     actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(x.name, () => { backend.mineDel(x.id); setTimeout(acctsModal, 80); }) }, { label: 'Guardar', fn: el => { Promise.resolve(backend.mineSet({ id: x.id, k: 'accts', own: myMail(), pv: gb(el, 'pv'), name: gv(el, 'name').trim() || 'Cuenta', bal: num(gv(el, 'bal')), d: todayStr() })).catch(e => { console.error(e); toast('No se pudo guardar'); }); setTimeout(acctsModal, 80); } }].filter(Boolean)
   });
 }
+
+function copyTxt(v, what) {
+  const ok = () => toast((what || 'Dato') + ' copiado');
+  const fb = () => { try { const t = document.createElement('textarea'); t.value = v; t.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); ok(); } catch (e) { toast('No se pudo copiar'); } };
+  try { navigator.clipboard.writeText(v).then(ok, fb); } catch (e) { fb(); }
+}
+function banksModal() {
+  if (backend.legajoStart) backend.legajoStart();
+  const L = store.mine.filter(x => x.k === 'banks'), pOf = x => PIDS().find(i => emailOf(i) && String(emailOf(i)).toLowerCase() === String(x.own).toLowerCase()) || 'B';
+  const cp = (lbl, v) => v ? `<div class="bkr"><span><small class="mut">${lbl}</small><b>${esc(v)}</b></span><button class="chp" data-cp="${esc(v)}" data-w="${lbl}">📋 Copiar</button></div>` : '';
+  const card = x => `<div class="card bk"><div class="bkh"><b>${esc(x.name)}</b>${x.who ? `<small class="mut"> · ${esc(x.who)}</small>` : ''}${x.pv === false ? '' : ' <small class="mut">🔒</small>'}${x.own === myMail() ? `<button class="chp" data-bk="${esc(x.id)}">✏️</button>` : ''}</div>${cp('Alias', x.alias)}${cp('CBU', x.cbu)}</div>`;
+  const blk = p => { const a = L.filter(x => pOf(x) === p); return a.length ? `<h3 class="sub">${dot(p)} ${personName(p)}</h3>` + a.map(card).join('') : ''; };
+  const LG = (store.legajo || []).filter(x => x.alias || x.cbu), lgc = x => `<div class="card bk"><div class="bkh"><b>${esc(x.name || x.mail)}</b>${x.bank ? `<small class="mut"> · ${esc(x.bank)}</small>` : ''}</div>${cp('Alias', x.alias)}${cp('CBU', x.cbu)}</div>`;
+  const body = (PIDS().map(blk).join('') || '<p class="mut sm">Todavía no hay ninguno. Cargá un banco con su alias o CBU.</p>') + (LG.length ? '<h3 class="sub">📇 Del legajo</h3>' + LG.map(lgc).join('') : '');
+  openModal({
+    title: '📋 Alias y CBU', body: body + '<p class="mut sm">Tocá Copiar y pegalo en tu banco para transferir.</p>',
+    onOpen: el => el.addEventListener('click', e => { const c = e.target.closest('[data-cp]'); if (c) { copyTxt(c.dataset.cp, c.dataset.w); return; } const b = e.target.closest('[data-bk]'); if (b) { closeModal(); setTimeout(() => bankModal(b.dataset.bk), 60); } }),
+    actions: [{ label: 'Cerrar', cls: 'sec', fn: () => { } }, myRole() !== 'viewer' && { label: '＋ Banco', fn: () => setTimeout(() => bankModal(), 60) }].filter(Boolean)
+  });
+}
+function bankModal(id) {
+  const old = store.mine.find(x => x.k === 'banks' && x.id === id), x = old || { id: uid(), name: '', alias: '', cbu: '', who: '' };
+  openModal({
+    title: old ? 'Editar banco' : 'Nuevo banco',
+    body: fld('Banco o billetera', inp('name', x.name, 'placeholder="Banco, Mercado Pago…"')) + fld('Alias', inp('alias', x.alias, 'placeholder="mi.alias" autocapitalize="off" autocomplete="off"')) + fld('CBU / CVU', inp('cbu', x.cbu, 'placeholder="22 números" inputmode="numeric" autocomplete="off"')) + fld('Titular (opcional)', inp('who', x.who, 'placeholder="Nombre"')) + sw('pv', old ? old.pv !== false : false, '🔒 Privado: solo lo veo yo'),
+    actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(x.name, () => { backend.mineDel(x.id); setTimeout(banksModal, 80); }) }, { label: 'Guardar', fn: el => { const cbu = gv(el, 'cbu').replace(/\s+/g, ''), al = gv(el, 'alias').trim(); if (!al && !cbu) { toast('Cargá el alias o el CBU'); return false; } if (cbu && !/^\d{22}$/.test(cbu)) { toast('El CBU/CVU tiene 22 números'); return false; } Promise.resolve(backend.mineSet({ id: x.id, k: 'banks', own: myMail(), pv: gb(el, 'pv'), name: gv(el, 'name').trim() || 'Banco', alias: al, cbu, who: gv(el, 'who').trim(), d: todayStr() })).catch(e => { console.error(e); toast('No se pudo guardar'); }); setTimeout(banksModal, 80); } }].filter(Boolean)
+  });
+}
+const legCp = (lbl, v) => v ? `<div class="bkr"><span><small class="mut">${lbl}</small><b>${esc(v)}</b></span><button class="chp" data-cp="${esc(v)}" data-w="${lbl}">📋 Copiar</button></div>` : '';
+function legajoModal() {
+  if (backend.legajoStart) backend.legajoStart();
+  const L = (store.legajo || []).slice().sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'es'));
+  const card = x => `<div class="card bk"><div class="bkh"><b>${esc(x.name || x.mail)}</b>${x.bank ? `<small class="mut"> · ${esc(x.bank)}</small>` : ''}<button class="chp" data-lg="${esc(x.id)}">✏️</button></div>${x.mail ? `<small class="mut">✉️ ${esc(x.mail)}</small> ` : ''}${x.tel ? `<small class="mut">📞 ${esc(x.tel)}</small> ` : ''}${x.bday ? `<small class="mut">🎂 ${esc(dm(x.bday))}</small>` : ''}${legCp('Alias', x.alias)}${legCp('CBU', x.cbu)}${x.dni ? `<small class="mut">DNI ${esc(x.dni)}</small> ` : ''}${x.note ? `<p class="mut sm">${esc(x.note)}</p>` : ''}</div>`;
+  openModal({
+    title: '📇 Legajo de personas', body: `<p class="mut sm">Tus contactos quedan guardados en tu usuario: los elegís al armar un perfil nuevo y ya traen sus datos.</p>` + (L.map(card).join('') || '<p class="mut sm">Todavía no hay nadie. Se cargan solos al agregar personas a un perfil, o con ＋ Persona.</p>'),
+    onOpen: el => el.addEventListener('click', e => { const c = e.target.closest('[data-cp]'); if (c) { copyTxt(c.dataset.cp, c.dataset.w); return; } const b = e.target.closest('[data-lg]'); if (b) { closeModal(); setTimeout(() => legajoEdit(b.dataset.lg), 60); } }),
+    actions: [{ label: 'Cerrar', cls: 'sec', fn: () => { } }, { label: '＋ Persona', fn: () => setTimeout(() => legajoEdit(), 60) }]
+  });
+}
+function legajoEdit(id) {
+  const old = (store.legajo || []).find(x => x.id === id), x = old || { id: uid() };
+  openModal({
+    title: old ? 'Editar persona' : 'Nueva persona',
+    body: fld('Nombre', inp('name', x.name || '', 'placeholder="Nombre"')) + fld('Mail de Google', `<input type="text" inputmode="email" name="mail" value="${esc(x.mail || '')}" placeholder="nombre@gmail.com" autocapitalize="off">`) + `<div class="two">${fld('Teléfono', `<input type="tel" inputmode="tel" name="tel" value="${esc(x.tel || '')}">`)}${fld('Cumpleaños', `<input type="date" name="bday" value="${esc(x.bday || '')}">`)}</div>` + fld('Banco', inp('bank', x.bank || '', 'placeholder="Banco o billetera"')) + fld('Alias', inp('alias', x.alias || '', 'autocapitalize="off" autocomplete="off"')) + fld('CBU / CVU', inp('cbu', x.cbu || '', 'inputmode="numeric" autocomplete="off"')) + fld('DNI (opcional)', inp('dni', x.dni || '', 'inputmode="numeric"')) + fld('Notas', inp('note', x.note || '', '')),
+    actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(x.name || x.mail, () => { backend.legajoDel(x.id); setTimeout(legajoModal, 80); }) }, {
+      label: 'Guardar', fn: el => {
+        const cbu = gv(el, 'cbu').replace(/\s+/g, ''), mail = gv(el, 'mail').trim().toLowerCase(), name = gv(el, 'name').trim();
+        if (!name && !mail) { toast('Poné al menos un nombre'); return false; } if (mail && !/^\S+@\S+\.\S+$/.test(mail)) { toast('Mail inválido'); return false; } if (cbu && !/^\d{22}$/.test(cbu)) { toast('El CBU/CVU tiene 22 números'); return false; }
+        Promise.resolve(backend.legajoSet({ ...x, name, mail, tel: gv(el, 'tel').trim(), bday: gv(el, 'bday'), bank: gv(el, 'bank').trim(), alias: gv(el, 'alias').trim(), cbu, dni: gv(el, 'dni').trim(), note: gv(el, 'note').trim() })).catch(e => { console.error(e); toast('No se pudo guardar'); }); setTimeout(legajoModal, 80);
+      }
+    }].filter(Boolean)
+  });
+}
+function legajoPut(mail, name, tel, bday) {
+  try { if (!backend.legajoSet || !mail) return; const m = String(mail).toLowerCase(), o = (store.legajo || []).find(x => x.mail === m) || { id: uid(), mail: m }; backend.legajoSet({ ...o, name: name || o.name || '', tel: tel || o.tel || '', bday: bday || o.bday || '' }); } catch (e) { console.error(e); }
+}
 function exportCSV() {
   const q = x => '"' + String(x ?? '').replace(/"/g, '""') + '"', rows = [['Tipo', 'Fecha/Mes', 'Concepto', 'Categoría', 'Quién', 'Monto']], ev = store.type === 'event', pn = id => (store.people.find(p => p.id === id) || {}).name || '';
   if (ev) store.items.forEach(i => rows.push(['Gasto', (S().days || [])[i.day] || 'Todos', i.desc, i.cat || '', pn(i.paidBy), i.amt]));
@@ -1506,7 +1563,7 @@ const ACT = {
   'gtab-go': () => { ui.tab = 'gastos'; ui.gtab = 'fijos'; setUI(); render(); },
   'm-close': () => { S().closed = true; backend.saveSettings(); toast('Guardado en el historial'); render(); }, 'm-reopen': () => { S().closed = false; backend.saveSettings(); render(); },
   'menu-reparto': () => methodModal(), 'm-reparto': () => methodModal(), 'menu-names': () => namesModal(), 'm-names': () => namesModal(),
-  'm-look': () => lookModal(), 'm-share': () => shareModal(), 'm-backup': () => backupModal(), 'm-help': () => startTour(), tour: () => startTour(), 'm-goals': () => goalsModal(), 'm-bills': () => billsModal(), 'm-fx': () => fxModal(), 'fx-add': () => fxAddModal(), cur: () => toggleUsd(), 'm-debts': () => debtsModal(), 'm-accts': () => acctsModal(), 'm-start': () => startModal(), 'm-priv': () => openModal({ title: '🔒 Privacidad total', body: `<p>Apagada (hoy): lo que marquen como privado lo ve su dueño y también vos, como administrador.</p><p>Activada: cada uno ve solo lo suyo privado. Ni el dueño de la app puede verlo.</p>` + sw('on', !!S().privOn, 'Activar privacidad total'), actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, { label: 'Guardar', fn: el => { S().privOn = gb(el, 'on'); backend.saveSettings(); render(); } }] }), 'mine-edit': t => { const [k, id] = t.dataset.id.split(':'); ({ incomes: incomeModal, fixed: fixedModal, vars: varModal, debts: debtModal, goals: goalModal })[k](id); }, 'priv-new': t => { pvDef = true; try { ({ incomes: incomeModal, fixed: fixedModal, vars: varModal, debts: debtModal, goals: goalModal, accts: acctModal })[t.dataset.k](); } finally { pvDef = false; } }, 'acct-edit': t => acctModal(t.dataset.id), 'inicio-cfg': () => inicioCfg(), 'qa-edit': () => { window.__qe = true; render(); }, 'qa-done': () => { window.__qe = false; render(); }, 'qa-add': () => { const hid = qaList().filter(x => x.off); if (!hid.length) return toast('Ya tenés todos los atajos'); openModal({ title: 'Agregar atajos', body: `<div class="qa">${hid.map(({ t }) => `<button class="qt" data-addqa="${t[0]}"><span>${t[1]}</span><small>${t[2]}</small></button>`).join('')}</div>`, onOpen: el => el.addEventListener('click', e => { const b = e.target.closest('[data-addqa]'); if (!b) return; ui.qaH = (ui.qaH || []).filter(k => k !== b.dataset.addqa); setUI(); closeModal(); render(); }), actions: [{ label: 'Cerrar', cls: 'sec', fn: () => { } }] }); }, period: () => periodModal(), 'rng-clear': () => { ui.rng = {}; setUI(); render(); }, 'm-budgets': () => budgetsModal(), 'm-export': () => exportCSV(), 'm-log': () => logModal(), 'goal-edit': t => goalModal(t.dataset.id), 'debt-edit': t => debtModal(t.dataset.id), noop: () => { }, 'go-rep': () => { ui.tab = 'reportes'; setUI(); render(); }, 'm-out': () => backend.logout()
+  'm-look': () => lookModal(), 'm-share': () => shareModal(), 'm-backup': () => backupModal(), 'm-help': () => startTour(), tour: () => startTour(), 'm-goals': () => goalsModal(), 'm-bills': () => billsModal(), 'm-banks': () => banksModal(), 'm-legajo': () => legajoModal(), 'm-fx': () => fxModal(), 'fx-add': () => fxAddModal(), cur: () => toggleUsd(), 'm-debts': () => debtsModal(), 'm-accts': () => acctsModal(), 'm-start': () => startModal(), 'm-priv': () => openModal({ title: '🔒 Privacidad total', body: `<p>Apagada (hoy): lo que marquen como privado lo ve su dueño y también vos, como administrador.</p><p>Activada: cada uno ve solo lo suyo privado. Ni el dueño de la app puede verlo.</p>` + sw('on', !!S().privOn, 'Activar privacidad total'), actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, { label: 'Guardar', fn: el => { S().privOn = gb(el, 'on'); backend.saveSettings(); render(); } }] }), 'mine-edit': t => { const [k, id] = t.dataset.id.split(':'); ({ incomes: incomeModal, fixed: fixedModal, vars: varModal, debts: debtModal, goals: goalModal })[k](id); }, 'priv-new': t => { pvDef = true; try { ({ incomes: incomeModal, fixed: fixedModal, vars: varModal, debts: debtModal, goals: goalModal, accts: acctModal })[t.dataset.k](); } finally { pvDef = false; } }, 'acct-edit': t => acctModal(t.dataset.id), 'inicio-cfg': () => inicioCfg(), 'qa-edit': () => { window.__qe = true; render(); }, 'qa-done': () => { window.__qe = false; render(); }, 'qa-add': () => { const hid = qaList().filter(x => x.off); if (!hid.length) return toast('Ya tenés todos los atajos'); openModal({ title: 'Agregar atajos', body: `<div class="qa">${hid.map(({ t }) => `<button class="qt" data-addqa="${t[0]}"><span>${t[1]}</span><small>${t[2]}</small></button>`).join('')}</div>`, onOpen: el => el.addEventListener('click', e => { const b = e.target.closest('[data-addqa]'); if (!b) return; ui.qaH = (ui.qaH || []).filter(k => k !== b.dataset.addqa); setUI(); closeModal(); render(); }), actions: [{ label: 'Cerrar', cls: 'sec', fn: () => { } }] }); }, period: () => periodModal(), 'rng-clear': () => { ui.rng = {}; setUI(); render(); }, 'm-budgets': () => budgetsModal(), 'm-export': () => exportCSV(), 'm-log': () => logModal(), 'goal-edit': t => goalModal(t.dataset.id), 'debt-edit': t => debtModal(t.dataset.id), noop: () => { }, 'go-rep': () => { ui.tab = 'reportes'; setUI(); render(); }, 'm-out': () => backend.logout()
 };
 ACT.csettle = t => coupleSettle(t.dataset.f, t.dataset.t, +t.dataset.a);
 document.addEventListener('click', e => { if (modalEl && modalEl.contains(e.target)) return; const t = e.target.closest('[data-act]'); if (t && ACT[t.dataset.act]) ACT[t.dataset.act](t, e); });
@@ -1527,6 +1584,9 @@ function localBackend() {
     saveSettings() { persist(); },
     mineSet(it) { const i = store.mine.findIndex(x => x.id === it.id); if (i >= 0) store.mine[i] = it; else store.mine.push(it); persist(); render(); return Promise.resolve(); },
     mineDel(id) { store.mine = store.mine.filter(x => x.id !== id); persist(); render(); return Promise.resolve(); },
+    legajoStart() { if (!store.legajo) store.legajo = lsGet('cuentas-legajo', []); },
+    legajoSet(o) { store.legajo = [...(store.legajo || []).filter(x => x.id !== o.id), o]; lsSet('cuentas-legajo', store.legajo); render(); return Promise.resolve(); },
+    legajoDel(id) { store.legajo = (store.legajo || []).filter(x => x.id !== id); lsSet('cuentas-legajo', store.legajo); render(); return Promise.resolve(); },
     putFile(id, o) { const f = lsGet('cuentas-files', {}); f[id] = o; lsSet('cuentas-files', f); return Promise.resolve(); },
     getFile(id) { return Promise.resolve(lsGet('cuentas-files', {})[id]); }, delFile(id) { const f = lsGet('cuentas-files', {}); delete f[id]; lsSet('cuentas-files', f); },
     login() { }, logout() { }, createHome() { }, addMember(e, r) { store.members = [...new Set([...(store.members || []), e])]; store.roles = { ...store.roles, [e]: r }; }, removeMember(e) { store.members = (store.members || []).filter(x => x !== e); }, setContact(e, o) { store.contacts = { ...(store.contacts || {}), [e]: o }; }, replaceMember(o, n) { const mv = m => { const x = { ...(m || {}) }; if (o in x) { x[n] = x[o]; delete x[o]; } return x; }; store.members = (store.members || []).map(x => x === o ? n : x); store.roles = mv(store.roles); store.perms = mv(store.perms); store.names = mv(store.names); store.roleOf = mv(store.roleOf); store.contacts = mv(store.contacts); }, setRole(e, r) { store.roles = { ...store.roles, [e]: r }; }, setPerms(e, p) { store.perms = { ...store.perms, [e]: p }; }, setMeta(o) { Object.assign(store, o); }, setProfSt() { }, switchTo() { },
@@ -1547,7 +1607,7 @@ async function firebaseBackend(cfg) {
   try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) { }
   let db;
   try { db = fsM.initializeFirestore(app, { localCache: fsM.persistentLocalCache() }); } catch (e) { db = fsM.getFirestore(app); }
-  let hid = null, unsubs = [], unsubQ = () => { };
+  let hid = null, unsubs = [], unsubQ = () => { }, unL = null;
   const hhRef = () => fsM.doc(db, 'households', hid);
   const clean = it => { const o = { ...it }; delete o.id; Object.keys(o).forEach(k => o[k] === undefined && delete o[k]); return o; };
   const err = e => { console.error(e); const m = $('d-msg'); if (m) m.textContent = 'Error: ' + (e.code || e.message); };
@@ -1564,6 +1624,9 @@ async function firebaseBackend(cfg) {
     saveSettings() { fsM.updateDoc(hhRef(), { settings: store.settings, end: store.settings.end || '', closed: !!store.settings.closed }).catch(err); },
     mineSet(it) { const { id, ...o } = it; Object.keys(o).forEach(k => o[k] === undefined && delete o[k]); return fsM.setDoc(fsM.doc(db, 'households', hid, 'mine', id), o); },
     mineDel(id) { store.mine = store.mine.filter(x => x.id !== id); render(); return fsM.deleteDoc(fsM.doc(db, 'households', hid, 'mine', id)).catch(err); },
+    legajoStart() { if (unL || !session.email) return; unL = fsM.onSnapshot(fsM.collection(db, 'users', session.email.toLowerCase(), 'people'), snap => { store.legajo = snap.docs.map(d => ({ ...d.data(), id: d.id })); scheduleRender(); }, e => { console.error(e); unL = null; }); },
+    legajoSet(o) { const em = session.email.toLowerCase(); store.legajo = [...(store.legajo || []).filter(x => x.id !== o.id), o]; render(); return fsM.setDoc(fsM.doc(db, 'users', em, 'people', o.id), clean(o)).catch(e => { console.error(e); toast('No se pudo guardar'); }); },
+    legajoDel(id) { store.legajo = (store.legajo || []).filter(x => x.id !== id); render(); return fsM.deleteDoc(fsM.doc(db, 'users', session.email.toLowerCase(), 'people', id)).catch(e => console.error(e)); },
     putFile(id, o) { return fsM.setDoc(fsM.doc(db, 'households', hid, 'files', id), { ...o, cb: session.email }); },
     async getFile(id) { const d = await fsM.getDoc(fsM.doc(db, 'households', hid, 'files', id)); return d.exists() ? d.data() : null; },
     delFile(id) { fsM.deleteDoc(fsM.doc(db, 'households', hid, 'files', id)).catch(err); },
@@ -1585,7 +1648,7 @@ async function firebaseBackend(cfg) {
         else { session.msg = 'No se pudo entrar: ' + (e.code || e.message); render(); }
       }
     },
-    async logout() { unsubQ(); unsubs.forEach(u => u()); unsubs = []; hid = null; store.profiles = []; await authM.signOut(auth); },
+    async logout() { unsubQ(); unsubs.forEach(u => u()); unsubs = []; if (unL) { unL(); unL = null; } store.legajo = []; hid = null; store.profiles = []; await authM.signOut(auth); },
     async createHome(name, type, extra) {
       type = type === 'event' ? 'event' : 'couple';
       const ref = fsM.doc(fsM.collection(db, 'households'));
@@ -1618,7 +1681,7 @@ async function firebaseBackend(cfg) {
       session.mode = 'app'; session.msg = '';
       { let lc = lsGet('cuentas-contact', null); const mc = (store.contacts || {})[session.email]; if (mc && !lsGet('cuentas-sync-in', 0)) { lsSet('cuentas-sync-in', 1); if (mc.pic && !lsGet('cuentas-avatar', '')) lsSet('cuentas-avatar', mc.pic); if (mc.nm && !lsGet('cuentas-myname', '')) lsSet('cuentas-myname', mc.nm); if (!lc) { lc = { tel: mc.tel || '', bday: mc.bday || '' }; lsSet('cuentas-contact', lc); } }
         if (lc) { lc = { col: (mc || {}).col || '', sb: (mc || {}).sb ?? '', ...lc, pic: lsGet('cuentas-avatar', ''), nm: lsGet('cuentas-myname', ''), gn: session.name || '', gp: session.photo || '' }; if ((lc.tel || lc.bday || lc.pic || lc.nm || lc.gn || lc.gp) && (!mc || (mc.gn || '') !== lc.gn || (mc.gp || '') !== lc.gp || mc.tel !== lc.tel || mc.bday !== lc.bday || (mc.pic || '') !== lc.pic || (mc.nm || '') !== lc.nm || (mc.col || '') !== (lc.col || '') || (mc.sb ?? '') !== (lc.sb ?? '')) && window.__ctSync !== id) { window.__ctSync = id; be.setContact(session.email, lc); } } else if ((!mc || !mc.gn) && session.email && window.__ctSync !== id) { window.__ctSync = id; be.setContact(session.email, { tel: (mc || {}).tel || '', bday: (mc || {}).bday || '', pic: lsGet('cuentas-avatar', ''), nm: lsGet('cuentas-myname', ''), col: (mc || {}).col || '', sb: (mc || {}).sb ?? '', gn: session.name || '', gp: session.photo || '' }); } scheduleRender(); }
-      scheduleRender(); migrateAccts();
+      scheduleRender(); migrateAccts(); if (backend.legajoStart) backend.legajoStart();
     }, e => { console.error(e); }));
     COLS.forEach(col => unsubs.push(fsM.onSnapshot(fsM.collection(db, 'households', id, col), snap => {
       store[col] = snap.docs.map(d => ({ ...d.data(), id: d.id }));
