@@ -1356,7 +1356,8 @@ function svcState0(x) {
   if (x.upto) return { k: 'ok', t: 'Al día', s: `Pagada hasta la factura del ${dm(x.upto)}`, src: SV_SRC.upto };
   return { k: 'none', t: 'Sin datos', s: L && L.err ? 'No pude consultar a la empresa' : 'Sin facturas todavía', src: 'Cargá un comprobante o marcá hasta qué factura pagaste', key: '', want: [] };
 }
-function svcsHTML() {
+let svFilter = '';
+function svcsHTML(nof) {
   const L = store.mine.filter(x => x.k === 'svcs'), P = id => SVC_PROV.find(p => p[0] === id) || SVC_PROV[5], td = todayStr();
   const ST = L.map(x => [x, svcState(x)]), n = k => ST.filter(y => y[1].k === k).length;
   const rank = { debt: 0, due: 1, chk: 2, none: 3, ok: 4 }; ST.sort((a, b) => rank[a[1].k] - rank[b[1].k]);
@@ -1366,7 +1367,8 @@ function svcsHTML() {
 <div class="sv2s">${esc(st.s)}</div><div class="sv2m">${esc(st.src || '')}</div>
 <div class="sv2a">${url ? `<a class="sbtn pri" href="${esc(url)}" target="_blank" rel="noopener" data-w="${esc(p[2])}"${x.ref ? ` data-cpa="${esc(x.ref)}"` : ''}>Pagar</a>` : ''}<button class="sbtn" data-svproof="${esc(x.id)}">📎 Comprobante</button>${mine ? `<button class="sbtn" data-svpaid="${esc(x.id)}">✓ Pagué</button>` : ''}${x.prov === 'camuzzi' ? `<button class="sbtn" data-svr="1" aria-label="Actualizar">↻</button>` : ''}</div>
 <details class="par svd"><summary>Datos e historial</summary>${legCp(p[3], x.ref)}${x.mail ? `<small class="mut">✉️ ${esc(x.mail)}</small>` : ''}${G.length ? G.map(g => { const e = svcPaidEv(x, g.key, g.ids); return `<div class="lw">${li('noop', g.key, '🧾', dm(g.due) + (g.due2 ? ' · 2.º ' + dm(g.due2) : ''), e ? 'pagada' : g.due >= td ? 'por pagar' : 'sin comprobante', fmt(g.amt))}${e && e.f ? `<button class="lnk" data-view="${esc(e.f)}">Ver comprobante</button>` : ''}</div>`; }).join('') : '<p class="mut sm">Sin facturas guardadas todavía.</p>'}${mine ? `<button class="sbtn" data-sv="${esc(x.id)}">✏️ Editar servicio</button>` : ''}</details></div>`; };
-  return (L.length ? `<div class="svsum"><span class="sv-debt">${n('debt')}<small>En deuda</small></span><span class="sv-due">${n('due')}<small>Por pagar</small></span><span class="sv-chk">${n('chk')}<small>Revisar</small></span><span class="sv-ok">${n('ok')}<small>Al día</small></span></div>` : '') + (ST.map(card).join('') || '<p class="mut sm">Sumá tu luz, gas, internet o lo que pagues: elegís, ponés el número y listo.</p>');
+  const tile = (k, t) => `<${nof ? 'span' : 'button type="button" data-svf="' + k + '"'} class="sv-${k}${svFilter === k && !nof ? ' on' : ''}">${n(k)}<small>${t}</small></${nof ? 'span' : 'button'}>`;
+  return (L.length ? `<div class="svsum">${tile('debt', 'En deuda')}${tile('due', 'Por pagar')}${tile('chk', 'Revisar')}${tile('ok', 'Al día')}</div>` : '') + ((svFilter && !nof ? ST.filter(y => y[1].k === svFilter) : ST).map(card).join('') || (svFilter && !nof ? '<p class="mut sm">No hay servicios en este estado.</p>' : '<p class="mut sm">Sumá tu luz, gas, internet o lo que pagues: elegís, ponés el número y listo.</p>'));
 }
 const svcBack = () => { if (ui.tab === 'servicios') { render(); svcRefresh(true); } else setTimeout(billsModal, 80); };
 const moneyOf = t => ((t || '').match(/\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2}/g) || []).map(m => parseFloat(m.replace(/\./g, '').replace(',', '.')));
@@ -1441,6 +1443,7 @@ function svcProof(sid) {
   });
 }
 function svcClick(e) {
+  const fl = e.target.closest('[data-svf]'); if (fl) { svFilter = svFilter === fl.dataset.svf ? '' : fl.dataset.svf; render(); return true; }
   const c = e.target.closest('[data-cp]'); if (c) { copyTxt(c.dataset.cp, c.dataset.w); return true; }
   const a = e.target.closest('[data-cpa]'); if (a) { copyTxt(a.dataset.cpa, 'Número'); return false; }
   const r = e.target.closest('[data-svr]'); if (r) { toast('Consultando…'); svcRefresh(true); return true; }
@@ -1449,7 +1452,7 @@ function svcClick(e) {
   return false;
 }
 const billsModal = () => openModal({
-  title: '🧾 Servicios', body: (svcRefresh(), svcsHTML()),
+  title: '🧾 Servicios', body: (svcRefresh(), svcsHTML(1)),
   onOpen: el => el.addEventListener('click', e => { if (svcClick(e)) return; const b = e.target.closest('[data-sv]'); if (b) { closeModal(); setTimeout(() => svcModal(b.dataset.sv), 60); } }),
   actions: [{ label: 'Cerrar', cls: 'sec', fn: () => { } }, myRole() !== 'viewer' && { label: '＋ Servicio', fn: () => setTimeout(() => svcModal(), 60) }].filter(Boolean)
 });
