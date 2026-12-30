@@ -1304,7 +1304,7 @@ function billsHTML() {
   const nx = l.filter(b => b.due >= td).reverse(), old = l.filter(b => b.due < td);
   return (nx.length ? `<h3 class="sub">Por pagar</h3>${nx.map(row).join('')}` : '') + `<h3 class="sub">Historial</h3>${old.map(row).join('') || empty('🧾', 'Sin facturas todavía', 'Aparecen solas cuando llegan al mail.')}`;
 }
-const SVC_PROV = [['edes', '💡', 'EDES (luz)', 'NIS o n.º de suministro', 'https://www.pagomiscuentas.com/'], ['camuzzi', '🔥', 'Camuzzi (gas)', 'N.º de cuenta (17 dígitos)', 'https://oficinavirtual.camuzzigas.com.ar/busqueda-suministro'], ['agua', '💧', 'Agua', 'N.º de cuenta', 'https://www.pagomiscuentas.com/'], ['internet', '🌐', 'Internet / TV', 'N.º de cliente', 'https://www.pagomiscuentas.com/'], ['otro', '🧾', 'Otro', 'N.º de cliente o cuenta', '']];
+const SVC_PROV = [['edes', '💡', 'EDES (luz)', 'Código de pago electrónico', 'https://www.pagomiscuentas.com/'], ['camuzzi', '🔥', 'Camuzzi (gas)', 'N.º de cuenta (17 dígitos)', 'https://oficinavirtual.camuzzigas.com.ar/busqueda-suministro'], ['agua', '💧', 'Agua', 'N.º de cuenta', 'https://www.pagomiscuentas.com/'], ['internet', '🌐', 'Internet / TV', 'N.º de cliente', 'https://www.pagomiscuentas.com/'], ['otro', '🧾', 'Otro', 'N.º de cliente o cuenta', '']];
 function svcsHTML() {
   const L = store.mine.filter(x => x.k === 'svcs'), P = id => SVC_PROV.find(p => p[0] === id) || SVC_PROV[4];
   const card = x => { const p = P(x.prov); return `<div class="card bk"><div class="bkh"><b>${p[1]} ${esc(x.label || p[2])}</b><small class="mut"> · ${esc(p[2])}</small>${x.pv === false ? '' : ' <small class="mut">🔒</small>'}${x.own === myMail() ? `<button class="chp" data-sv="${esc(x.id)}">✏️</button>` : ''}</div>${legCp(p[3], x.ref)}${x.addr ? `<small class="mut">📍 ${esc(x.addr)}</small>` : ''}${p[4] ? `<div class="billrow"><a href="${esc(p[4])}" target="_blank" rel="noopener" data-w="${esc(p[2])}"${x.ref ? ` data-cpa="${esc(x.ref)}"` : ''}>Pagar${x.ref ? ' (copia el número)' : ''}</a></div>` : ''}</div>`; };
@@ -1314,8 +1314,9 @@ function svcModal(id) {
   const old = store.mine.find(x => x.k === 'svcs' && x.id === id), x = old || { id: uid(), prov: 'edes', label: '', ref: '', addr: '' };
   openModal({
     title: old ? 'Editar servicio' : 'Nuevo servicio',
-    body: fld('Servicio', chips('prov', SVC_PROV.map(p => [p[0], p[1] + ' ' + p[2]]), x.prov)) + fld('Nombre (opcional)', inp('label', x.label, 'placeholder="Casa, depto, local…"')) + fld('Número', inp('ref', x.ref, 'placeholder="NIS, n.º de cuenta o de cliente" inputmode="numeric" autocomplete="off"')) + fld('Dirección en la factura (opcional)', inp('addr', x.addr, 'placeholder="Calle y número"'), 'Sirve para reconocer cuál es cuando te llegan varias facturas.') + sw('pv', old ? old.pv !== false : false, '🔒 Privado: solo lo veo yo'),
-    actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(x.label || 'servicio', () => { backend.mineDel(x.id); setTimeout(billsModal, 80); }) }, { label: 'Guardar', fn: el => { const prov = gc(el, 'prov') || x.prov, ref = gv(el, 'ref').trim(); if (!ref) { toast('Poné el número'); return false; } Promise.resolve(backend.mineSet({ id: x.id, k: 'svcs', own: myMail(), pv: gb(el, 'pv'), prov, label: gv(el, 'label').trim(), ref, addr: gv(el, 'addr').trim(), d: todayStr() })).catch(e => { console.error(e); toast('No se pudo guardar'); }); setTimeout(billsModal, 80); } }].filter(Boolean)
+    body: fld('Servicio', chips('prov', SVC_PROV.map(p => [p[0], p[1] + ' ' + p[2]]), x.prov)) + fld('<span data-svl>Número</span>', inp('ref', x.ref, 'placeholder="" inputmode="numeric" autocomplete="off"'), '<span data-svh class="mut sm"></span>') + `<details class="par"><summary>Más opciones</summary>` + fld('Nombre (opcional)', inp('label', x.label, 'placeholder="Casa, depto, local…"')) + fld('Dirección (opcional)', inp('addr', x.addr, 'placeholder="Calle y número"')) + sw('pv', old ? old.pv !== false : false, '🔒 Privado: solo lo veo yo') + `</details>`,
+    onOpen: el => { const H = { edes: ['Código de pago electrónico', '9 dígitos, está en la factura junto a "Banelco / Red Link". Sirve también el NIS de 7 dígitos.', 'Ej. 123456789'], camuzzi: ['Número de cuenta', '17 dígitos, arriba a la izquierda de la factura, debajo del código de barras.', 'Ej. 12345678901234567'] }; const up = () => { const k = gc(el, 'prov') || x.prov, h = H[k] || ['N.º de cliente o cuenta', 'Está en tu factura.', '']; el.querySelector('[data-svl]').textContent = h[0]; el.querySelector('[data-svh]').textContent = h[1]; el.querySelector('[name=ref]').placeholder = h[2]; }; el.addEventListener('click', () => setTimeout(up, 0)); up(); el.querySelector('[name=ref]').addEventListener('input', e => { const k = gc(el, 'prov') || x.prov; if (k === 'edes' || k === 'camuzzi') e.target.value = e.target.value.replace(/\D/g, ''); }); },
+    actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(x.label || 'servicio', () => { backend.mineDel(x.id); setTimeout(billsModal, 80); }) }, { label: 'Guardar', fn: el => { const prov = gc(el, 'prov') || x.prov, ref = gv(el, 'ref').trim(); if (!ref) { toast('Poné el número'); return false; } if (prov === 'edes' && !/^(\d{7}|\d{9})$/.test(ref)) { toast('EDES: 9 dígitos (o NIS de 7)'); return false; } if (prov === 'camuzzi' && ref.length !== 17) { toast('Camuzzi: son 17 dígitos'); return false; } Promise.resolve(backend.mineSet({ id: x.id, k: 'svcs', own: myMail(), pv: gb(el, 'pv'), prov, label: gv(el, 'label').trim(), ref, addr: gv(el, 'addr').trim(), d: todayStr() })).catch(e => { console.error(e); toast('No se pudo guardar'); }); setTimeout(billsModal, 80); } }].filter(Boolean)
   });
 }
 const billsModal = () => openModal({
@@ -1754,26 +1755,25 @@ async function lockEnroll() {
 }
 let lockUp = false, lockT = 0;
 function lockShow() {
-  if (lockUp || !LK.get().on || !LK.get().id) return; lockUp = true;
+  if (lockUp || !LK.get().on || !LK.get().id || sessionStorage.getItem('cuentas-unl')) return; lockUp = true;
   const d = document.createElement('div'); d.id = 'lockov'; d.innerHTML = '<div class="lkb"><div class="lki">🔐</div><h2>Cuentas</h2><p>Bloqueada</p><button class="btn" data-lk>Desbloquear con huella</button></div>'; document.body.appendChild(d);
-  const go = async () => { if (await lockAsk()) { d.remove(); lockUp = false; } };
+  const go = async () => { if (await lockAsk()) { sessionStorage.setItem('cuentas-unl', '1'); d.remove(); lockUp = false; } };
   d.querySelector('[data-lk]').addEventListener('click', go); setTimeout(go, 200);
 }
-async function gate(k, fn) { const c = LK.get(); if (c.id && c[k]) { if (!(await lockAsk())) { toast('No se pudo verificar'); return; } } fn(); }
+async function gate(k, fn) { fn(); }
 function lockModal() {
   const c = LK.get(), on = !!(c.id && c.on);
   openModal({
-    title: '🔐 Seguridad', body: lockOk() ? `<p class="mut sm">La huella (o Face ID) se pide en este celu. Es un bloqueo extra sobre tu login de Google, por dispositivo.</p>` + sw('on', on, 'Pedir huella al abrir la app') + sw('accts', !!c.accts && !!c.id, 'Pedir huella para ver Cuentas y ahorros') : '<p class="mut">Este dispositivo no permite huella desde el navegador.</p>',
+    title: '🔐 Seguridad', body: lockOk() ? `<p class="mut sm">La huella (o Face ID) se pide en este celu. Es un bloqueo extra sobre tu login de Google, por dispositivo.</p>` + sw('on', on, 'Pedir huella al abrir la app') : '<p class="mut">Este dispositivo no permite huella desde el navegador.</p>',
     actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, lockOk() && {
       label: 'Guardar', fn: async el => {
-        const wOn = gb(el, 'on'), wA = gb(el, 'accts');
+        const wOn = gb(el, 'on'), wA = false;
         if ((wOn || wA) && !LK.get().id) { try { await lockEnroll(); } catch (e) { console.error(e); toast('No se pudo activar la huella'); return; } }
         LK.set({ on: wOn, accts: wA }); toast(wOn || wA ? 'Huella activada' : 'Huella apagada');
       }
     }].filter(Boolean)
   });
 }
-document.addEventListener('visibilitychange', () => { if (document.hidden) lockT = Date.now(); else if (lockT && Date.now() - lockT > 45000) lockShow(); });
 function vServicios() { return `${svcsHTML()}${billsHTML()}${myRole() !== 'viewer' ? '<button class="btn wide" data-act="svc-new">＋ Servicio</button>' : ''}`; }
 function tabsModal() {
   const ev = store.type === 'event', all = tabsFor0(ev).filter(x => x[0] !== 'mas'), hid = ui.tabH || [];
