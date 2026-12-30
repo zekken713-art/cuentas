@@ -24,9 +24,9 @@ const METHODS = {
   eq: 'Igualar el % que le sobra a cada uno'
 };
 const TAB_KEYS = ['resumen', 'ingresos', 'gastos', 'reportes', 'mas'];
-const DEF_LABELS = { resumen: 'Inicio', ingresos: 'Ingresos', gastos: 'Gastos', reportes: 'Reportes', compras: 'Compras', mas: 'Más' };
+const DEF_LABELS = { resumen: 'Inicio', ingresos: 'Ingresos', gastos: 'Gastos', servicios: 'Servicios', reportes: 'Reportes', compras: 'Compras', mas: 'Más' };
 const DEFAULT_SETTINGS = {
-  title: 'Cuentas de a dos', emoji: '💸',
+  title: 'Cuentas', emoji: '💸',
   labels: { ...DEF_LABELS },
   nameA: 'Persona 1', nameB: 'Persona 2', colorA: '#2563eb', colorB: '#f59e0b',
   currency: '$',
@@ -416,10 +416,12 @@ const HELP = {
 function help(k) { const h = HELP[k]; openModal({ title: h[0], body: `<div class="txt">${h[1]}</div>`, actions: [{ label: 'Entendido', fn: () => { } }] }); }
 
 /* ================= UI: pantallas ================= */
-const tabsFor = ev => { const t = ev ? EVENT_TABS : COUPLE_TABS.filter(x => x[0] !== 'compras'); return (!ev && myRole() === 'editor') ? t.filter(x => x[0] === 'mas' || (x[0] === 'gastos' && (hasAny('gasto') || hasAny('fijo') || hasAny('pagar'))) || (x[0] === 'ingresos' && hasAny('ingreso')) || (['resumen', 'reportes'].includes(x[0]) && has('rep'))) : t; };
-const COUPLE_TABS = [['resumen', '🏠'], ['ingresos', '💵'], ['gastos', '🧾'], ['reportes', '📊'], ['mas', '⚙️']];
+const tabsFor = ev => { const t0 = tabsFor0(ev), hid = ui.tabH || [], ord = ui.tabO || [], r = t0.filter(x => x[0] === 'mas' || !hid.includes(x[0])).map((x, i) => [x, i]); r.sort((a, b) => (a[0][0] === 'mas') - (b[0][0] === 'mas') || (ord.indexOf(a[0][0]) < 0 ? 99 + a[1] : ord.indexOf(a[0][0])) - (ord.indexOf(b[0][0]) < 0 ? 99 + b[1] : ord.indexOf(b[0][0]))); return r.map(x => x[0]); };
+const tabsFor0 = ev => { const t = ev ? EVENT_TABS : COUPLE_TABS.filter(x => x[0] !== 'compras'); return (!ev && myRole() === 'editor') ? t.filter(x => x[0] === 'mas' || (x[0] === 'gastos' && (hasAny('gasto') || hasAny('fijo') || hasAny('pagar'))) || (x[0] === 'ingresos' && hasAny('ingreso')) || (['resumen', 'reportes'].includes(x[0]) && has('rep')) || (x[0] === 'servicios' && hasAny('fijo'))) : t; };
+const COUPLE_TABS = [['resumen', '🏠'], ['ingresos', '💵'], ['gastos', '🧾'], ['servicios', '💡'], ['reportes', '📊'], ['mas', '⚙️']];
 const EVENT_TABS = [['personas', '👥'], ['gastos', '🧾'], ['saldos', '⚖️'], ['mas', '⚙️']];
 const OLD_TAB = { fijos: 'gastos', variables: 'gastos', comparar: 'resumen', ajustes: 'mas' };
+const ttl = () => (S().title === 'Cuentas de a dos' ? 'Cuentas' : S().title);
 const tabLabel = k => S().labels[k] || defLabels()[k] || k;
 const mesLargo = m => monthLabel(m);
 
@@ -595,9 +597,9 @@ function render() {
   document.body.classList.toggle('solo', typeof isSolo === 'function' && !!store && !!store.settings && isSolo());
   applyTheme();
   const root = $('root');
-  if (session.mode === 'boot') { root.innerHTML = `<div class="center"><div class="logo">${esc(S().emoji)}</div><h1>${esc(S().title)}</h1><p class="mut">Cargando…</p></div>`; return; }
+  if (session.mode === 'boot') { root.innerHTML = `<div class="center"><div class="logo">${esc(S().emoji)}</div><h1>${esc(ttl())}</h1><p class="mut">Cargando…</p></div>`; return; }
   if (session.mode === 'login') {
-    root.innerHTML = `<div class="center"><div class="logo">${esc(S().emoji)}</div><h1>${esc(S().title)}</h1>
+    root.innerHTML = `<div class="center"><div class="logo">${esc(S().emoji)}</div><h1>${esc(ttl())}</h1>
       <p class="mut">Entrá con tu cuenta de Google para ver y cargar los gastos.</p>
       <button class="btn big" id="login">Entrar con Google</button><p class="mut" id="lmsg">${esc(session.msg)}</p></div>`;
     $('login').onclick = () => backend.login(); return;
@@ -614,13 +616,13 @@ function render() {
   let cur0 = ev ? ui.evTab : (OLD_TAB[ui.tab] || ui.tab);
   if (ev && cur0 === 'ajustes') cur0 = 'mas';
   const tabNow = tabs.some(t => t[0] === cur0) ? cur0 : tabs[0][0];
-  const view = ev ? { personas: vPersonas, gastos: vGastosEv, saldos: vSaldos, mas: vMas } : { resumen: vResumen, ingresos: vIngresos, gastos: vGastos, compras: compras.view, reportes: vReportes, mas: vMas };
+  const view = ev ? { personas: vPersonas, gastos: vGastosEv, saldos: vSaldos, mas: vMas } : { resumen: vResumen, ingresos: vIngresos, gastos: vGastos, compras: compras.view, servicios: vServicios, reportes: vReportes, mas: vMas };
   const ro = myRole(), inMod = ['compras', 'precios', 'menu'].includes(ui.mod) && canMod(); if (inMod && ui.mod === 'precios') { ui.mod = 'compras'; ui.cmp = { ...(ui.cmp || {}), t: 'precios' }; }
   const fabOn = inMod ? false : ro === 'viewer' ? false : ro === 'editor' ? (ev ? tabNow === 'gastos' && store.people.length > 0 : (tabNow === 'gastos' && (ui.gtab === 'vars' ? has('gasto') : has('fijo'))) || (tabNow === 'ingresos' && has('ingreso'))) : ev ? ['personas', 'gastos'].includes(tabNow) && (tabNow === 'personas' || store.people.length) : ['ingresos', 'gastos'].includes(tabNow);
   const stB = (() => { const st = ev ? S().start : S().begin; if (typeof st !== 'string' || !st || st <= todayStr()) return ''; const n = Math.ceil((new Date(st) - new Date(todayStr())) / 864e5); if (ev === false && !(ui.sj || {})[store.activeId]) { ui.sj = { ...(ui.sj || {}), [store.activeId]: 1 }; if (ui.month < st.slice(0, 7)) ui.month = st.slice(0, 7); } return `<div class="banner start"><span>🚀 Arranca el ${st.slice(8, 10)}/${st.slice(5, 7)}/${st.slice(0, 4)} (${n === 1 ? 'mañana' : 'en ' + n + ' días'}). Ya podés ir cargando.</span>${ev ? '' : '<button data-act="go-start">Ir a ese mes</button>'}</div>`; })();
   const bdB = bdays().map(b => { const me = b.e === session.email, nmx = (store.names || {})[b.e] || (b.e || '').split('@')[0]; return me ? (b.when === 'hoy' ? `<div class="banner bday"><span>🎂🎉 ¡Feliz cumple, ${esc(userName())}!</span></div>` : '') : `<div class="banner bday"><span>🎂 ${b.when === 'hoy' ? 'Hoy' : 'Mañana'} cumple <b>${esc(nmx)}</b></span>${b.tel ? `<a class="bwa" href="https://wa.me/${waNum(b.tel)}?text=${encodeURIComponent('¡Feliz cumple! 🎂🎉')}" target="_blank" rel="noopener">💬 Saludar</a>` : ''}</div>`; }).join('');
   root.innerHTML = `${backend.demo ? '<div class="banner">Modo demo: datos solo en este navegador.</div>' : ''}${stB}${bdB}${usdOn() ? `<div class="banner usd">Viendo en dólares · 1 US$ = $${Math.round(fxRate()).toLocaleString('es-AR')} (${ui.fxMan ? 'tu cotización' : FXT[fxT()]}) · <button class="lnk" data-act="m-fx">Cambiar</button></div>` : ''}${ev && isPast({ closed: S().closed, end: S().end }) ? '<div class="banner past">🏁 Evento terminado: está en el historial con todos sus datos.</div>' : ''}
-  <header class="top"><button class="hbm" data-act="mods" aria-label="Módulos">☰</button>${avatarHTML()}<span class="hola" data-act="me">Hola ${esc(userName())} ${esc(roleEmo())}</span><span class="sp"></span>
+  <header class="top"><button class="hbm" data-act="mods" aria-label="Módulos">☰</button>${avatarHTML()}<span class="hb"><span class="hola" data-act="me">Hola ${esc(userName())} ${esc(roleEmo())}</span>${activeProfs().length > 1 ? `<button class="pfs" data-act="pf-menu" aria-label="Cambiar de perfil">${esc(((store.profiles || []).find(p => p.id === store.activeId) || {}).name || ttl())} ▾</button>` : ''}</span><span class="sp"></span>
   <button class="calb" data-act="period" aria-label="Período" title="Elegir mes o período"><span>📅</span><small>${(ui.rng && (ui.rng.a || ui.rng.b)) ? 'rango' : esc(MONTHS_ES[+ui.month.split('-')[1] - 1].slice(0, 3).toLowerCase())}</small></button>
   <button class="curb" data-act="cur" aria-label="Moneda" title="Ver en dólares">${usdOn() ? 'US$' : '$'}</button>
   <button class="wand" id="wand" data-act="tour" aria-label="Guía">🪄</button></header>
@@ -982,18 +984,17 @@ function vMas() {
   const view = ad || pr || bu || ro === 'viewer';
   const PF = store.profiles || [], cnt = k => PF.filter(p => profState(p) === k).length;
   const pchip = p => `<button class="pch ${p.id === store.activeId ? 'on' : ''}" style="--pc:${profColor(p.id)}" data-act="prof-sw" data-id="${esc(p.id)}" title="${esc(p.name)}"><span class="pe">${profIcon(p)}</span><b>${esc(p.name)}</b></button>`;
-  const pfb = `<div class="card pfb"><div class="pfh"><span class="lf">${esc(S().emoji)}</span><span class="lt"><small>Perfil</small><b>${esc(S().title)}</b></span></div>${backend.demo && !PF.length ? '' : `<div class="pgr4">${activeProfs().map(pchip).join('')}<button class="pch add" data-act="prof-new"><span class="pe">＋</span><b>Nuevo</b></button></div><div class="histrow" role="button" data-act="profiles"><span>🗂️ Ver historial</span><span class="hb2">${['C', 'A', 'E'].map(k => `<i data-act="hist-q" data-s="${k}" style="background:${PST[k][1]}${cnt(k) ? '' : ';opacity:.45'}" title="${PST[k][0]}s">${k} ${cnt(k)}</i>`).join('')}</span></div>`}</div>`;
-  const accC = `<div class="card acc"><span class="lf">${esc(S().emoji)}</span><span class="lt"><b>${esc(S().title)}</b><small>${backend.demo ? 'Modo demo' : esc(session.email)}</small></span><span class="role">${ow ? '👑 ' : ''}${ROLES[ro]}</span></div>`;
-  return `${pfb}
-  <div class="menu">
-  ${ad || pr ? `<details class="par"><summary>⚙️ Parámetros</summary>${sec('Este perfil', [ev ? '' : row('reparto', '🧮', isSolo() ? 'Presupuesto y ahorro' : 'Cómo repartimos', isSolo() ? 'Gastos variables y fondo' : esc(METHODS[S().method])), row('names', '✏️', 'Nombres y textos', ev ? 'Título, fechas, categorías' : 'Título, nombres, colores, categorías'), ev ? (S().closed ? row('reopen', '♻️', 'Reabrir evento', 'Vuelve a los perfiles activos') : row('close', '🏁', 'Terminar y guardar en historial', 'Queda con todos sus datos')) : ''])}
-  ${!ev && view ? sec('Plata y privacidad', [ow ? row('start', '🏁', 'Saldo inicial y reinicio', S().start ? 'Desde ' + monthLabel(S().start.m) : 'Empezar a contar de cero') : '', ow ? row('priv', '🔒', 'Privacidad total', S().privOn ? 'Activada: cada uno ve solo lo suyo' : 'Apagada: vos ves lo de la otra persona') : '', bu || ro === 'viewer' ? row('budgets', '📏', 'Presupuesto por categoría', 'Aviso cuando te pasás') : '']) : ''}
-  ${ow ? sec('Personas y roles', [row('share', '👥', 'Personas, roles y permisos', 'Quién entra y qué puede hacer, ítem por ítem')]) : ''}
-  ${ad ? sec('Datos y control', [row('log', '🕵️', 'Actividad', 'Quién cargó, editó o borró qué'), row('backup', '💾', 'Respaldo', 'Copiar o importar tus datos')]) : ''}</details>` : ''}
-  ${!ev && view ? sec('Plata', [row('goals', '🎯', 'Metas de ahorro', 'Cuánto falta y cuánto por mes'), row('debts', '🤝', 'Deudas entre ustedes', 'Quién prestó y cuánto falta'), row('bills', '🧾', 'Mis servicios', 'Luz, gas, agua: números y atajo para pagar'), row('banks', '📋', 'Alias y CBU', 'Copiar para transferir'), row('legajo', '📇', 'Legajo de personas', 'Datos de tus contactos, para reusar'), canA() ? row('accts', '🏦', 'Cuentas y ahorros', 'Saldo anotado a mano, privado si querés') : '']) : ''}
-  ${sec('Datos', [row('lock', '🔐', 'Seguridad', 'Huella para entrar y para ver cuentas'), canX() ? row('export', '📤', 'Exportar a Excel', 'Archivo CSV con todos los movimientos') : '', !ad && has('bak') ? row('backup', '💾', 'Respaldo', 'Copiar o importar tus datos') : '', !ad && has('act') ? row('log', '🕵️', 'Actividad', 'Quién cargó, editó o borró qué') : ''])}
-  ${sec('En este teléfono', [row('fx', '💵', 'Cotización del dólar', usdOn() ? 'Viendo en dólares · $' + Math.round(fxRate()) : 'Elegí cuál usar y tocá $ arriba'), row('look', '🎨', 'Apariencia', 'Colores, fondos y letra'), row('help', '🪄', 'Guía paso a paso', 'Cómo funciona la app')])}
-  ${accC}
+  const grp = (ic, t, rows, open) => rows.filter(Boolean).length ? `<details class="par"${open ? ' open' : ''}><summary>${ic} ${t}</summary>${rows.filter(Boolean).join('')}</details>` : '';
+  const cur = (store.profiles || []).find(p => p.id === store.activeId);
+  const prof = backend.demo && !PF.length ? '' : `<details class="par"><summary>🔀 Perfiles<small class="sumr">${esc(cur ? cur.name : ttl())}</small></summary><div class="pgr4">${activeProfs().map(pchip).join('')}<button class="pch add" data-act="prof-new"><span class="pe">＋</span><b>Nuevo</b></button></div><div class="histrow" role="button" data-act="profiles"><span>🗂️ Ver historial</span><span class="hb2">${['C', 'A', 'E'].map(k => `<i data-act="hist-q" data-s="${k}" style="background:${PST[k][1]}${cnt(k) ? '' : ';opacity:.45'}" title="${PST[k][0]}s">${k} ${cnt(k)}</i>`).join('')}</span></div></details>`;
+  const accT = `<div class="card acc"><span class="lf">${esc(S().emoji)}</span><span class="lt"><b>${esc(ttl())}</b><small>${backend.demo ? 'Modo demo' : esc(session.email)}</small></span><span class="role">${ow ? '👑 ' : ''}${ROLES[ro]}</span></div>`;
+  return `${accT}
+  <div class="menu">${prof}
+  ${!ev && view ? grp('💰', 'Plata', [row('goals', '🎯', 'Metas de ahorro', 'Cuánto falta y cuánto por mes'), row('debts', '🤝', 'Deudas entre ustedes', 'Quién prestó y cuánto falta'), row('banks', '📋', 'Alias y CBU', 'Copiar para transferir'), canA() ? row('accts', '🏦', 'Cuentas y ahorros', 'Saldo anotado a mano, privado si querés') : '', bu || ro === 'viewer' ? row('budgets', '📏', 'Presupuesto por categoría', 'Aviso cuando te pasás') : '', ow ? row('start', '🏁', 'Saldo inicial y reinicio', S().start ? 'Desde ' + monthLabel(S().start.m) : 'Empezar a contar de cero') : '', ow ? row('priv', '🔒', 'Privacidad total', S().privOn ? 'Activada: cada uno ve solo lo suyo' : 'Apagada: vos ves lo de la otra persona') : '']) : ''}
+  ${grp('👥', 'Personas', [ow ? row('share', '👥', 'Personas, roles y permisos', 'Quién entra y qué puede hacer') : '', row('legajo', '📇', 'Legajo de personas', 'Datos de tus contactos, para reusar')])}
+  ${ad || pr ? grp('⚙️', 'Este perfil', [ev ? '' : row('reparto', '🧮', isSolo() ? 'Presupuesto y ahorro' : 'Cómo repartimos', isSolo() ? 'Gastos variables y fondo' : esc(METHODS[S().method])), row('names', '✏️', 'Nombres y textos', ev ? 'Título, fechas, categorías' : 'Título, nombres, colores, categorías'), ev ? (S().closed ? row('reopen', '♻️', 'Reabrir evento', 'Vuelve a los perfiles activos') : row('close', '🏁', 'Terminar y guardar en historial', 'Queda con todos sus datos')) : '']) : ''}
+  ${grp('🗂️', 'Datos y seguridad', [row('lock', '🔐', 'Seguridad', 'Huella para entrar y para ver cuentas'), canX() ? row('export', '📤', 'Exportar a Excel', 'Archivo CSV con todos los movimientos') : '', ad || has('bak') ? row('backup', '💾', 'Respaldo', 'Copiar o importar tus datos') : '', ad || has('act') ? row('log', '🕵️', 'Actividad', 'Quién cargó, editó o borró qué') : ''])}
+  ${grp('📱', 'En este teléfono', [row('tabs', '🧭', 'Pestañas de abajo', 'Activar, quitar y ordenar'), row('fx', '💵', 'Cotización del dólar', usdOn() ? 'Viendo en dólares · $' + Math.round(fxRate()) : 'Elegí cuál usar y tocá $ arriba'), row('look', '🎨', 'Apariencia', 'Colores, fondos y letra'), row('help', '🪄', 'Guía paso a paso', 'Cómo funciona la app')])}
   ${backend.demo ? '' : sec('Cuenta', [row('out', '🚪', 'Cerrar sesión', esc(session.email))])}</div>`;
 }
 function periodModal() {
@@ -1581,7 +1582,7 @@ const ACT = {
   'gtab-go': () => { ui.tab = 'gastos'; ui.gtab = 'fijos'; setUI(); render(); },
   'm-close': () => { S().closed = true; backend.saveSettings(); toast('Guardado en el historial'); render(); }, 'm-reopen': () => { S().closed = false; backend.saveSettings(); render(); },
   'menu-reparto': () => methodModal(), 'm-reparto': () => methodModal(), 'menu-names': () => namesModal(), 'm-names': () => namesModal(),
-  'm-look': () => lookModal(), 'm-share': () => shareModal(), 'm-backup': () => backupModal(), 'm-help': () => startTour(), tour: () => startTour(), 'm-goals': () => goalsModal(), 'm-bills': () => billsModal(), 'm-banks': () => banksModal(), 'm-legajo': () => legajoModal(), 'm-lock': () => lockModal(), 'm-fx': () => fxModal(), 'fx-add': () => fxAddModal(), cur: () => toggleUsd(), 'm-debts': () => debtsModal(), 'm-accts': () => gate('accts', acctsModal), 'm-start': () => startModal(), 'm-priv': () => openModal({ title: '🔒 Privacidad total', body: `<p>Apagada (hoy): lo que marquen como privado lo ve su dueño y también vos, como administrador.</p><p>Activada: cada uno ve solo lo suyo privado. Ni el dueño de la app puede verlo.</p>` + sw('on', !!S().privOn, 'Activar privacidad total'), actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, { label: 'Guardar', fn: el => { S().privOn = gb(el, 'on'); backend.saveSettings(); render(); } }] }), 'mine-edit': t => { const [k, id] = t.dataset.id.split(':'); ({ incomes: incomeModal, fixed: fixedModal, vars: varModal, debts: debtModal, goals: goalModal })[k](id); }, 'priv-new': t => { pvDef = true; try { ({ incomes: incomeModal, fixed: fixedModal, vars: varModal, debts: debtModal, goals: goalModal, accts: acctModal })[t.dataset.k](); } finally { pvDef = false; } }, 'acct-edit': t => acctModal(t.dataset.id), 'inicio-cfg': () => inicioCfg(), 'qa-edit': () => { window.__qe = true; render(); }, 'qa-done': () => { window.__qe = false; render(); }, 'qa-add': () => { const hid = qaList().filter(x => x.off); if (!hid.length) return toast('Ya tenés todos los atajos'); openModal({ title: 'Agregar atajos', body: `<div class="qa">${hid.map(({ t }) => `<button class="qt" data-addqa="${t[0]}"><span>${t[1]}</span><small>${t[2]}</small></button>`).join('')}</div>`, onOpen: el => el.addEventListener('click', e => { const b = e.target.closest('[data-addqa]'); if (!b) return; ui.qaH = (ui.qaH || []).filter(k => k !== b.dataset.addqa); setUI(); closeModal(); render(); }), actions: [{ label: 'Cerrar', cls: 'sec', fn: () => { } }] }); }, period: () => periodModal(), 'rng-clear': () => { ui.rng = {}; setUI(); render(); }, 'm-budgets': () => budgetsModal(), 'm-export': () => exportCSV(), 'm-log': () => logModal(), 'goal-edit': t => goalModal(t.dataset.id), 'debt-edit': t => debtModal(t.dataset.id), noop: () => { }, 'go-rep': () => { ui.tab = 'reportes'; setUI(); render(); }, 'm-out': () => backend.logout()
+  'm-look': () => lookModal(), 'm-share': () => shareModal(), 'm-backup': () => backupModal(), 'm-help': () => startTour(), tour: () => startTour(), 'm-goals': () => goalsModal(), 'm-bills': () => { if (store.type !== 'event' && tabsFor(false).some(t => t[0] === 'servicios')) { ui.tab = 'servicios'; ui.mod = ''; setUI(); render(); window.scrollTo(0, 0); } else billsModal(); }, 'm-banks': () => banksModal(), 'm-legajo': () => legajoModal(), 'm-lock': () => lockModal(), 'm-tabs': () => tabsModal(), 'pf-menu': () => profPick(), 'svc-new': () => svcModal(), 'm-fx': () => fxModal(), 'fx-add': () => fxAddModal(), cur: () => toggleUsd(), 'm-debts': () => debtsModal(), 'm-accts': () => gate('accts', acctsModal), 'm-start': () => startModal(), 'm-priv': () => openModal({ title: '🔒 Privacidad total', body: `<p>Apagada (hoy): lo que marquen como privado lo ve su dueño y también vos, como administrador.</p><p>Activada: cada uno ve solo lo suyo privado. Ni el dueño de la app puede verlo.</p>` + sw('on', !!S().privOn, 'Activar privacidad total'), actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, { label: 'Guardar', fn: el => { S().privOn = gb(el, 'on'); backend.saveSettings(); render(); } }] }), 'mine-edit': t => { const [k, id] = t.dataset.id.split(':'); ({ incomes: incomeModal, fixed: fixedModal, vars: varModal, debts: debtModal, goals: goalModal })[k](id); }, 'priv-new': t => { pvDef = true; try { ({ incomes: incomeModal, fixed: fixedModal, vars: varModal, debts: debtModal, goals: goalModal, accts: acctModal })[t.dataset.k](); } finally { pvDef = false; } }, 'acct-edit': t => acctModal(t.dataset.id), 'inicio-cfg': () => inicioCfg(), 'qa-edit': () => { window.__qe = true; render(); }, 'qa-done': () => { window.__qe = false; render(); }, 'qa-add': () => { const hid = qaList().filter(x => x.off); if (!hid.length) return toast('Ya tenés todos los atajos'); openModal({ title: 'Agregar atajos', body: `<div class="qa">${hid.map(({ t }) => `<button class="qt" data-addqa="${t[0]}"><span>${t[1]}</span><small>${t[2]}</small></button>`).join('')}</div>`, onOpen: el => el.addEventListener('click', e => { const b = e.target.closest('[data-addqa]'); if (!b) return; ui.qaH = (ui.qaH || []).filter(k => k !== b.dataset.addqa); setUI(); closeModal(); render(); }), actions: [{ label: 'Cerrar', cls: 'sec', fn: () => { } }] }); }, period: () => periodModal(), 'rng-clear': () => { ui.rng = {}; setUI(); render(); }, 'm-budgets': () => budgetsModal(), 'm-export': () => exportCSV(), 'm-log': () => logModal(), 'goal-edit': t => goalModal(t.dataset.id), 'debt-edit': t => debtModal(t.dataset.id), noop: () => { }, 'go-rep': () => { ui.tab = 'reportes'; setUI(); render(); }, 'm-out': () => backend.logout()
 };
 ACT.csettle = t => coupleSettle(t.dataset.f, t.dataset.t, +t.dataset.a);
 document.addEventListener('click', e => { if (modalEl && modalEl.contains(e.target)) return; const t = e.target.closest('[data-act]'); if (t && ACT[t.dataset.act]) ACT[t.dataset.act](t, e); });
@@ -1736,7 +1737,7 @@ function lockBackend() {
 
 /* ================= compras y stock (solo el dueño, por ahora) ================= */
 const precios = initPrecios({ store, ui, setUI, render, toast, openModal, uid, esc, fmt, fld, inp, chips, gv, gc, wa: WA_ICON, backend: () => backend, can: a => has('compras:' + a), softRender: scheduleRender, buy: (id, pre) => compras.buy(id, pre) });
-const compras = initCompras({ store, ui, setUI, render, toast, openModal, closeModal, uid, esc, fmt, fld, inp, numInp, chips, sw, sugs, gv, gb, gc, fileFld, saveFile, personName, addM, backend: () => backend, canUse: () => ['c', 'e', 'd'].some(a => has('compras:' + a)), can: a => has('compras:' + a), email: () => session.email, people: () => pch(), softRender: scheduleRender, ocr: ocrTicket, precios, bills: () => store.type !== 'event' && has('fijo') ? billsHTML() : null });
+const compras = initCompras({ store, ui, setUI, render, toast, openModal, closeModal, uid, esc, fmt, fld, inp, numInp, chips, sw, sugs, gv, gb, gc, fileFld, saveFile, personName, addM, backend: () => backend, canUse: () => ['c', 'e', 'd'].some(a => has('compras:' + a)), can: a => has('compras:' + a), email: () => session.email, people: () => pch(), softRender: scheduleRender, ocr: ocrTicket, precios, bills: () => null });
 
 /* ================= arranque ================= */
 /* Huella / Face ID: bloqueo local por dispositivo (WebAuthn). No reemplaza al login de Google. */
@@ -1773,6 +1774,33 @@ function lockModal() {
   });
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden) lockT = Date.now(); else if (lockT && Date.now() - lockT > 45000) lockShow(); });
+function vServicios() { return `${svcsHTML()}${billsHTML()}${myRole() !== 'viewer' ? '<button class="btn wide" data-act="svc-new">＋ Servicio</button>' : ''}`; }
+function tabsModal() {
+  const ev = store.type === 'event', all = tabsFor0(ev).filter(x => x[0] !== 'mas'), hid = ui.tabH || [];
+  openModal({
+    title: '🧭 Pestañas de abajo', body: `<p class="mut sm">Activá las que querés ver. Para ordenarlas, mantené apretada una pestaña de abajo y arrastrala.</p>` + all.map(([k, i]) => sw('t_' + k, !hid.includes(k), `${i} ${esc(tabLabel(k))}`)).join(''),
+    actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, { label: 'Guardar', fn: el => { const h = all.filter(([k]) => !gb(el, 't_' + k)).map(x => x[0]); if (h.length >= all.length) { toast('Dejá al menos una'); return false; } ui.tabH = h; setUI(); render(); } }]
+  });
+}
+function profPick() {
+  const L = activeProfs();
+  openModal({
+    title: '🔀 Perfiles', body: L.map(p => `<button class="mrow" data-pfx="${esc(p.id)}"><span class="mi">${profIcon(p)}</span><span class="mt">${esc(p.name)}<small>${p.id === store.activeId ? 'Estás acá' : ''}</small></span><span class="ar">${p.id === store.activeId ? '✓' : '›'}</span></button>`).join(''),
+    onOpen: el => el.addEventListener('click', e => { const b = e.target.closest('[data-pfx]'); if (!b) return; closeModal(); if (b.dataset.pfx !== store.activeId) backend.switchTo(b.dataset.pfx); }),
+    actions: [{ label: 'Cerrar', cls: 'sec', fn: () => { } }]
+  });
+}
+document.addEventListener('click', e => { if (modalEl && modalEl.contains(e.target)) return; const c = e.target.closest('[data-cp]'); if (c) { copyTxt(c.dataset.cp, c.dataset.w); return; } const a = e.target.closest('[data-cpa]'); if (a) { copyTxt(a.dataset.cpa, 'Número'); return; } const b = e.target.closest('[data-sv]'); if (b) svcModal(b.dataset.sv); });
+/* Mantener apretada una pestaña de abajo para moverla */
+{ let dg = null, dgEnd = 0;
+  const bar = () => document.querySelector('.tabbar'), drop = save => { if (!dg) return; clearTimeout(dg.t); const d = dg; dg = null; if (!d.on) return; d.el.classList.remove('tdrag'); dgEnd = Date.now(); if (save) { ui.tabO = [...document.querySelectorAll('.tabbar .tab[data-act="tab"]')].map(x => x.dataset.k); setUI(); } render(); };
+  document.addEventListener('pointerdown', e => { const c = e.target.closest('.tabbar .tab[data-act="tab"]'); if (!c || !e.isPrimary) return; drop(); dg = { el: c, x: e.clientX, y: e.clientY, on: false }; dg.t = setTimeout(() => { if (!dg) return; dg.on = true; c.classList.add('tdrag'); if (navigator.vibrate) navigator.vibrate(15); }, 450); });
+  document.addEventListener('pointermove', e => { if (!dg) return; if (!dg.on) { if (Math.hypot(e.clientX - dg.x, e.clientY - dg.y) > 9) drop(); return; } const o = (document.elementFromPoint(e.clientX, e.clientY) || document.body).closest('.tabbar .tab[data-act="tab"]'); if (!o || o === dg.el || o.dataset.k === 'mas') return; const all = [...o.parentElement.querySelectorAll('.tab[data-k]')]; if (all.indexOf(o) > all.indexOf(dg.el)) o.after(dg.el); else o.before(dg.el); });
+  document.addEventListener('pointerup', () => drop(true)); document.addEventListener('pointercancel', () => drop(true));
+  document.addEventListener('touchmove', e => { if (dg && dg.on) e.preventDefault(); }, { passive: false });
+  document.addEventListener('click', e => { if (Date.now() - dgEnd < 350 && e.target.closest('.tabbar')) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  document.addEventListener('contextmenu', e => { if (e.target.closest('.tabbar .tab')) e.preventDefault(); });
+}
 async function start() {
   render();
   if (FIREBASE_CONFIG.apiKey) {
