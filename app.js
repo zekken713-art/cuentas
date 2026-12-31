@@ -801,7 +801,72 @@ function vIngresos() {
   ${list.map(i => li('inc-edit', i.id, dot(i.p), esc(i.desc), `${personName(i.p)}${i.rep === 'monthly' ? ' · todos los meses' : ''}${i.counts ? '' : ' · no cuenta para repartir'}${curTag(i)}`, fmt(i.amt))).join('') ||
     empty('💵', 'Sin ingresos en ' + esc(mesLargo(m)), 'Cargá lo que cobra cada uno para calcular el reparto.', `<button class="btn" data-act="addinc">Agregar ingreso</button>`)}
   ${(() => { const P = [...store.incomes, ...store.mine.filter(x => x.k === 'incomes' && !store.incomes.some(y => y.id === x.id))].filter(i => i.rep === 'monthly' && i.m <= m && (!i.to || i.to >= m) && (i.ps || []).includes(m)); return P.map(i => `<div class="mut sm incps">⏸ ${esc(i.desc)} en pausa este mes <button class="lnk" data-act="inc-resume" data-id="${esc(i.id)}">Reanudar</button></div>`).join(''); })()}
+  ${myRole() !== 'viewer' ? '<button class="btn sec wide" data-act="inc-imp">📄 Cargar desde recibo o extracto</button>' : ''}
   ${prevHas && !list.length ? `<button class="btn sec wide" data-act="inc-copy">Copiar los de ${esc(mesLargo(prevMonth(m)))}</button>` : ''}`;
+}
+// ===== Cargar ingresos desde un recibo de sueldo o un extracto del banco (todo se lee en el equipo, nada se sube) =====
+const AR = t => { const s = String(t).replace(/[^\d.,-]/g, ''), neg = /^-/.test(s) || /-$/.test(s); const n = /,\d{1,2}$/.test(s) ? parseFloat(s.replace(/[-.]/g, '').replace(',', '.')) : parseFloat(s.replace(/[-,]/g, '')); return isNaN(n) ? 0 : neg ? -n : n; };
+const AMT = /-?\$?\s?\d{1,3}(?:\.\d{3})+,\d{2}-?|-?\$?\s?\d+,\d{2}-?|-?\d{1,3}(?:,\d{3})+\.\d{2}/g;
+const MES_N = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const dateOf = l => { const a = l.match(/\b(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})\b/); if (a) { let y = +a[3]; if (y < 100) y += 2000; if (+a[2] <= 12 && +a[1] <= 31) return `${y}-${String(a[2]).padStart(2, '0')}-${String(a[1]).padStart(2, '0')}`; } const b = l.match(/\b(\d{4})-(\d{2})-(\d{2})\b/); return b ? b[0] : ''; };
+function parseIncome(text) {
+  const L = String(text || '').split(/\r?\n/).map(x => x.trim()).filter(Boolean), low = L.map(x => x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
+  const rec = low.some(x => /recibo de (haberes|sueldo)|neto a cobrar|total neto|liquidacion de haberes|sueldo neto/.test(x));
+  if (rec) {
+    let best = 0, ix = -1;
+    low.forEach((x, i) => { if (/neto a (cobrar|percibir)|total neto|importe neto|sueldo neto|liquido a cobrar|neto$/.test(x) || /^neto\b/.test(x)) { const a = [...L[i].matchAll(AMT), ...(L[i + 1] ? [...L[i + 1].matchAll(AMT)] : [])].map(m => AR(m[0])).filter(v => v > 0); if (a.length && (best === 0 || ix < 0)) { best = Math.max(...a); ix = i; } } });
+    if (!best) { const a = L.flatMap(x => [...x.matchAll(AMT)].map(m => AR(m[0]))).filter(v => v > 0); best = a.length ? Math.max(...a) : 0; }
+    const per = (low.find(x => /per[ií]odo|liquidaci[oó]n|mes de/.test(x) || MES_N.some(n => x.includes(n))) || '').replace('setiembre', 'septiembre'), mi = MES_N.findIndex(n => per.includes(n)), yr = (per.match(/\b(20\d\d)\b/) || [])[1], dm = per.match(/\b(0?[1-9]|1[0-2])[\/-](20\d\d)\b/);
+    const d = dateOf(L.join(' ')) || '', m = mi >= 0 && yr ? `${yr}-${String(mi + 1).padStart(2, '0')}` : dm ? `${dm[2]}-${dm[1].padStart(2, '0')}` : '';
+    return { kind: 'recibo', items: best ? [{ desc: 'Sueldo', amt: best, date: d && (!m || d.slice(0, 7) >= m) ? d : m ? m + '-01' : '', on: true }] : [] };
+  }
+  const out = [];
+  L.forEach((l, i) => { const d = dateOf(l); if (!d) return; const a = [...l.matchAll(AMT)].map(m => AR(m[0])).filter(v => v); if (!a.length) return; const x = low[i];
+    const cred = /acredit|haberes|sueldo|deposito|transferencia recib|transf\. recib|credito|cobro|pago recib/.test(x), deb = /debito|compra|pago de|extraccion|comision|impuesto|retencion|debin|d[eé]bito/.test(x);
+    const v = a.length > 1 && !a.every(y => y > 0) ? a.find(y => y > 0) : a[0]; if (v <= 0 || (deb && !cred)) return;
+    const desc = l.replace(d, '').replace(/\d{2}[\/.-]\d{2}[\/.-]\d{2,4}/g, '').replace(AMT, '').replace(/[;|"$]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Ingreso';
+    out.push({ desc, amt: v, date: d, on: cred }); });
+  return { kind: 'extracto', items: out.slice(0, 60) };
+}
+const loadJS = (u) => new Promise((ok, no) => { const s = document.createElement('script'); s.src = u; s.onload = ok; s.onerror = () => no(new Error('No pude cargar el lector')); document.head.appendChild(s); });
+async function fileText(f, pc) {
+  const n = (f.name || '').toLowerCase();
+  if (/\.(csv|txt|tsv)$/.test(n) || f.type.startsWith('text/')) return await f.text();
+  if (/\.xlsx?$/.test(n)) { if (!window.XLSX) await loadJS('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.mini.min.js'); const w = XLSX.read(await f.arrayBuffer()); return w.SheetNames.map(s => XLSX.utils.sheet_to_csv(w.Sheets[s], { FS: ' ; ' })).join('\n'); }
+  if (f.type === 'application/pdf' || /\.pdf$/.test(n)) {
+    const P = await import('https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs'); P.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
+    const d = await P.getDocument({ data: await f.arrayBuffer() }).promise; let t = '';
+    for (let i = 1; i <= Math.min(d.numPages, 12); i++) { const c = await (await d.getPage(i)).getTextContent(); let y = null, line = ''; c.items.forEach(it => { const yy = Math.round(it.transform[5]); if (y !== null && Math.abs(yy - y) > 3) { t += line.trim() + '\n'; line = ''; } y = yy; line += it.str + ' '; }); t += line.trim() + '\n'; }
+    if (t.replace(/\s/g, '').length > 40) return t;
+    const pg = await d.getPage(1), vp = pg.getViewport({ scale: 2 }), cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height; await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+    const blob = await new Promise(r => cv.toBlob(r, 'image/png')); return await ocrTicket(blob, pc);
+  }
+  return await ocrTicket(f, pc);
+}
+function impModal() {
+  openModal({
+    title: '📄 Cargar desde recibo o extracto',
+    body: `<p class="mut sm">Elegí una foto, un PDF, un CSV o un Excel (del celu o de la compu). Se lee en tu equipo, no se sube a ningún lado. Antes de guardar, ves lo que encontró.</p><label class="sbtn wide imp-pick">📎 Elegir archivo<input type="file" name="impf" accept="image/*,application/pdf,.pdf,.csv,.txt,.xls,.xlsx" hidden></label><div class="impst mut sm"></div><div class="impl"></div>`,
+    onOpen: el => {
+      const box = el.querySelector('.impst'), lst = el.querySelector('.impl'); let items = [], kind = '';
+      const draw = () => { lst.innerHTML = items.length ? `<div class="hnt">${kind === 'recibo' ? 'Recibo de sueldo' : 'Movimientos que entraron'}: tildá lo que querés cargar.</div>` + items.map((x, i) => `<div class="impr ${x.dup ? 'dup' : ''}"><label class="sw"><input type="checkbox" data-i="${i}" ${x.on && !x.dup ? 'checked' : ''} ${x.dup ? 'disabled' : ''}><span class="knob"></span><span><b>${esc(x.desc)}</b><small class="mut"> ${esc(x.date || 'sin fecha')} · ${fmt(x.amt)}${x.dup ? ' · ya cargado' : ''}</small></span></label></div>`).join('') + (kind === 'recibo' ? sw('rep', true, 'Repetir todos los meses (fijo)') : '') + fld('¿De quién?', chips('p', pch(), 'A')) : ''; };
+      el.querySelector('[name=impf]').addEventListener('change', async e => {
+        const f = e.target.files[0]; if (!f) return; box.textContent = 'Leyendo…'; lst.innerHTML = '';
+        try { const t = await fileText(f, p => { box.textContent = 'Leyendo… ' + p + '%'; }), r = parseIncome(t); kind = r.kind; items = r.items.map(x => ({ ...x, dup: store.incomes.concat(store.mine.filter(y => y.k === 'incomes')).some(y => Math.abs((y.amt || 0) - x.amt) < 1 && (x.date ? (y.md || y.m + '-01').slice(0, 7) === x.date.slice(0, 7) : y.m === ui.month)) }));
+          box.textContent = items.length ? `Encontré ${items.length} ${items.length === 1 ? 'movimiento' : 'movimientos'}.` : 'No encontré montos. Probá con otra foto más nítida, o cargalo a mano.'; draw(); } catch (err) { console.error(err); box.textContent = 'No pude leer el archivo. Cargalo a mano o probá con una foto.'; }
+      });
+      lst.addEventListener('change', e => { const c = e.target.closest('[data-i]'); if (c) items[+c.dataset.i].on = c.checked; });
+      el._imp = () => ({ items, kind });
+    },
+    actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, {
+      label: 'Cargar', fn: el => {
+        const { items, kind } = el._imp(), sel = items.filter(x => x.on && !x.dup); if (!sel.length) { toast('Tildá al menos uno'); return false; }
+        const p = gc(el, 'p') || 'A', mo = kind === 'recibo' && gb(el, 'rep'); window.__pvEl = null;
+        sel.forEach(x => { const md = x.date || ui.month + '-01'; saveItem('incomes', { id: uid(), p, desc: x.desc, amt: x.amt, counts: true, rep: mo ? 'monthly' : 'once', m: md.slice(0, 7), md }); });
+        toast(sel.length + (sel.length === 1 ? ' ingreso cargado' : ' ingresos cargados'));
+      }
+    }]
+  });
 }
 function incomeModal(id) {
   const old = findIt('incomes', id), it0 = old || { id: uid(), m: ui.month, p: 'A', desc: '', amt: '', counts: true, rep: 'once' };
@@ -1716,6 +1781,7 @@ const ACT = {
   fab: () => { const ev = store.type === 'event', t = ui._tab; if (ev) return t === 'personas' ? personModal() : itemModal(); if (t === 'ingresos') incomeModal(); else ui.gtab === 'vars' ? varModal() : fixedModal(); },
   addinc: () => incomeModal(), addfix: () => fixedModal(), addvar: () => varModal(), addpe: () => personModal(), addit: () => itemModal(),
   'inc-edit': t => incomeModal(t.dataset.id), 'fx-edit': t => (isAdmin() || has('fijo')) ? fixedModal(t.dataset.id) : fxPayModal(t.dataset.id), 'vr-edit': t => varModal(t.dataset.id), 'pe-edit': t => personModal(t.dataset.id), 'it-edit': t => itemModal(t.dataset.id), 'pe-det': t => personDetail(t.dataset.id),
+  'inc-imp': () => impModal(),
   'inc-resume': t => { const i = findIt('incomes', t.dataset.id); if (!i) return; const ps = (i.ps || []).filter(x => x !== ui.month), mn = store.mine.find(x => x.k === 'incomes' && x.id === i.id); if (mn) backend.mineSet({ ...mn, ps }); else backend.upsert('incomes', { ...i, ps }); },
   'inc-copy': () => store.incomes.filter(i => i.m === prevMonth(ui.month) && i.counts && i.rep !== 'monthly').forEach(i => backend.upsert('incomes', { ...i, id: uid(), m: ui.month })),
   help: t => help(t.dataset.k), detail: () => detailModal(),

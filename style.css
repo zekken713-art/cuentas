@@ -411,3 +411,5 @@ details.svd{margin-top:10px;background:transparent}details.svd summary{font-size
 .sv2b{padding:0 14px 12px}.sv2b .sv2m{margin:0 0 8px}.sv2 .svd{margin-top:10px;display:grid;gap:6px}
 
 .incps{display:flex;align-items:center;gap:8px;padding:6px 4px}.incps .lnk{border:0;background:none;color:var(--accent);font:inherit;font-weight:700}
+
+.imp-pick{display:block;text-align:center;cursor:pointer;margin:10px 0}.impr{padding:4px 0;border-bottom:1px solid var(--line)}.impr .sw small{display:block}.impr.dup{opacity:.55}
