@@ -6,10 +6,10 @@ const RAW = 'https://raw.githubusercontent.com/zekken713-art/cuentas/precios/';
 // daily: su web no acepta consultas del puente (Cloudflare); se usa solo la lista del día.
 // Tiendas conocidas, con sus datos oficiales. Sin "file" = no publica precios online: se cargan a mano.
 const KNOWN = [
-  { id: 'changomas', name: 'Changomas', logo: 'https://www.masonline.com.ar/pwa/icons/Logo_MasOnline-180x180.png', wa: '5491127228644', site: 'https://www.masonline.com.ar/', file: 'changomas.json', like: /chan?go ?mas|masonline/, item: k => `https://www.masonline.com.ar/${k}?_q=${k}&map=ft` },
-  { id: 'coope', name: 'Cooperativa Obrera', logo: 'https://www.lacoopeencasa.coop/assets/img/compartido/cooperativaobrera/logo_col_en_defensa.png', wa: '542914062914', site: 'https://www.lacoopeencasa.coop/', file: 'coope.json', like: /cooperativa|coope\b/, item: (k, n) => `https://www.lacoopeencasa.coop/producto/${norm(n).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}/${k.slice(1)}` },
-  { id: 'makro', name: 'Makro', logo: 'https://makro-com-ar.b-cdn.net/wp-content/uploads/2024/02/Makro-Logo-Heade.png', wa: 'https://www.whatsapp.com/channel/0029VaMG9ot11ulS6EusU60K', site: 'https://makro.com.ar/ofertas/', like: /makro/ },
-  { id: 'carrefour', name: 'Carrefour', logo: 'https://www.carrefour.com.ar/pwa/icons/crf123-180x180.png', site: 'https://www.carrefour.com.ar/', addr: 'Brown 51, Bahía Blanca', file: 'carrefour.json', daily: true, like: /carrefour/, item: k => `https://www.carrefour.com.ar/${k}?_q=${k}&map=ft` },
+  { id: 'changomas', name: 'Changomas', logo: 'https://www.masonline.com.ar/pwa/icons/Logo_MasOnline-180x180.png', crop: [100, 50, 50, 'none'], wa: '5491127228644', site: 'https://www.masonline.com.ar/', file: 'changomas.json', like: /chan?go ?mas|masonline/, item: k => `https://www.masonline.com.ar/${k}?_q=${k}&map=ft` },
+  { id: 'coope', name: 'Cooperativa Obrera', logo: 'https://www.lacoopeencasa.coop/assets/img/compartido/cooperativaobrera/logo_col_en_defensa.png', crop: [350, 10.4, 34, 'inset(0 79% 36% 0)'], wa: '542914062914', site: 'https://www.lacoopeencasa.coop/', file: 'coope.json', like: /cooperativa|coope\b/, item: (k, n) => `https://www.lacoopeencasa.coop/producto/${norm(n).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}/${k.slice(1)}` },
+  { id: 'makro', name: 'Makro', logo: 'https://makro-com-ar.b-cdn.net/wp-content/uploads/2024/02/Makro-Logo-Heade.png', crop: [128, 57.4, 68.5, 'inset(45% 0 16% 0)'], wa: 'https://www.whatsapp.com/channel/0029VaMG9ot11ulS6EusU60K', site: 'https://makro.com.ar/ofertas/', like: /makro/ },
+  { id: 'carrefour', name: 'Carrefour', logo: 'https://www.carrefour.com.ar/pwa/icons/crf123-180x180.png', crop: [125, 50, 33, 'inset(0 0 44% 0)'], site: 'https://www.carrefour.com.ar/', addr: 'Brown 51, Bahía Blanca', file: 'carrefour.json', daily: true, like: /carrefour/, item: k => `https://www.carrefour.com.ar/${k}?_q=${k}&map=ft` },
   { id: 'regionales', name: 'Regionales San Juan', logo: 'https://regionalessanjuan.com.ar/images/LOGO-REGIONALES-ORO.webp', wa: '5492915069211', site: 'https://regionalessanjuan.com.ar/', addr: 'Zelarrayán 861, Bahía Blanca', file: 'regionales.json', like: /regionales/, item: k => `https://regionalessanjuan.com.ar/productos/${k.slice(1)}` }
 ];
 const FRESH = 432e5, STEP = 40;
@@ -81,7 +81,9 @@ export function initPrecios(ctx) {
   }
   const mk = () => provs().find(m => m.id === st().m);
   const short = m => ({ coope: 'Coope', regionales: 'Regionales' })[m.id] || m.name;
-  const logo = (m, c = '') => m.logo ? `<img class="mklogo ${c}" src="${esc(m.logo)}" alt="${esc(m.name)}" referrerpolicy="no-referrer" data-mkerr>` : `<b class="mkname ${c}">${esc(m.name)}</b>`;
+  // Todos los logos van en un círculo del mismo tamaño. crop (en KNOWN) muestra solo el símbolo: [ancho %, centro x %, centro y %, recorte]
+  const ini = n => (n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('');
+  const logo = m => { const k = m.logo && KNOWN.find(x => x.logo === m.logo), c = k && k.crop; return `<span class="mklogo" title="${esc(m.name)}">${m.logo ? `<img class="${c ? 'cut' : ''}" src="${esc(m.logo)}" alt="${esc(m.name)}" referrerpolicy="no-referrer" data-mkerr${c ? ` style="width:${c[0]}%;transform:translate(-${c[1]}%,-${c[2]}%);clip-path:${c[3]}"` : ''}>` : `<b>${esc(ini(m.name))}</b>`}</span>`; };
   const pin = m => `<a class="mkpin" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(m.addr || m.name)}" target="_blank" rel="noopener" aria-label="Dónde queda ${esc(m.name)}">📍</a>`;
   const links = m => { const w = waLink(m.wa); return `<div class="mklinks">${w ? `<a class="wa" href="${esc(w)}" target="_blank" rel="noopener" aria-label="WhatsApp de ${esc(m.name)}">${WA}</a>` : ''}${m.site ? `<a href="${esc(m.site)}" target="_blank" rel="noopener" aria-label="Página de ${esc(m.name)}">🌐</a>` : ''}</div>`; };
 
@@ -223,10 +225,13 @@ export function initPrecios(ctx) {
     return `<div class="mkprovs mkhome">${provs().map(m => { const L = canAdd() ? items(m) : [], t = total(m, L); return `<div class="mkprov" data-pv="${esc(m.id)}"><button class="mkgo" data-prc="m" data-k="${esc(m.id)}">${logo(m)}</button>${canAdd() ? `<div class="mkmr"><button class="mkmy ${L.length ? 'on' : ''}" data-prc="list" data-k="${esc(m.id)}">📝 ${L.length ? `${L.length}${t ? ` · ${fmt(t)}` : ''}` : 'Armar lista'}</button>${L.length ? `<button class="mkdel" data-prc="clear" data-k="${esc(m.id)}" aria-label="Vaciar la lista de ${esc(m.name)}">🗑️</button>` : ''}</div>` : ''}${links(m)}</div>`; }).join('')}${canBuy() ? '<button class="mkprov mknew" data-prc="new-m">＋<small>Proveedor</small></button>' : ''}</div>`;
   }
   const chip = (act, k, on, t) => `<button class="cpill ${on ? 'on' : ''}" data-prc="${act}" data-k="${esc(k)}">${t}</button>`;
-  function filters(m) {
-    const l = eff(m); if (!l || !l.rows.length || (!l.cats.length && !m.file)) return '';
+  function catsIn(l, top) {
     const num = new Map(); l.rows.forEach(r => { const c = l.cats[r[6]]; if (c && c[0]) num.set(c[0], (num.get(c[0]) || 0) + 1); });
-    const pos = t => { const i = EMO.findIndex(e => e[0].test(norm(t))); return i < 0 ? 99 : i; }, tops = [...num.keys()].sort((a, b) => pos(a) - pos(b)), subs = F.top ? [...new Set(l.rows.map(r => l.cats[r[6]]).filter(c => c && c[0] === F.top && c[1]).map(c => c[1]))].sort((a, b) => a.localeCompare(b, 'es')) : [];
+    const pos = t => { const i = EMO.findIndex(e => e[0].test(norm(t))); return i < 0 ? 99 : i; }, tops = [...num.keys()].sort((a, b) => pos(a) - pos(b)), subs = top ? [...new Set(l.rows.map(r => l.cats[r[6]]).filter(c => c && c[0] === top && c[1]).map(c => c[1]))].sort((a, b) => a.localeCompare(b, 'es')) : [];
+    return { tops, subs };
+  }
+  function filters(m) {
+    const l = eff(m); if (!l || !l.rows.length || (!l.cats.length && !m.file)) return ''; const { tops, subs } = catsIn(l, F.top);
     return `<div class="cpills">${m.file ? chip('of', '', F.of, '🔥 Ofertas') : ''}${m.file && l.n ? chip('mine', '', F.mine, '🧾 Mis compras') : ''}${tops.map(t => chip('top', t, F.top === t, `${emo(t)} ${esc(t)}`)).join('')}</div>${subs.length > 1 ? `<div class="cpills mksub">${subs.map(t => chip('sub', t, F.sub === t, esc(t))).join('')}</div>` : ''}`;
   }
   function results(m) {
@@ -353,7 +358,7 @@ export function initPrecios(ctx) {
   });
   document.addEventListener('change', e => { if (e.target.matches('[data-mkbrand]')) { F.brand = e.target.value; F.n = STEP; paint(); } });
   // Si una foto o un logo no carga, queda el dibujo o el nombre
-  document.addEventListener('error', e => { const i = e.target; if (!i.matches || !i.matches('img[data-mkerr]')) return; if (i.classList.contains('mklogo')) { const b = document.createElement('b'); b.className = i.className.replace('mklogo', 'mkname'); b.textContent = i.alt; i.replaceWith(b); } else i.remove(); }, true);
+  document.addEventListener('error', e => { const i = e.target; if (!i.matches || !i.matches('img[data-mkerr]')) return; if (i.parentElement && i.parentElement.classList.contains('mklogo')) { const b = document.createElement('b'); b.textContent = ini(i.alt); i.replaceWith(b); } else i.remove(); }, true);
   // Sigue mostrando productos al bajar, sin botón
   addEventListener('scroll', () => { const g = $('.mkgrid'), m = mk(); if (!g || !m || st().v === 'lista' || !$('[data-prcr]') || g.getBoundingClientRect().bottom > innerHeight + 900) return; const R = source(m); if (F.n >= R.length) return; const O = others(m), I = items(m); g.insertAdjacentHTML('beforeend', R.slice(F.n, F.n + STEP).map(r => card(m, r, O, I)).join('')); F.n += STEP; }, { passive: true });
   // Mantener apretada una tienda para moverla, en el inicio o en Ajustes
@@ -371,7 +376,11 @@ export function initPrecios(ctx) {
   const get = id => provs().find(m => m.id === id), stores = () => provs().map(m => ({ id: m.id, name: m.name, logo: logo(m) }));
   const ready = async id => { const m = get(id); if (m && m.file && !(L[id] && L[id].rows)) { if (L[id] && L[id].busy) { for (let i = 0; i < 100 && L[id].busy; i++) await new Promise(r => setTimeout(r, 200)); } else await load(m); } };
   const sizeOf = r => { if (r[4]) return { size: 1, unit: 'kg' }; const z = parts(r[1]).z.match(/^(\d+)(g|ml|u)$/); if (!z) return { size: 1, unit: 'un' }; return z[2] === 'u' ? { size: +z[1], unit: 'un' } : z[2] === 'ml' && +z[1] >= 1000 ? { size: +z[1] / 1000, unit: 'l' } : { size: +z[1], unit: z[2] }; };
-  const search = (id, t, n) => { const m = get(id), ix = m && ixOf(m), e = m && eff(m); return { busy: !!(m && m.file && !ix && !(L[id] && L[id].err)), rows: ix ? find(ix, t).slice(0, n).map(r => ({ name: r[1], p: r[2], ean: /^\d{8,14}$/.test(r[0]) ? r[0] : '', ...sizeOf(r), cat: catOf(m, r)[0], brand: (e && e.brands[r[7]]) || '', photo: photo(pic(m, r), catOf(m, r)[0]) })) : [] }; };
+  const search = (id, t, n, top, sub) => {
+    const m = get(id), ix = m && ixOf(m), e = m && eff(m), C = (e && e.cats) || [], R = ix ? find(ix, t, top ? r => { const c = C[r[6]]; return c && c[0] === top && (!sub || c[1] === sub); } : null) : [];
+    return { busy: !!(m && m.file && !ix && !(L[id] && L[id].err)), total: R.length, rows: R.slice(0, n).map(r => ({ key: r[0], name: r[1], p: r[2], ean: /^\d{8,14}$/.test(r[0]) ? r[0] : '', ...sizeOf(r), cat: catOf(m, r)[0], brand: (e && e.brands[r[7]]) || '', photo: photo(pic(m, r), catOf(m, r)[0]) })) };
+  };
+  const catsFor = (id, top) => { const m = get(id), l = m && eff(m); if (!l || !l.rows) return { tops: [], subs: [] }; const x = catsIn(l, top); return { tops: x.tops.map(t => [t, `${emo(t)} ${esc(t)}`]), subs: x.subs }; };
   const placeOf = id => { const m = get(id); if (!m) return ''; if (m.pid) return m.pid; const p = { id: uid(), name: m.name, every: 0, ...(m.like ? { src: m.id } : {}) }; S().places = [...places(), p]; ctx.backend().saveSettings(); return p.id; };
-  return { view, admin, edit, stores, ready, search, placeOf, openList, known, storeOf, photo: prodPhoto, warm: () => { if ((store.prods || []).some(p => p.ean)) wantAll(); }, home: () => keep({ m: '', v: '' }) };
+  return { view, admin, edit, stores, ready, search, catsFor, placeOf, openList, known, storeOf, photo: prodPhoto, warm: () => { if ((store.prods || []).some(p => p.ean)) wantAll(); }, home: () => keep({ m: '', v: '' }) };
 }
