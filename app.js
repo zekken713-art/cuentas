@@ -290,8 +290,10 @@ const allRoles = () => ({ admin: { name: 'Administrador', emoji: '🛡️', fixe
 const roleIdOf = e => { const b = (store.roles || {})[e] || 'admin'; if (b === 'admin' || b === 'viewer') return b; const r = (store.roleOf || {})[e]; return (store.rolesDef || {})[r] ? r : 'custom'; };
 const roleLbl = e => { if (e === store.owner) return '👑 Dueño'; const r = allRoles()[roleIdOf(e)]; return r ? r.emoji + ' ' + r.name : '✍️ Personalizado'; };
 const mdiff = (a, b) => { const [y1, m1] = a.split('-').map(Number), [y2, m2] = b.split('-').map(Number); return (y2 - y1) * 12 + m2 - m1; };
-const occurs = (it, m) => (it.rep === 'monthly') ? (it.m <= m && (!it.to || it.to >= m)) : it.m === m;
-function incomesOf(m, src) { return (src || store.incomes).filter(i => occurs(i, m)); }
+const occurs = (it, m) => (it.rep === 'monthly') ? (it.m <= m && (!it.to || it.to >= m) && !(it.ps || []).includes(m)) : it.m === m;
+// Fijo mensual: el monto del mes pasado se repite; si lo cambiás en un mes, vale desde ese mes en adelante (it.ov = {mes: monto})
+const ovAmt = (it, m) => { const k = Object.keys(it.ov || {}).filter(x => x <= m).sort().pop(); return k ? it.ov[k] : it.amt; };
+function incomesOf(m, src) { return (src || store.incomes).filter(i => occurs(i, m)).map(i => i.rep === 'monthly' && i.ov ? { ...i, amt: ovAmt(i, m) } : i); }
 const rangeField = (na, nb, a, b, hint) => `<div class="rp" data-rp data-m="${esc(((a || b || todayStr()) + '').slice(0, 7))}"><input type="hidden" name="${na}" value="${esc(a || '')}"><input type="hidden" name="${nb}" value="${esc(b || '')}"><div class="rpc"></div>${hint ? `<div class="hnt">${hint}</div>` : ''}</div>`;
 function rpDraw(bx) {
   const ins = bx.querySelectorAll('input[type=hidden]'), a = ins[0].value, b = ins[1].value, m = bx.dataset.m, [y, mo] = m.split('-').map(Number), last = new Date(y, mo, 0).getDate(), off = (new Date(y, mo - 1, 1).getDay() + 6) % 7, pad = n => String(n).padStart(2, '0');
@@ -798,24 +800,31 @@ function vIngresos() {
   return `${list.length ? `<div class="segrow"><span class="sp"></span>${selBtn()}</div>` : ''}${list.length ? `<div class="card sum"><div class="duo">${PIDS().map(p => `<div>${dot(p)}<span class="who">${personName(p)}</span><div class="big">${fmt(c.tot[p])}</div></div>`).join('')}</div></div>` : ''}
   ${list.map(i => li('inc-edit', i.id, dot(i.p), esc(i.desc), `${personName(i.p)}${i.rep === 'monthly' ? ' · todos los meses' : ''}${i.counts ? '' : ' · no cuenta para repartir'}${curTag(i)}`, fmt(i.amt))).join('') ||
     empty('💵', 'Sin ingresos en ' + esc(mesLargo(m)), 'Cargá lo que cobra cada uno para calcular el reparto.', `<button class="btn" data-act="addinc">Agregar ingreso</button>`)}
+  ${(() => { const P = [...store.incomes, ...store.mine.filter(x => x.k === 'incomes' && !store.incomes.some(y => y.id === x.id))].filter(i => i.rep === 'monthly' && i.m <= m && (!i.to || i.to >= m) && (i.ps || []).includes(m)); return P.map(i => `<div class="mut sm incps">⏸ ${esc(i.desc)} en pausa este mes <button class="lnk" data-act="inc-resume" data-id="${esc(i.id)}">Reanudar</button></div>`).join(''); })()}
   ${prevHas && !list.length ? `<button class="btn sec wide" data-act="inc-copy">Copiar los de ${esc(mesLargo(prevMonth(m)))}</button>` : ''}`;
 }
 function incomeModal(id) {
-  const old = findIt('incomes', id), it = old || { id: uid(), m: ui.month, p: 'A', desc: '', amt: '', counts: true, rep: 'once' };
-  const rep0 = it.rep || 'once';
+  const old = findIt('incomes', id), it0 = old || { id: uid(), m: ui.month, p: 'A', desc: '', amt: '', counts: true, rep: 'once' };
+  const it = old && old.rep === 'monthly' && old.ov ? { ...it0, amt: ovAmt(it0, ui.month), amt0: undefined } : it0, shown = it.amt, pm0 = it0.ps || [];
+  const rep0 = it.rep || 'once', pmList = [...new Set([...pm0, ...Array.from({ length: 12 }, (_, k) => addM(ui.month, k))])].sort();
   openModal({
     title: old ? 'Editar ingreso' : 'Nuevo ingreso',
     body: fld('¿De quién?', chips('p', [...pch(), ['C', '👥 ' + bothL()]], it.p)) + fld('Concepto', inp('desc', it.desc, 'placeholder="Sueldo, aguinaldo, bono…"')) + fld('Monto', numInp('amt', curAmt(it), '0')) + curSel(it.cur, it.rate) +
-      freqHTML(rep0, 0, old ? [['once', '🍪 Eventual'], ['monthly', '🔁 Fijo mensual']] : [['once', '🍪 Eventual'], ['monthly', '🔁 Fijo mensual'], ['cuotas', '🧩 En cuotas']], `<div data-sec="mo" class="${rep0 === 'monthly' ? '' : 'hid'}">${endSw(!!it.to, eOf(it.td, it.to))}<div class="hnt">Si te aumentan, ponele fin a este y cargá uno nuevo.</div></div><div class="hnt" data-sec="ev" ${rep0 === 'once' ? '' : 'hidden'}>Eventual: entra cuando pasa (ventas, changas, tandas). Cargá uno cada vez que entre plata, sin repetir nada.</div>`) +
+      freqHTML(rep0, 0, old ? [['once', '🍪 Eventual'], ['monthly', '🔁 Fijo mensual']] : [['once', '🍪 Eventual'], ['monthly', '🔁 Fijo mensual'], ['cuotas', '🧩 En cuotas']], `<div data-sec="mo" class="${rep0 === 'monthly' ? '' : 'hid'}">${endSw(!!it.to, eOf(it.td, it.to))}<div class="hnt">Cada mes repite el monto del anterior. Si lo cambiás, vale desde este mes en adelante.</div><details class="par"><summary>⏸ Pausar meses</summary><div class="hnt">Los meses tildados no aparecen (ej: enero sin cobrar).</div>${pmList.map(x => sw('ps_' + x, pm0.includes(x), esc(mesLargo(x)))).join('')}</details></div><div class="hnt" data-sec="ev" ${rep0 === 'once' ? '' : 'hidden'}>Eventual: entra cuando pasa (ventas, changas, tandas). Cargá uno cada vez que entre plata, sin repetir nada.</div>`) +
       sw('pv', pvOn(old), PVL) + fld('Fecha (o a partir de cuándo)', `<input type="date" name="m" value="${esc(dOf(it.md, it.m))}">`) + sw('counts', it.counts !== false, 'Cuenta para repartir los gastos') + `<div class="hnt">Apagalo en ingresos únicos (aguinaldo, bono) si no querés que cambien el reparto.</div>`,
     onOpen: el => { freqBind(el); curBind(el); },
     actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(it.desc, () => rmItem('incomes', it.id)) }, delGrp('incomes', it), {
       label: 'Guardar', fn: el => {
         const amt0 = num(gv(el, 'amt')); if (!amt0) { toast('Poné un monto'); return false; } const cx = readCur(el); if (!cx) return false; const amt = Math.round(amt0 * cx.rate * 100) / 100, CP = { cur: cx.cur, rate: cx.rate, amt0 };
-        const rep = gc(el, 'rep') || 'once', desc = gv(el, 'desc').trim() || 'Ingreso', md0 = gv(el, 'm') || dOf(it.md, it.m), m0 = md0.slice(0, 7), base = { ...it, p: gc(el, 'p') || 'A', counts: gb(el, 'counts') };
+        const rep = gc(el, 'rep') || 'once', desc = gv(el, 'desc').trim() || 'Ingreso', md0 = gv(el, 'm') || dOf(it.md, it.m), m0 = md0.slice(0, 7), base = { ...it0, p: gc(el, 'p') || 'A', counts: gb(el, 'counts') };
         if (rep === 'cuotas' && !old) { const q = readCuotas(el, amt), g = uid(); for (let k = 0; k < q.n; k++) saveItem('incomes', { ...base, id: uid(), grp: g, rep: 'once', desc: `${desc} (${k + 1}/${q.n})`, amt: q.per, ...CP, amt0: Math.round(q.per / cx.rate * 100) / 100, m: addM(m0, k), md: k ? '' : md0 }); return; }
         const td0 = rep === 'monthly' && gb(el, 'hasend') ? gv(el, 'to') : '';
-        saveItem('incomes', { ...base, desc, amt, ...CP, m: m0, md: md0, rep, to: td0.slice(0, 7), td: td0 });
+        const ps = rep === 'monthly' ? pmList.filter(x => gb(el, 'ps_' + x)) : [];
+        if (old && rep === 'monthly' && old.rep === 'monthly') {
+          const chg = Math.abs(amt - shown) > 0.5, ov = chg ? { ...(old.ov || {}), [ui.month]: amt } : old.ov;
+          saveItem('incomes', { ...it0, ...base, desc, amt: it0.amt, ...(chg ? {} : CP), m: m0, md: md0, rep, to: td0.slice(0, 7), td: td0, ps, ...(ov ? { ov } : {}) }); return;
+        }
+        saveItem('incomes', { ...base, desc, amt, ...CP, m: m0, md: md0, rep, to: td0.slice(0, 7), td: td0, ...(ps.length ? { ps } : {}) });
       }
     }].filter(Boolean)
   });
@@ -1707,6 +1716,7 @@ const ACT = {
   fab: () => { const ev = store.type === 'event', t = ui._tab; if (ev) return t === 'personas' ? personModal() : itemModal(); if (t === 'ingresos') incomeModal(); else ui.gtab === 'vars' ? varModal() : fixedModal(); },
   addinc: () => incomeModal(), addfix: () => fixedModal(), addvar: () => varModal(), addpe: () => personModal(), addit: () => itemModal(),
   'inc-edit': t => incomeModal(t.dataset.id), 'fx-edit': t => (isAdmin() || has('fijo')) ? fixedModal(t.dataset.id) : fxPayModal(t.dataset.id), 'vr-edit': t => varModal(t.dataset.id), 'pe-edit': t => personModal(t.dataset.id), 'it-edit': t => itemModal(t.dataset.id), 'pe-det': t => personDetail(t.dataset.id),
+  'inc-resume': t => { const i = findIt('incomes', t.dataset.id); if (!i) return; const ps = (i.ps || []).filter(x => x !== ui.month), mn = store.mine.find(x => x.k === 'incomes' && x.id === i.id); if (mn) backend.mineSet({ ...mn, ps }); else backend.upsert('incomes', { ...i, ps }); },
   'inc-copy': () => store.incomes.filter(i => i.m === prevMonth(ui.month) && i.counts && i.rep !== 'monthly').forEach(i => backend.upsert('incomes', { ...i, id: uid(), m: ui.month })),
   help: t => help(t.dataset.k), detail: () => detailModal(),
   wa: () => shareWA(store.type === 'event' ? evReport() : coupleReport()),
