@@ -1425,7 +1425,7 @@ async function svcRefresh(force) {
     delete svBusy[x.id]; lsSet('cuentas-svclive', SV_LIVE); if (ui.tab === 'servicios' || modalEl) render();
   }
 }
-const svcBills = x => [...(store.pays || []), ...(x.feed && SV_BVC[x.id] && SV_BVC[x.id].feed === x.feed ? SV_BVC[x.id].bills : [])].filter(p => p.kind === 'bill' && new RegExp(x.prov === 'camuzzi' ? 'camuzzi' : x.prov === 'edes' ? 'edes' : x.prov === 'bvc' ? 'bvc|bvnet|bahia ?vision' : '^$', 'i').test(p.svc || '')).sort((a, b) => a.due < b.due ? 1 : -1);
+const svcBills = x => [...(store.pays || []), ...(x.feed && SV_BVC[x.id] && SV_BVC[x.id].feed === x.feed ? SV_BVC[x.id].bills : [])].filter(p => p.kind === 'bill' && (p.sid === x.id || new RegExp(x.prov === 'camuzzi' ? 'camuzzi' : x.prov === 'edes' ? 'edes' : x.prov === 'bvc' ? 'bvc|bvnet|bahia ?vision' : '^$', 'i').test(p.svc || ''))).sort((a, b) => a.due < b.due ? 1 : -1);
 /* Una factura suele llegar con dos vencimientos (1.º y 2.º): se agrupan en una sola */
 function svcGroups(x) { const G = []; for (const b of svcBills(x).slice().reverse()) { const g = G[G.length - 1]; if (g && (new Date(b.due) - new Date(g.due)) <= 12 * 864e5) { g.due2 = b.due; g.amt2 = b.amt; g.ids.push(b.id); } else G.push({ key: b.due, due: b.due, amt: b.amt, due2: '', amt2: 0, ids: [b.id] }); } return G.reverse(); }
 const evOf = (x, k) => (x.paid || []).find(e => typeof e === 'string' ? e === k : e.k === k);
@@ -1464,21 +1464,21 @@ function svcState0(x) {
   }
   if ((x.pm || []).length) { const last = x.pm.slice().sort().pop(), now = td.slice(0, 7); return last >= now ? { k: 'ok', t: 'Al día', s: `Pagada hasta ${mLab(last)}`, src: 'Según tu lista de facturas pagas' } : { k: 'chk', t: 'Revisar', s: `Última paga: ${mLab(last)}`, src: 'Según tu lista de facturas pagas · falta marcar ' + mShort(now) }; }
   if (x.upto) return { k: 'ok', t: 'Al día', s: `Pagada hasta la factura del ${dm(x.upto)}`, src: SV_SRC.upto };
-  return { k: 'none', t: 'Sin datos', s: L && L.err ? 'No pude consultar a la empresa' : 'Sin facturas todavía', src: 'Cargá un comprobante o marcá hasta qué factura pagaste', key: '', want: [] };
+  return { k: 'none', t: 'Sin datos', s: L && L.err ? 'No pude consultar a la empresa' : 'Sin facturas todavía', src: 'Tocá “＋ Cargar factura” y poné el importe y el vencimiento, o marcá hasta qué factura pagaste', key: '', want: [] };
 }
 let svFilter = '';
 function svcsHTML(nof) {
   const L = store.mine.filter(x => x.k === 'svcs'), P = id => SVC_PROV.find(p => p[0] === id) || SVC_PROV[5], td = todayStr();
-  const ST = L.map(x => [x, svcState(x)]), n = k => ST.filter(y => y[1].k === k).length;
+  const ST = L.map(x => [x, svcState(x)]), n = k => k === 'all' ? ST.length : ST.filter(y => y[1].k === k).length;
   const rank = { debt: 0, due: 1, chk: 2, none: 3, ok: 4 }; ST.sort((a, b) => rank[a[1].k] - rank[b[1].k]);
   const card = ([x, st]) => { const p = P(x.prov), G = svcGroups(x), mine = x.own === myMail(), url = p[4] || (/^https:\/\//.test(x.url || '') ? x.url : '');
     const sub = [p[5], x.label ? '' : '', x.addr].filter(Boolean).join(' · ');
     return `<details class="sv2 sv-${st.k}"><summary class="sv2h"><span class="svi">${p[1]}</span><span class="svt"><b>${esc(x.label && x.prov !== 'otro' ? p[2] + ' · ' + x.label : (x.label || p[2]))}${x.pv === false ? '' : ' <i>🔒</i>'}</b><small>${esc(st.s)}</small></span><span class="svp">${st.t}</span></summary>
-<div class="sv2b"><div class="sv2m">${esc(st.src || '')}</div>
-<div class="sv2a">${url ? `<a class="sbtn pri" href="${esc(url)}" target="_blank" rel="noopener" data-w="${esc(p[2])}"${x.ref ? ` data-cpa="${esc(x.ref)}"` : ''}>Pagar</a>` : ''}<button class="sbtn" data-svproof="${esc(x.id)}">📎 Comprobante</button>${mine ? `<button class="sbtn" data-svpaid="${esc(x.id)}">✓ Pagué</button>` : ''}${x.prov === 'camuzzi' ? `<button class="sbtn" data-svr="1" aria-label="Actualizar">↻</button>` : ''}</div>
-<div class="svd"><small class="mut">Datos e historial</small>${legCp(p[3], x.ref)}${x.mail ? `<small class="mut">✉️ ${esc(x.mail)}</small>` : ''}${G.length ? G.map(g => { const e = svcPaidEv(x, g.key, g.ids); return `<div class="lw">${li('noop', g.key, '🧾', dm(g.due) + (g.due2 ? ' · 2.º ' + dm(g.due2) : ''), e ? 'pagada' : g.due >= td ? 'por pagar' : 'sin comprobante', fmt(g.amt))}${e && e.f ? `<button class="lnk" data-view="${esc(e.f)}">Ver comprobante</button>` : ''}</div>`; }).join('') : '<p class="mut sm">Sin facturas guardadas todavía.</p>'}${mine ? `<button class="sbtn" data-sv="${esc(x.id)}">✏️ Editar servicio</button>` : ''}</div></div></details>`; };
-  const tile = (k, t) => `<${nof ? 'span' : 'button type="button" data-svf="' + k + '"'} class="sv-${k}${svFilter === k && !nof ? ' on' : ''}">${n(k)}<small>${t}</small></${nof ? 'span' : 'button'}>`;
-  return (L.length ? `<div class="svsum">${tile('debt', 'En deuda')}${tile('due', 'Por pagar')}${tile('chk', 'Revisar')}${tile('ok', 'Al día')}</div>` : '') + ((svFilter && !nof ? ST.filter(y => y[1].k === svFilter) : ST).map(card).join('') || (svFilter && !nof ? '<p class="mut sm">No hay servicios en este estado.</p>' : '<p class="mut sm">Sumá tu luz, gas, internet o lo que pagues: elegís, ponés el número y listo.</p>'));
+<div class="sv2b"><div class="sv2m">${esc(st.src || '')}</div>${st.k === 'chk' ? '<div class="sv2m">Revisar: la factura ya venció y no tengo ningún comprobante ni marca de pago. Si la pagaste, tocá “Pagué” o subí el comprobante.</div>' : ''}
+<div class="sv2a">${url ? `<a class="sbtn pri" href="${esc(url)}" target="_blank" rel="noopener" data-w="${esc(p[2])}"${x.ref ? ` data-cpa="${esc(x.ref)}"` : ''}>Pagar</a>` : ''}<button class="sbtn" data-svbill="${esc(x.id)}">＋ Cargar factura</button><button class="sbtn" data-svproof="${esc(x.id)}">📎 Comprobante</button>${mine ? `<button class="sbtn" data-svpaid="${esc(x.id)}">✓ Pagué</button>` : ''}${x.prov === 'camuzzi' ? `<button class="sbtn" data-svr="1" aria-label="Actualizar">↻</button>` : ''}</div>
+<div class="svd"><small class="mut">Datos e historial</small>${legCp(p[3], x.ref)}${x.mail ? `<small class="mut">✉️ ${esc(x.mail)}</small>` : ''}${G.length ? G.map(g => { const e = svcPaidEv(x, g.key, g.ids); return `<div class="lw">${li('noop', g.key, '🧾', dm(g.due) + (g.due2 ? ' · 2.º ' + dm(g.due2) : ''), e ? 'pagada' : g.due >= td ? 'por pagar' : 'sin comprobante', fmt(g.amt))}${e && e.f ? `<button class="lnk" data-view="${esc(e.f)}">Ver comprobante</button>` : ''}${mine && g.ids.some(i => (store.pays || []).some(p => p.id === i && p.sid === x.id)) ? `<button class="lnk" data-svbill="${esc(x.id)}" data-k="${esc(g.key)}">✏️ Corregir</button>` : ''}</div>`; }).join('') : `<p class="mut sm">Sin facturas guardadas todavía.</p>`}${mine ? `<button class="sbtn" data-sv="${esc(x.id)}">✏️ Editar servicio</button>` : ''}</div></div></details>`; };
+  const tile = (k, t) => `<${nof ? 'span' : 'button type="button" data-svf="' + k + '"'} class="sv-${k}${(svFilter === k || (k === 'all' && !svFilter)) && !nof ? ' on' : ''}">${n(k)}<small>${t}</small></${nof ? 'span' : 'button'}>`;
+  return (L.length ? `<div class="svsum">${tile('all', 'Todos')}${tile('debt', 'En deuda')}${tile('due', 'Por pagar')}${tile('chk', 'Revisar')}${tile('none', 'Sin datos')}${tile('ok', 'Al día')}</div>` : '') + ((svFilter && !nof ? ST.filter(y => y[1].k === svFilter) : ST).map(card).join('') || (svFilter && !nof ? '<p class="mut sm">No hay servicios en este estado.</p>' : '<p class="mut sm">Sumá tu luz, gas, internet o lo que pagues: elegís, ponés el número y listo.</p>'));
 }
 const svcBack = () => { if (ui.tab === 'servicios') { render(); svcRefresh(true); } else setTimeout(billsModal, 80); };
 const moneyOf = t => ((t || '').match(/\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2}/g) || []).map(m => parseFloat(m.replace(/\./g, '').replace(',', '.')));
@@ -1552,11 +1552,32 @@ function svcProof(sid) {
     }]
   });
 }
+function svcBillModal(sid, key) {
+  const x = store.mine.find(v => v.k === 'svcs' && v.id === sid); if (!x) return; const P = SVC_PROV.find(p => p[0] === x.prov) || SVC_PROV[5];
+  const G = key ? svcGroups(x).find(g => g.key === key) : null, mi = G ? G.ids.filter(i => (store.pays || []).some(p => p.id === i && p.sid === x.id)) : [], ev = G ? svcPaidEv(x, G.key, G.ids) : null;
+  openModal({
+    title: G ? '🧾 Corregir factura' : '🧾 Cargar factura',
+    body: `<p class="mut sm">Poné lo que dice la factura. Con esto sé si está por pagar o vencida.</p>` + fld('Importe', numInp('amt', G ? G.amt : '', 'Ej: 50000')) + fld('Vence el', `<input type="date" name="due" value="${esc(G ? G.due : '')}">`) + `<details class="par"${G && G.due2 ? ' open' : ''}><summary>Segundo vencimiento (si tiene)</summary>` + fld('Importe del 2.º vencimiento', numInp('amt2', G && G.due2 ? G.amt2 : '', 'Opcional')) + fld('2.º vence el', `<input type="date" name="due2" value="${esc(G ? G.due2 : '')}">`) + `</details>` + sw('paid', !!ev, '✓ Ya está pagada'),
+    actions: [G && mi.length && { label: 'Borrar', cls: 'danger', fn: () => askDel('esta factura', () => { mi.forEach(i => backend.remove('pays', i)); setTimeout(render, 50); }) }, { label: 'Cancelar', cls: 'sec', fn: () => { } }, {
+      label: 'Guardar', fn: el => {
+        const a = num(gv(el, 'amt')), d = gv(el, 'due'), a2 = num(gv(el, 'amt2')), d2 = gv(el, 'due2');
+        if (!(a > 0) || !/^\d{4}-\d\d-\d\d$/.test(d)) { toast('Poné importe y fecha de vencimiento'); return false; }
+        mi.forEach(i => backend.remove('pays', i));
+        const mk = (due, amt) => backend.upsert('pays', { id: uid(), kind: 'bill', sid: x.id, svc: P[2], due, amt, man: 1 });
+        mk(d, a); if (/^\d{4}-\d\d-\d\d$/.test(d2)) mk(d2, a2 > 0 ? a2 : a);
+        const pd = gb(el, 'paid'), rest = (x.paid || []).filter(e => (typeof e === 'string' ? e : e.k) !== d);
+        if (pd !== !!ev || (G && G.key !== d)) backend.mineSet({ ...x, paid: pd ? [...rest, { k: d, w: 'mano', d: todayStr() }] : rest });
+        setTimeout(render, 80); toast('Factura guardada');
+      }
+    }].filter(Boolean)
+  });
+}
 function svcClick(e) {
-  const fl = e.target.closest('[data-svf]'); if (fl) { svFilter = svFilter === fl.dataset.svf ? '' : fl.dataset.svf; render(); return true; }
+  const fl = e.target.closest('[data-svf]'); if (fl) { svFilter = fl.dataset.svf === 'all' || svFilter === fl.dataset.svf ? '' : fl.dataset.svf; render(); return true; }
   const c = e.target.closest('[data-cp]'); if (c) { copyTxt(c.dataset.cp, c.dataset.w); return true; }
   const a = e.target.closest('[data-cpa]'); if (a) { copyTxt(a.dataset.cpa, 'Número'); return false; }
   const r = e.target.closest('[data-svr]'); if (r) { toast('Consultando…'); svcRefresh(true); return true; }
+  const bb = e.target.closest('[data-svbill]'); if (bb) { const i = bb.dataset.svbill, k = bb.dataset.k || ''; closeModal(); setTimeout(() => svcBillModal(i, k), 60); return true; }
   const p = e.target.closest('[data-svpaid]'); if (p) { const i = p.dataset.svpaid; closeModal(); setTimeout(() => svcPaidModal(i), 60); return true; }
   const q = e.target.closest('[data-svproof]'); if (q) { const i = q.dataset.svproof; closeModal(); setTimeout(() => svcProof(i), 60); return true; }
   return false;
