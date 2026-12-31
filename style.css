@@ -413,3 +413,5 @@ details.svd{margin-top:10px;background:transparent}details.svd summary{font-size
 .incps{display:flex;align-items:center;gap:8px;padding:6px 4px}.incps .lnk{border:0;background:none;color:var(--accent);font:inherit;font-weight:700}
 
 .imp-pick{display:block;text-align:center;cursor:pointer;margin:10px 0}.impr{padding:4px 0;border-bottom:1px solid var(--line)}.impr .sw small{display:block}.impr.dup{opacity:.55}
+
+.wal{grid-template-columns:repeat(2,1fr)!important}.wal button.on{box-shadow:0 0 0 2px var(--accent)}textarea[name=wt]{width:100%;min-height:140px;border-radius:14px;padding:10px;font:inherit}
