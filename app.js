@@ -1393,7 +1393,31 @@ function billsHTML() {
 const SVC_PROV = [['edes', '💡', 'EDES', 'Código de pago electrónico', 'https://www.pagomiscuentas.com/', 'Luz'], ['camuzzi', '🔥', 'Camuzzi', 'N.º de cuenta (17 dígitos)', 'https://oficinavirtual.camuzzigas.com.ar/busqueda-suministro', 'Gas'], ['agua', '💧', 'Agua', 'N.º de cuenta', 'https://www.pagomiscuentas.com/', 'Agua'], ['bvc', '📡', 'BVC', 'N.º de cliente', 'https://www.pagomiscuentas.com/', 'Internet'], ['internet', '🌐', 'Internet', 'N.º de cliente', 'https://www.pagomiscuentas.com/', 'Internet'], ['otro', '✨', 'Otro', 'N.º de cliente o cuenta', '', 'A tu gusto']];
 /* Estado de cada servicio: lo real sale de la fuente oficial (Camuzzi, vía el puente) o del mail de la factura. Sin datos = gris, nunca se inventa */
 const SV_LIVE = lsGet('cuentas-svclive', {}); let svBusy = {};
+/* BVC: un lector en el mail de trabajo (Apps Script) devuelve los PDF de las últimas facturas; acá se leen y se sacan número, vencimientos e importes. Los PDF no se guardan */
+const SV_BVC = lsGet('cuentas-svbvc', {});
+function parseBvc(t) {
+  const s = String(t || '').replace(/\s+/g, ' '), out = { n: '', v: [] }, iso = d => { const m = d.match(/(\d{2})\/(\d{2})\/(\d{2,4})/); if (!m) return ''; let y = +m[3]; if (y < 100) y += 2000; return y + '-' + m[2] + '-' + m[1]; }, am = a => { let t = String(a).replace(/[^\d.,]/g, ''); if (/,\d{1,2}$/.test(t)) t = t.replace(/\./g, '').replace(',', '.'); else t = t.replace(/,/g, ''); return parseFloat(t) || 0; };
+  let m = s.match(/FACTURA N[º°o]?\s*:?\s*FB\s*(\d{6,8})/i); if (m) out.n = 'FB-' + m[1];
+  const re = /VTO\.?\s*al\s*(\d{2}\/\d{2}\/\d{2,4})\s*IMPORTE\s*\$?\s*([\d.,]+)/gi, seen = {};
+  while ((m = re.exec(s))) { const d = iso(m[1]); if (!seen[d]) { seen[d] = 1; out.v.push({ due: d, amt: am(m[2]) }); } }
+  const f = s.match(/VTO\.? ?FACTURA\s*:?\s*(\d{2}\/\d{2}\/\d{2,4})/i); if (f && !seen[iso(f[1])] && out.v.length) out.v.push({ due: iso(f[1]), amt: out.v[out.v.length - 1].amt });
+  return out;
+}
+async function bvcRefresh(x, force) {
+  const c = SV_BVC[x.id]; if (svBusy[x.id] || (!force && c && Date.now() - c.t < 30 * 60000 && c.feed === x.feed)) return; svBusy[x.id] = 1;
+  try {
+    const r = await (await fetch(x.feed)).json(); if (!r || !r.ok) throw new Error((r && r.error) || 'sin respuesta');
+    const done = (c && c.feed === x.feed && c.done) || {}, bills = []; let bad = 0;
+    for (const f of r.files || []) {
+      let p = done[f.id]; if (!p) { try { const b = Uint8Array.from(atob(f.pdf), ch => ch.charCodeAt(0)); p = parseBvc(await fileText(new File([b], 'f.pdf', { type: 'application/pdf' }), '')); } catch (e) { p = { n: '', v: [] }; } if (p.v.length) done[f.id] = p; else bad++; }
+      (p.v || []).forEach(v => bills.push({ id: 'bvc-' + (p.n || f.id) + '-' + v.due, kind: 'bill', svc: 'BVC', due: v.due, amt: v.amt, n: p.n }));
+    }
+    SV_BVC[x.id] = { t: Date.now(), feed: x.feed, done, bills, bad };
+  } catch (e) { SV_BVC[x.id] = { t: Date.now(), feed: x.feed, done: (c && c.done) || {}, bills: (c && c.bills) || [], err: String(e.message || e).slice(0, 80) }; }
+  delete svBusy[x.id]; lsSet('cuentas-svbvc', SV_BVC); if (ui.tab === 'servicios' || modalEl) render();
+}
 async function svcRefresh(force) {
+  for (const x of store.mine.filter(v => v.k === 'svcs' && (v.prov === 'bvc' || v.prov === 'internet') && /^https:\/\//.test(v.feed || ''))) bvcRefresh(x, force);
   const u = (S() || {}).live; if (!u || !/^https:\/\//.test(u)) return;
   for (const x of store.mine.filter(v => v.k === 'svcs' && v.prov === 'camuzzi' && /^\d{17}$/.test(v.ref || ''))) {
     const c = SV_LIVE[x.id]; if (svBusy[x.id] || (!force && c && Date.now() - c.t < 30 * 60000 && c.ref === x.ref)) continue; svBusy[x.id] = 1;
@@ -1401,7 +1425,7 @@ async function svcRefresh(force) {
     delete svBusy[x.id]; lsSet('cuentas-svclive', SV_LIVE); if (ui.tab === 'servicios' || modalEl) render();
   }
 }
-const svcBills = x => (store.pays || []).filter(p => p.kind === 'bill' && new RegExp(x.prov === 'camuzzi' ? 'camuzzi' : x.prov === 'edes' ? 'edes' : x.prov === 'bvc' ? 'bvc|bvnet|bahia ?vision' : '^$', 'i').test(p.svc || '')).sort((a, b) => a.due < b.due ? 1 : -1);
+const svcBills = x => [...(store.pays || []), ...(x.feed && SV_BVC[x.id] && SV_BVC[x.id].feed === x.feed ? SV_BVC[x.id].bills : [])].filter(p => p.kind === 'bill' && new RegExp(x.prov === 'camuzzi' ? 'camuzzi' : x.prov === 'edes' ? 'edes' : x.prov === 'bvc' ? 'bvc|bvnet|bahia ?vision' : '^$', 'i').test(p.svc || '')).sort((a, b) => a.due < b.due ? 1 : -1);
 /* Una factura suele llegar con dos vencimientos (1.º y 2.º): se agrupan en una sola */
 function svcGroups(x) { const G = []; for (const b of svcBills(x).slice().reverse()) { const g = G[G.length - 1]; if (g && (new Date(b.due) - new Date(g.due)) <= 12 * 864e5) { g.due2 = b.due; g.amt2 = b.amt; g.ids.push(b.id); } else G.push({ key: b.due, due: b.due, amt: b.amt, due2: '', amt2: 0, ids: [b.id] }); } return G.reverse(); }
 const evOf = (x, k) => (x.paid || []).find(e => typeof e === 'string' ? e === k : e.k === k);
@@ -1476,7 +1500,7 @@ function svcModal(id) {
       (old ? '' : `<button type="button" class="sbtn wide" data-scan>📷 Escanear la factura</button><input type="file" accept="image/*" capture="environment" name="scanf" class="hid"><div class="mut sm" data-scs></div>`) +
       fld('<span data-nml>Nombre (opcional)</span>', inp('label', x.label, 'placeholder="Casa, depto, gimnasio…"')) + fld('<span data-svl>Número</span>', inp('ref', x.ref, 'placeholder="" inputmode="numeric" autocomplete="off"'), '<span data-svh class="mut sm"></span>') +
       fld('Mail donde te llega la factura', inp('mail', x.mail || '', 'type="email" placeholder="ej. mi@gmail.com" autocomplete="off"'), 'Puede ser otra cuenta de Google distinta en cada servicio.') +
-      `<details class="par"><summary>Más opciones</summary><div data-urlf>` + fld('Link para pagar', inp('url', x.url || '', 'placeholder="https://…"')) + `</div>` + fld('Dirección (opcional)', inp('addr', x.addr, 'placeholder="Calle y número"')) + sw('pv', old ? old.pv !== false : false, '🔒 Privado: solo lo veo yo') + `</details>`,
+      `<details class="par"><summary>Más opciones</summary><div data-urlf>` + fld('Link para pagar', inp('url', x.url || '', 'placeholder="https://…"')) + `</div>` + (x.prov === 'bvc' || x.prov === 'internet' || !old ? `<div data-feedf>` + fld('Lector de facturas del mail (enlace)', inp('feed', x.feed || '', 'placeholder="https://script.google.com/…"'), 'Lo configura quien armó el lector; no hace falta tocarlo.') + `</div>` : '') + fld('Dirección (opcional)', inp('addr', x.addr, 'placeholder="Calle y número"')) + sw('pv', old ? old.pv !== false : false, '🔒 Privado: solo lo veo yo') + `</details>`,
     onOpen: el => {
       const H = { edes: ['Código de pago electrónico', '9 dígitos, está en la factura junto a "Banelco / Red Link". Sirve también el NIS de 7 dígitos.', 'Ej. 123456789'], camuzzi: ['Número de cuenta', '17 dígitos, arriba a la izquierda de la factura. Podés escanear la factura y se completa solo.', 'Ej. 12345678901234567'] };
       const cur = () => gv(el, 'prov') || x.prov, up = () => { const k = cur(), h = H[k] || ['N.º de cliente o cuenta (opcional)', 'Está en tu factura.', '']; el.querySelector('[data-svl]').textContent = h[0]; el.querySelector('[data-svh]').textContent = h[1]; el.querySelector('[name=ref]').placeholder = h[2]; el.querySelector('[data-nml]').textContent = k === 'otro' ? 'Nombre del servicio' : 'Nombre (opcional)'; el.querySelector('[data-urlf]').style.display = k === 'otro' ? '' : 'none'; };
@@ -1491,7 +1515,7 @@ function svcModal(id) {
         if (prov === 'otro' ? !label : !ref && (prov === 'edes' || prov === 'camuzzi')) { toast(prov === 'otro' ? 'Poné el nombre' : 'Poné el número'); return false; }
         if (prov === 'edes' && !/^(\d{7}|\d{9})$/.test(ref)) { toast('EDES: 9 dígitos (o NIS de 7)'); return false; } if (prov === 'camuzzi' && ref.length !== 17) { toast('Camuzzi: son 17 dígitos'); return false; }
         const url = gv(el, 'url').trim();
-        Promise.resolve(backend.mineSet({ id: x.id, k: 'svcs', own: myMail(), pv: gb(el, 'pv'), prov, label, ref, mail: gv(el, 'mail').trim().toLowerCase(), url: /^https:\/\//.test(url) ? url : '', upto: x.upto || '', pm: x.pm || [], pf: x.pf || '', paid: x.paid || [], addr: gv(el, 'addr').trim(), d: todayStr() })).catch(e => { console.error(e); toast('No se pudo guardar'); }); svcBack();
+        Promise.resolve(backend.mineSet({ id: x.id, k: 'svcs', own: myMail(), pv: gb(el, 'pv'), prov, label, ref, mail: gv(el, 'mail').trim().toLowerCase(), url: /^https:\/\//.test(url) ? url : '', upto: x.upto || '', pm: x.pm || [], pf: x.pf || '', paid: x.paid || [], addr: gv(el, 'addr').trim(), feed: (el.querySelector('[name=feed]') ? gv(el, 'feed').trim() : x.feed || '').replace(/^(?!https:\/\/script\.google\.com\/).*$/, ''), d: todayStr() })).catch(e => { console.error(e); toast('No se pudo guardar'); }); svcBack();
       }
     }].filter(Boolean)
   });
