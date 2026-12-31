@@ -41,14 +41,21 @@ export function patch(ix, set, add) {
   if (m.size) z.forEach((L, k) => { if (L.some(x => m.has(x))) z.set(k, L.map(x => m.get(x) || x)); }); b.z.forEach((L, k) => z.set(k, [...(z.get(k) || []), ...L]));
   return { all: [...all, ...b.all], z };
 }
-export function find(ix, text, only) {
-  const base = only ? ix.all.filter(x => only(x.r)) : ix.all, { w, z } = parts(text), raw = norm(text), nums = z ? [] : (raw.match(/\d+(?:[.,]\d+)?/g) || []).map(n => n.replace(',', '.'));
-  if (!raw) return base.map(x => x.r); if (/^\d{8,14}$/.test(raw)) return base.filter(x => x.r[0] === raw).map(x => x.r);
-  if (!w.length && !z) return base.filter(x => x.n.includes(raw)).map(x => x.r);
+// full: tienen todas las palabras. part: les falta una (o dos si se escribieron cinco o más), porque cada tienda y cada producto se nombra distinto; pesan más las palabras raras
+export function rank(ix, text, only) {
+  const base = only ? ix.all.filter(x => only(x.r)) : ix.all, { w, z } = parts(text), raw = norm(text), nums = z ? [] : (raw.match(/\d+(?:[.,]\d+)?/g) || []).map(n => n.replace(',', '.')), R = L => ({ full: L.map(x => x.r), part: [] });
+  if (!raw) return R(base); if (/^\d{8,14}$/.test(raw)) return R(base.filter(x => x.r[0] === raw));
+  if (!w.length && !z) return R(base.filter(x => x.n.includes(raw)));
   const hit = (x, a) => x.w.some(b => same(a, b)) ? 2 : (a.length < 4 ? x.w.some(b => b.startsWith(a)) : x.n.includes(stem(a))) ? 1 : 0;
-  const out = []; for (const x of base) { let s = 0; if (!w.every(a => { const h = hit(x, a); s += h; return h; })) continue; out.push([s * 2 + nums.filter(n => x.n.replace(/,/g, '.').includes(n)).length * 6 + (w[0] && x.w[0] && x.w[0].startsWith(stem(w[0])) ? 3 : 0) - x.w.length * .1, x]); }
-  const exact = z ? out.filter(([, x]) => x.z === z) : []; return (exact.length ? exact : out).sort((a, b) => b[0] - a[0]).map(([, x]) => x.r);
+  const slack = w.length >= 5 ? 2 : w.length >= 3 ? 1 : 0, out = [], some = [], df = w.map(() => 0);
+  for (const x of base) {
+    let s = 0, miss = 0; const h = w.map((a, i) => { if (miss > slack) return 0; const k = hit(x, a); if (k) df[i]++; else miss++; s += k; return k; }); if (miss > slack) continue;
+    const e = nums.filter(n => x.n.replace(/,/g, '.').includes(n)).length * 6 + (w[0] && x.w[0] && x.w[0].startsWith(stem(w[0])) ? 3 : 0) - x.w.length * .1; if (miss) some.push([h, e, x]); else out.push([s * 2 + e, x]);
+  }
+  const top = L => L.sort((a, b) => b[0] - a[0]), exact = z ? out.filter(([, x]) => x.z === z) : [], idf = df.map(d => Math.log((base.length + 1) / (d + 1)));
+  return { full: top(exact.length ? exact : out).map(([, x]) => x.r), part: top(some.filter(([, , x]) => !z || x.z === z).map(([h, e, x]) => [h.reduce((t, k, i) => t + (k ? idf[i] : 0), 0) * 10 + e, x.r])).slice(0, 60) };
 }
+export const find = (ix, text, only, loose) => { const { full, part } = rank(ix, text, only); return loose ? [...full, ...part.map(x => x[1])] : full; };
 // El mismo producto en otra lista: por código de barras o, si no hay, mismo tamaño y mismas palabras (a lo sumo una genérica de más)
 export function match(r, ix) {
   const eq = /^\d{8,14}$/.test(r[0]) && ix.all.find(x => x.r[0] === r[0]); if (eq) return eq.r;
@@ -208,7 +215,7 @@ export function initPrecios(ctx) {
   function source(m, noBrand) {
     const l = eff(m), ix = l && l.ix; if (!ix) return [];
     const C = l.cats || [], b = noBrand || !F.brand ? -1 : (l.brands || []).indexOf(F.brand);
-    return find(ix, F.q, F.top || F.of || F.mine || b >= 0 ? r => (!F.mine || r[8]) && (!F.of || r[3] > r[2]) && (!F.top || (C[r[6]] && C[r[6]][0] === F.top && (!F.sub || C[r[6]][1] === F.sub))) && (b < 0 || r[7] === b) : null);
+    return find(ix, F.q, F.top || F.of || F.mine || b >= 0 ? r => (!F.mine || r[8]) && (!F.of || r[3] > r[2]) && (!F.top || (C[r[6]] && C[r[6]][0] === F.top && (!F.sub || C[r[6]][1] === F.sub))) && (b < 0 || r[7] === b) : null, true);
   }
 
   /* ---------- vistas ---------- */
@@ -376,11 +383,31 @@ export function initPrecios(ctx) {
   const get = id => provs().find(m => m.id === id), stores = () => provs().map(m => ({ id: m.id, name: m.name, logo: logo(m) }));
   const ready = async id => { const m = get(id); if (m && m.file && !(L[id] && L[id].rows)) { if (L[id] && L[id].busy) { for (let i = 0; i < 100 && L[id].busy; i++) await new Promise(r => setTimeout(r, 200)); } else await load(m); } };
   const sizeOf = r => { if (r[4]) return { size: 1, unit: 'kg' }; const z = parts(r[1]).z.match(/^(\d+)(g|ml|u)$/); if (!z) return { size: 1, unit: 'un' }; return z[2] === 'u' ? { size: +z[1], unit: 'un' } : z[2] === 'ml' && +z[1] >= 1000 ? { size: +z[1] / 1000, unit: 'l' } : { size: +z[1], unit: z[2] }; };
+  // Además de la lista de la tienda: lo que hoy no tiene stock en su web y lo que tienen las demás (con la tienda y el precio de referencia, que no se guarda)
+  const rest = () => Promise.all(provs().filter(m => m.file).map(m => ready(m.id).catch(() => { })));
   const search = (id, t, n, top, sub) => {
-    const m = get(id), ix = m && ixOf(m), e = m && eff(m), C = (e && e.cats) || [], R = ix ? find(ix, t, top ? r => { const c = C[r[6]]; return c && c[0] === top && (!sub || c[1] === sub); } : null) : [];
-    return { busy: !!(m && m.file && !ix && !(L[id] && L[id].err)), total: R.length, rows: R.slice(0, n).map(r => ({ key: r[0], name: r[1], p: r[2], ean: /^\d{8,14}$/.test(r[0]) ? r[0] : '', ...sizeOf(r), cat: catOf(m, r)[0], brand: (e && e.brands[r[7]]) || '', photo: photo(pic(m, r), catOf(m, r)[0]) })) };
+    const m = get(id), l = (m && L[id]) || {}, ix = m && ixOf(m), byTop = C => top ? r => { const c = C[r[6]]; return c && c[0] === top && (!sub || c[1] === sub); } : null, code = r => /^\d{8,14}$/.test(r[0]) ? r[0] : '', out = [], names = new Set(), codes = new Set();
+    const add = (o, r, kind) => { const k = norm(r[1]), c = code(r); if ((kind && names.has(k)) || (c && codes.has(c))) return; names.add(k); if (c) codes.add(c); out.push([o, r, kind]); };
+    if (ix) {
+      const C = eff(m).cats, a = rank(ix, t, byTop(C)); a.full.forEach(r => add(m, r, ''));
+      if (t) { let b = { full: [], part: [] }; if (l.rows) { l.ox ||= index((l.out || []).map(o => ['', o[0], 0, 0, 0, '', o[1], -1])); b = rank(l.ox, t, byTop(l.cats)); } b.full.forEach(r => add(m, r, 'out')); [...a.part.map(x => [x[0], x[1], '']), ...b.part.map(x => [x[0] - .5, x[1], 'out'])].sort((x, y) => y[0] - x[0]).forEach(x => add(m, x[1], x[2])); }
+    }
+    const O = provs().filter(o => o.id !== id && o.file && L[o.id] && L[o.id].rows), more = m && !m.file ? O.filter(o => t || o.id === 'changomas') : t ? O : [];
+    if (m && !m.file || t) {
+      const mine = t ? index(out.map(x => x[1])) : null, push = (o, r) => { if (mine) { if (match(r, mine)) return; const x = index([r]).all[0], z = r[4] ? 'kg' : x.z; mine.all.push(x); if (z) (mine.z.get(z) || mine.z.set(z, []).get(z)).push(x); } add(o, r, 'ref'); };
+      const K = more.filter(o => !top || eff(o).cats.some(c => c[0] === top)).map(o => [o, rank(ixOf(o), t, byTop(eff(o).cats))]); K.forEach(([o, x]) => (t ? x.full.slice(0, 60) : x.full).forEach(r => push(o, r))); if (t) K.forEach(([o, x]) => x.part.slice(0, 15).forEach(y => push(o, y[1])));
+    }
+    const busy = !!(m && (m.file ? !ix && !l.err : provs().some(o => o.file && !(L[o.id] && (L[o.id].rows || L[o.id].err)))));
+    return { busy, total: out.length, rows: out.slice(0, n).map(([o, r, kind]) => { const e = eff(o) || {}, c = (e.cats && e.cats[r[6]]) || ['', '']; return { name: r[1], p: kind ? 0 : r[2], note: kind === 'out' ? 'Sin precio hoy' : kind === 'ref' ? `${o.name} ${fmt(r[2])}` : '', ean: code(r), ...sizeOf(r), cat: c[0], brand: (e.brands && e.brands[r[7]]) || '', photo: photo(pic(o, r), c[0]) }; }) };
   };
-  const catsFor = (id, top) => { const m = get(id), l = m && eff(m); if (!l || !l.rows) return { tops: [], subs: [] }; const x = catsIn(l, top); return { tops: x.tops.map(t => [t, `${emo(t)} ${esc(t)}`]), subs: x.subs }; };
+  const catsFor = (id, top) => { const m = get(id), b = m && !m.file && get('changomas'), l = m && ((b && eff(b)) || eff(m)); if (!l || !l.rows) return { tops: [], subs: [] }; const x = catsIn(l, top); return { tops: x.tops.map(t => [t, `${emo(t)} ${esc(t)}`]), subs: x.subs }; };
+  // Qué producto puede ser algo dictado: primero lo que hay en stock, después las listas. sure: coincide lo bastante como para elegirlo solo
+  const guess = x => {
+    const t = full(x.name, x), n = parts(x.name).w.length, ps = store.prods || [], by = new Map(ps.map(p => [p.id, p])), ix = index(ps.map(p => [p.id, full([p.name, p.brand].filter(Boolean).join(' '), p), 0, 0, p.unit === 'kg' ? 1 : 0])), al = ps.filter(p => norm(p.name) === norm(x.name) || (p.alias || []).includes(norm(x.name)));
+    const a = rank(ix, t), S0 = [...new Set([...al, ...a.full.map(r => by.get(r[0])), ...a.part.slice(0, 2).map(y => by.get(y[1][0]))])].slice(0, 5), out = S0.map((p, i) => ({ kind: 'stock', pid: p.id, name: p.name, sure: al.includes(p) || (i < a.full.length && (n > 1 || a.full.length === 1)) })), seen = new Set(S0.map(p => norm(p.name))), codes = new Set(S0.map(p => p.ean).filter(Boolean));
+    const L1 = []; for (const m of provs().filter(o => o.file)) { const e = eff(m); if (!e || !e.ix) continue; const k = rank(e.ix, t), few = n > 1 && k.full.length <= 3; [...k.full.slice(0, 4).map(r => [r, few]), ...k.part.slice(0, 2).map(y => [y[1], false])].forEach(([r, sure]) => { const c = /^\d{8,14}$/.test(r[0]) ? r[0] : '', w = norm(r[1]); if (seen.has(w) || (c && codes.has(c))) return; seen.add(w); if (c) codes.add(c); L1.push({ kind: 'list', sid: m.id, store: m.name, name: r[1], p: r[2], ean: c, ...sizeOf(r), cat: catOf(m, r)[0], brand: (e.brands && e.brands[r[7]]) || '', sure }); }); }
+    return [...out, ...L1.sort((p, q) => q.sure - p.sure).slice(0, 8)];
+  };
   const placeOf = id => { const m = get(id); if (!m) return ''; if (m.pid) return m.pid; const p = { id: uid(), name: m.name, every: 0, ...(m.like ? { src: m.id } : {}) }; S().places = [...places(), p]; ctx.backend().saveSettings(); return p.id; };
-  return { view, admin, edit, stores, ready, search, catsFor, placeOf, openList, known, storeOf, photo: prodPhoto, warm: () => { if ((store.prods || []).some(p => p.ean)) wantAll(); }, home: () => keep({ m: '', v: '' }) };
+  return { view, admin, edit, stores, ready, rest, guess, search, catsFor, placeOf, openList, known, storeOf, photo: prodPhoto, warm: () => { if ((store.prods || []).some(p => p.ean)) wantAll(); }, home: () => keep({ m: '', v: '' }) };
 }

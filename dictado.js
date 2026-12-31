@@ -11,7 +11,7 @@ const JUNK = /^(de|del|y|e|a|por|con|el|la|los|las|un|una|unos|unas|tambien|desp
 
 // Pasa las palabras numéricas a números: "dos mil trescientos" → 2300
 function tokens(text) {
-  const raw = String(text || '').replace(/\$\s*/g, ' $ ').replace(/(\d)\s*(kgs?|kilos?|gramos|grs?|g|lts?|litros?|l|ml|cc)\b/gi, '$1 $2').replace(/([,;])(?!\d)/g, ' $1 ').replace(/\.(?=\s|$)/g, ' ; ').replace(/\n+/g, ' ; ').split(/\s+/).filter(Boolean), out = [];
+  const raw = String(text || '').replace(/([\d\s])[-−–]\s*(?=\$?\s*\d)/g, '$1 menos ').replace(/(\d)\s*%/g, '$1 % ').replace(/\$\s*/g, ' $ ').replace(/(\d)\s*(kgs?|kilos?|gramos|grs?|g|lts?|litros?|l|ml|cc)\b/gi, '$1 $2').replace(/([,;])(?!\d)/g, ' $1 ').replace(/\.(?=\s|$)/g, ' ; ').replace(/\n+/g, ' ; ').split(/\s+/).filter(Boolean), out = [];
   let c = null;   // número en armado: { v, w: palabras, big: vino de "mil" }
   const end = () => { if (c) { out.push({ n: r3(c.v), t: c.w.join(' ') }); c = null; } };
   raw.forEach((t, i) => {
@@ -43,6 +43,11 @@ export function parseVoice(text) {
   const at = i => T[i] || {}, isU = i => at(i).k && UN[at(i).k];
   for (let i = 0; i < T.length; i++) {
     const t = T[i], k = t.k;
+    // "4.999 menos 1.249,75", "menos 20 por ciento", "con descuento de 500": baja el precio del producto que se venía diciendo
+    if (x.p != null) {
+      let j = i, off = false; while (/^([,;]|coma|punto|y|con|un|una|de|del|el|\$|menos|descuento|desc|rebaja|bonificacion)$/.test(at(j).k || '') || (at(j).n === 1 && /^(descuento|rebaja)$/.test(at(j + 1).k || ''))) { if (/^(menos|descuento|desc|rebaja|bonificacion)$/.test(at(j).k || '')) off = true; j++; }
+      if (off && at(j).n != null) { const n = at(j).n, pc = at(j + 1).k === '%' ? 1 : at(j + 1).k === 'por' && at(j + 2).n === 100 ? 2 : 0; x.p = Math.max(0, Math.round((pc ? x.p * (1 - n / 100) : x.p - n) * 100) / 100); i = j + pc; if (!pc && at(i + 1).k === 'pesos') i++; if (/^de$/.test(at(i + 1).k || '') && at(i + 2).k === 'descuento') i += 2; else if (at(i + 1).k === 'descuento') i++; continue; }
+    }
     if (k === ';' || /^(siguiente|punto|coma)$/.test(k || '') && k !== 'coma') { flush(); continue; }
     if (k === ',' || k === 'coma') {
       const j = i + 1, a = at(j); if (!has(x)) continue; if (x.p != null) { if (!/^(el|la|cada|en|c\/u)$/.test(a.k || '') || !(isU(j + 1) || /^(uno|una|unidad|total)$/.test(at(j + 1).k || at(j + 1).t || ''))) flush(); continue; }
@@ -82,7 +87,7 @@ export const fmtSize = l => l.unit === 'un' ? '' : (l.size === 1 && l.unit === '
 export function readSize(s) { const m = norm(s).match(/^(\d+(?:[.,]\d+)?)?\s*([a-z]+)?$/), u = m && m[2] && UN[m[2]]; return u ? { size: m[1] ? plata(m[1].replace('.', ',')) || 1 : 1, unit: u } : { size: 1, unit: 'un' }; }
 
 /* ventana: primero se dicta, después se revisa. ok(renglones) al confirmar */
-export function openDictado({ esc, fmt, toast, title = 'Dictar', label = 'Cargar', prices = true, ok }) {
+export function openDictado({ esc, fmt, toast, title = 'Dictar', label = 'Cargar', prices = true, match, loaded, ok }) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition, el = document.createElement('div'); let rows = [], rec = null, on = false, base = '', wake = 0;
   el.className = 'ov cdict'; el.innerHTML = `<div class="sheet" role="dialog" aria-label="${esc(title)}"><div class="sh-h"><h2>${esc(title)}</h2><button type="button" class="x" data-x aria-label="Cerrar">✕</button></div><div class="sh-b"></div><div class="sh-f"></div></div>`;
   const B = el.querySelector('.sh-b'), F = el.querySelector('.sh-f'), $ = s => el.querySelector(s);
@@ -99,23 +104,28 @@ export function openDictado({ esc, fmt, toast, title = 'Dictar', label = 'Cargar
   }
   // Si el navegador no avisa que terminó, se sigue igual
   const finish = () => { el.dataset.go = '1'; stop(); paintMic(); setTimeout(() => { if (el.isConnected && el.dataset.go) { delete el.dataset.go; review(); } }, 1500); };
-  const review = () => { const ta = $('textarea'), N = ta ? parseVoice(ta.value) : []; if (!N.length && !rows.length) { toast('No entendí ningún producto'); return; } rows = [...rows, ...N]; list(); };
+  // Reconoce cada renglón contra el stock y las listas; se puede cambiar en la vista previa
+  const spot = r => { if (!match || r.own) return; r.opts = r.name ? match(r) : []; r.pick = r.opts.findIndex(o => o.sure); };
+  const sel = r => !match || !r.opts || !r.opts.length ? '' : `<select class="csel cvm ${r.pick >= 0 ? 'on' : ''}" data-m aria-label="Qué producto es ${esc(r.name)}"><option value="-1">✍️ Como lo dije: ${esc(r.name)}</option>${r.opts.map((o, i) => `<option value="${i}"${i === r.pick ? ' selected' : ''}>${o.kind === 'stock' ? '📦 ' : '🏷️ '}${esc(o.name)}${o.kind === 'list' ? ` · ${esc(o.store)} ${fmt(o.p)}` : ''}</option>`).join('')}</select>`;
+  const review = () => { const ta = $('textarea'), N = ta ? parseVoice(ta.value) : []; if (!N.length && !rows.length) { toast('No entendí ningún producto'); return; } N.forEach(spot); rows = [...rows, ...N]; list(); };
   function talk() {
     B.innerHTML = `${SR ? '<button type="button" class="btn wide cmic" data-mic></button>' : ''}<textarea rows="5" aria-label="Lo que dictaste" placeholder="Papas 1 kilo a 1500, 2 leches La Serenísima 1 litro a 2400"></textarea>${SR ? '' : '<p class="mut">Tocá el cuadro y usá el micrófono del teclado.</p>'}`;
     F.innerHTML = `${rows.length ? '<button type="button" class="btn sec" data-back>Volver</button>' : ''}<button type="button" class="btn" data-see>Ver la lista</button>`; paintMic();
   }
   function list() {
-    B.innerHTML = `<div class="cvh"><span>Producto</span><span>Cant.</span><span>Medida</span>${prices ? '<span>Precio</span>' : ''}<span></span></div><div data-rows>${rows.map((r, i) => `<div class="cvr" data-i="${i}"><input type="text" data-f="name" value="${esc(r.name)}" aria-label="Producto"><input type="text" data-f="q" inputmode="decimal" value="${String(r.q).replace('.', ',')}" aria-label="Cantidad"><input type="text" data-f="z" value="${esc(fmtSize(r))}" placeholder="u" aria-label="Medida">${prices ? `<input type="text" data-f="p" inputmode="decimal" value="${r.p ? r.p.toLocaleString('es-AR', { maximumFractionDigits: 2 }) : ''}" placeholder="$" aria-label="Precio">` : ''}<button type="button" data-del aria-label="Quitar ${esc(r.name)}">✕</button></div>`).join('')}</div><button type="button" class="btn sec sm" data-more>🎤 Seguir dictando</button>`;
+    B.innerHTML = `<div class="cvh"><span>Producto</span><span>Cant.</span><span>Medida</span>${prices ? '<span>Precio</span>' : ''}<span></span></div><div data-rows>${rows.map((r, i) => `<div class="cvr" data-i="${i}"><input type="text" data-f="name" value="${esc(r.name)}" aria-label="Producto"><input type="text" data-f="q" inputmode="decimal" value="${String(r.q).replace('.', ',')}" aria-label="Cantidad"><input type="text" data-f="z" value="${esc(fmtSize(r))}" placeholder="u" aria-label="Medida">${prices ? `<input type="text" data-f="p" inputmode="decimal" value="${r.p ? r.p.toLocaleString('es-AR', { maximumFractionDigits: 2 }) : ''}" placeholder="$" aria-label="Precio">` : ''}<button type="button" data-del aria-label="Quitar ${esc(r.name)}">✕</button>${sel(r)}</div>`).join('')}</div><button type="button" class="btn sec sm" data-more>🎤 Seguir dictando</button>`;
     foot();
   }
   const foot = () => { const s = rows.reduce((a, r) => a + r.q * r.p, 0); F.innerHTML = `${prices && s ? `<div class="cvt">Total <b>${fmt(s)}</b></div>` : ''}<button type="button" class="btn" data-ok${rows.length ? '' : ' disabled'}>${label} (${rows.length})</button>`; };
-  el.addEventListener('input', e => { const c = e.target.closest('.cvr'); if (!c) return; const r = rows[+c.dataset.i], v = e.target.value, f = e.target.dataset.f; if (f === 'name') { r.name = v.trim(); return; } if (f === 'z') Object.assign(r, readSize(v)); else r[f] = Math.max(0, plata(v)); foot(); });
+  el.addEventListener('change', e => { const c = e.target.closest('.cvr'); if (!c) return; const r = rows[+c.dataset.i]; if (e.target.matches('[data-m]')) { r.pick = +e.target.value; r.own = 1; e.target.classList.toggle('on', r.pick >= 0); } else if (e.target.dataset.f === 'name') { r.own = 0; spot(r); const o = c.querySelector('[data-m]'); if (o) o.remove(); c.insertAdjacentHTML('beforeend', sel(r)); } });
+  if (match && loaded) loaded().then(() => { if (!el.isConnected || !$('[data-rows]') || el.contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName)) return; rows.forEach(spot); list(); });
+  el.addEventListener('input', e => { const c = e.target.closest('.cvr'); if (!c || e.target.matches('[data-m]')) return; const r = rows[+c.dataset.i], v = e.target.value, f = e.target.dataset.f; if (f === 'name') { r.name = v.trim(); return; } if (f === 'z') Object.assign(r, readSize(v)); else r[f] = Math.max(0, plata(v)); foot(); });
   el.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
     if ('x' in d) close(); else if ('mic' in d) { if (on) finish(); else { on = true; paintMic(); listen(); } }
     else if ('see' in d) { if (on) finish(); else review(); } else if ('back' in d) { stop(); list(); } else if ('more' in d) talk();
     else if ('del' in d) { rows.splice(+b.closest('.cvr').dataset.i, 1); if (rows.length) list(); else talk(); }
-    else if ('ok' in d) { const L = rows.filter(r => r.name && r.q > 0); if (!L.length) { toast('Revisá las cantidades'); return; } close(); ok(L); }
+    else if ('ok' in d) { const L = rows.filter(r => r.name && r.q > 0); if (!L.length) { toast('Revisá las cantidades'); return; } close(); ok(L.map(({ opts, pick, own, ...r }) => { const o = opts && opts[pick]; if (!o) return r; const z = r.unit === 'un' && r.size === 1; return { ...r, name: o.name, said: r.name, ...(o.pid ? { pid: o.pid } : { ean: o.ean, cat: o.cat, brand: o.brand, sid: o.sid, lp: o.p, ...(z ? { size: o.size, unit: o.unit } : {}) }) }; })); }
   });
   document.body.appendChild(el); document.body.classList.add('noscroll'); talk(); return el;
 }

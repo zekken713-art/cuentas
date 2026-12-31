@@ -74,3 +74,8 @@
 .cgrid .crow .mkpic{width:42px;height:42px;flex:none;border-radius:10px}.cgrid .crow .mkpic img{height:42px}.cgrid .crow .mkpic i{font-size:20px}
 .cgrid .cpr{flex:none;text-align:right;flex-direction:column;align-items:flex-end;gap:0;flex-wrap:nowrap;font-size:14px}.cgrid .cpr small{font-size:11px}
 .cgrid .cbox{position:static;flex:none;width:30px;height:30px;font-size:16px}
+.cstep button,.cadd1,.cbin{touch-action:manipulation;-webkit-user-select:none;user-select:none}.cadd1 .cstep button{width:42px;height:44px}.cadd1 .cstep .cplus{background:var(--grad);color:#fff}
+.ctall [data-prev]{display:none}.cprev .sh-b>*{display:none}.cprev .sh-b>[data-prev]{display:block}.cquit{border:0;background:none;color:var(--bad);font:inherit;font-weight:700;min-height:40px;padding:0 0 8px}
+.cgrp .cstep button:not(.cbin),.cadd1 .cstep button{background:var(--grad);color:#fff}
+.cload{display:flex;gap:6px;margin-bottom:10px}.cload .btn{flex:1 1 auto;padding:0 6px;min-height:42px;font-size:13px;white-space:nowrap}.cgrp .crow .cstep{margin-left:8px}
+.cvm{grid-column:1/-1;width:100%;min-height:38px;margin-top:4px;padding:6px 10px;font-size:13px;color:var(--mut)}.cvm.on{color:var(--ink);font-weight:600;border-color:var(--ok)}.ctotal small{font-weight:400;opacity:.8}
