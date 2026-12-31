@@ -1403,13 +1403,20 @@ function parseBvc(t) {
   const f = s.match(/VTO\.? ?FACTURA\s*:?\s*(\d{2}\/\d{2}\/\d{2,4})/i); if (f && !seen[iso(f[1])] && out.v.length) out.v.push({ due: iso(f[1]), amt: out.v[out.v.length - 1].amt });
   return out;
 }
+/* El PDF de BVC trae el texto desordenado: se ordena por posición (fila de arriba abajo, de izquierda a derecha) */
+async function pdfRows(bytes) {
+  const P = await import('https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs'); P.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
+  const d = await P.getDocument({ data: bytes }).promise, c = await (await d.getPage(1)).getTextContent(), it = c.items.filter(i => i.str.trim()).map(i => ({ s: i.str.trim(), x: i.transform[4], y: i.transform[5] })).sort((a, b) => b.y - a.y), rows = [];
+  it.forEach(i => { const r = rows.find(r => Math.abs(r.y - i.y) <= 3); if (r) r.c.push(i); else rows.push({ y: i.y, c: [i] }); });
+  return rows.map(r => r.c.sort((a, b) => a.x - b.x).map(i => i.s).join(' ')).join('\n');
+}
 async function bvcRefresh(x, force) {
   const c = SV_BVC[x.id]; if (svBusy[x.id] || (!force && c && Date.now() - c.t < 30 * 60000 && c.feed === x.feed)) return; svBusy[x.id] = 1;
   try {
     const r = await (await fetch(x.feed)).json(); if (!r || !r.ok) throw new Error((r && r.error) || 'sin respuesta');
     const done = (c && c.feed === x.feed && c.done) || {}, bills = []; let bad = 0;
     for (const f of r.files || []) {
-      let p = done[f.id]; if (!p) { try { const b = Uint8Array.from(atob(f.pdf), ch => ch.charCodeAt(0)); p = parseBvc(await fileText(new File([b], 'f.pdf', { type: 'application/pdf' }), '')); } catch (e) { p = { n: '', v: [] }; } if (p.v.length) done[f.id] = p; else bad++; }
+      let p = done[f.id]; if (!p) { try { const b = Uint8Array.from(atob(f.pdf), ch => ch.charCodeAt(0)); p = parseBvc(await pdfRows(b)); } catch (e) { p = { n: '', v: [] }; } if (p.v.length) done[f.id] = p; else bad++; }
       (p.v || []).forEach(v => bills.push({ id: 'bvc-' + (p.n || f.id) + '-' + v.due, kind: 'bill', svc: 'BVC', due: v.due, amt: v.amt, n: p.n }));
     }
     SV_BVC[x.id] = { t: Date.now(), feed: x.feed, done, bills, bad };
