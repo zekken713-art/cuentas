@@ -1454,7 +1454,9 @@ function svcState(x) {
   if (miss.length) return { ...st, k: 'debt', t: 'En deuda', s: `Falta pagar ${miss.map(mShort).join(', ')}` + (st.k === 'ok' ? '' : ' y la actual'), src: 'Según tu lista de facturas pagas' };
   return st;
 }
+let svSel = null, svTE = false;   // svSel: servicios elegidos (null = no se está eligiendo); svTE: editando los cuadros de estado
 function svcState0(x) {
+  if (x.pz) return { k: 'pz', t: 'En pausa', s: 'Pausado: no cuenta como deuda ni aviso', src: 'Lo pausaste vos', key: '', want: [] };
   const td = todayStr(), L = SV_LIVE[x.id], G = svcGroups(x), g = G[0], hh = t => { const d = new Date(t); return d.toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit' }) + ' ' + d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }); };
   if (L && !L.err && L.ref === x.ref) {
     const src = 'Consulta oficial de Camuzzi · ' + hh(L.t), f = (L.facs || []).slice().sort((a, b) => a.vto < b.vto ? -1 : 1);
@@ -1477,15 +1479,17 @@ let svFilter = '';
 function svcsHTML(nof) {
   const L = store.mine.filter(x => x.k === 'svcs'), P = id => SVC_PROV.find(p => p[0] === id) || SVC_PROV[5], td = todayStr();
   const ST = L.map(x => [x, svcState(x)]), n = k => k === 'all' ? ST.length : ST.filter(y => y[1].k === k).length;
-  const rank = { debt: 0, due: 1, chk: 2, none: 3, ok: 4 }; ST.sort((a, b) => rank[a[1].k] - rank[b[1].k]);
+  const rank = { debt: 0, due: 1, chk: 2, none: 3, ok: 4, pz: 5 }; ST.sort((a, b) => rank[a[1].k] - rank[b[1].k]);
   const card = ([x, st]) => { const p = P(x.prov), G = svcGroups(x), mine = x.own === myMail(), url = p[4] || (/^https:\/\//.test(x.url || '') ? x.url : '');
     const sub = [p[5], x.label ? '' : '', x.addr].filter(Boolean).join(' · ');
-    return `<details class="sv2 sv-${st.k}"><summary class="sv2h"><span class="svi">${p[1]}</span><span class="svt"><b>${esc(x.label && x.prov !== 'otro' ? p[2] + ' · ' + x.label : (x.label || p[2]))}${x.pv === false ? '' : ' <i>🔒</i>'}</b><small>${esc(st.s)}</small></span><span class="svp">${st.t}</span></summary>
+    return `<details class="sv2 sv-${st.k}${svSel && svSel.has(x.id) ? ' picked' : ''}"><summary class="sv2h" data-svid="${esc(x.id)}">${svSel ? `<i class="svck${svSel.has(x.id) ? ' on' : ''}">${svSel.has(x.id) ? '✓' : ''}</i>` : ''}<span class="svi">${p[1]}</span><span class="svt"><b>${esc(x.label && x.prov !== 'otro' ? p[2] + ' · ' + x.label : (x.label || p[2]))}${x.pv === false ? '' : ' <i>🔒</i>'}</b><small>${esc(st.s)}</small></span><span class="svp">${st.t}</span></summary>
 <div class="sv2b"><div class="sv2m">${esc(st.src || '')}</div>${st.k === 'chk' ? '<div class="sv2m">Revisar: la factura ya venció y no tengo ningún comprobante ni marca de pago. Si la pagaste, tocá “Pagué” o subí el comprobante.</div>' : ''}
-<div class="sv2a">${url ? `<a class="sbtn pri" href="${esc(url)}" target="_blank" rel="noopener" data-w="${esc(p[2])}"${x.ref ? ` data-cpa="${esc(x.ref)}"` : ''}>Pagar</a>` : ''}<button class="sbtn" data-svbill="${esc(x.id)}">＋ Cargar factura</button><button class="sbtn" data-svproof="${esc(x.id)}">📎 Comprobante</button>${mine ? `<button class="sbtn" data-svpaid="${esc(x.id)}">✓ Pagué</button>` : ''}${x.prov === 'camuzzi' ? `<button class="sbtn" data-svr="1" aria-label="Actualizar">↻</button>` : ''}</div>
+<div class="sv2a">${url ? `<a class="sbtn pri" href="${esc(url)}" target="_blank" rel="noopener" data-w="${esc(p[2])}"${x.ref ? ` data-cpa="${esc(x.ref)}"` : ''}>Pagar</a>` : ''}<button class="sbtn" data-svbill="${esc(x.id)}">＋ Cargar factura</button><button class="sbtn" data-svproof="${esc(x.id)}" aria-label="Comprobante" title="Comprobante">📎</button>${mine ? `<button class="sbtn" data-svpaid="${esc(x.id)}">✓ Pagué</button>` : ''}${x.prov === 'camuzzi' ? `<button class="sbtn" data-svr="1" aria-label="Actualizar">↻</button>` : ''}${mine ? `<button class="sbtn" data-svpz="${esc(x.id)}">${x.pz ? '▶ Reanudar' : '⏸ Pausar'}</button><button class="sbtn dng" data-svdel="${esc(x.id)}" aria-label="Eliminar servicio">🗑️</button>` : ''}</div>
 <div class="svd"><small class="mut">Datos e historial</small>${legCp(p[3], x.ref)}${x.mail ? `<small class="mut">✉️ ${esc(x.mail)}</small>` : ''}${G.length ? G.map(g => { const e = svcPaidEv(x, g.key, g.ids); return `<div class="lw">${li('noop', g.key, '🧾', dm(g.due) + (g.due2 ? ' · 2.º ' + dm(g.due2) : ''), e ? 'pagada' : g.due >= td ? 'por pagar' : 'sin comprobante', fmt(g.amt))}${e && e.f ? `<button class="lnk" data-view="${esc(e.f)}">Ver comprobante</button>` : ''}${mine && g.ids.some(i => (store.pays || []).some(p => p.id === i && p.sid === x.id)) ? `<button class="lnk" data-svbill="${esc(x.id)}" data-k="${esc(g.key)}">✏️ Corregir</button>` : ''}</div>`; }).join('') : `<p class="mut sm">Sin facturas guardadas todavía.</p>`}${mine ? `<button class="sbtn" data-sv="${esc(x.id)}">✏️ Editar servicio</button>` : ''}</div></div></details>`; };
-  const tile = (k, t) => `<${nof ? 'span' : 'button type="button" data-svf="' + k + '"'} class="sv-${k}${(svFilter === k || (k === 'all' && !svFilter)) && !nof ? ' on' : ''}">${n(k)}<small>${t}</small></${nof ? 'span' : 'button'}>`;
-  return (L.length ? `<div class="svsum">${tile('all', 'Todos')}${tile('debt', 'En deuda')}${tile('due', 'Por pagar')}${tile('chk', 'Revisar')}${tile('none', 'Sin datos')}${tile('ok', 'Al día')}</div>` : '') + ((svFilter && !nof ? ST.filter(y => y[1].k === svFilter) : ST).map(card).join('') || (svFilter && !nof ? '<p class="mut sm">No hay servicios en este estado.</p>' : '<p class="mut sm">Sumá tu luz, gas, internet o lo que pagues: elegís, ponés el número y listo.</p>'));
+  const TL = [['all', 'Todos'], ['debt', 'En deuda'], ['due', 'Por pagar'], ['chk', 'Revisar'], ['none', 'Sin datos'], ['ok', 'Al día'], ['pz', 'En pausa']], T = ui.svT || {}, hid = T.h || [], ord = T.o || [], te = svTE && !nof;
+  const tiles = TL.slice().sort((a, b) => { const i = ord.indexOf(a[0]), j = ord.indexOf(b[0]); return (i < 0 ? 99 : i) - (j < 0 ? 99 : j) || TL.indexOf(a) - TL.indexOf(b); }).filter(([k]) => te || (k === 'all' || !hid.includes(k)) && (k !== 'pz' || n('pz') > 0 || ST.some(y => y[1].k === 'pz')));
+  const tile = (k, t) => te ? `<span data-svt="${k}" class="sv-${k} svte${hid.includes(k) ? ' off' : ''}">${n(k)}<small>${t}</small>${k === 'all' ? '' : `<i data-svx="${k}">${hid.includes(k) ? '＋' : '✕'}</i>`}</span>` : `<${nof ? 'span' : 'button type="button" data-svf="' + k + '"'} class="sv-${k}${(svFilter === k || (k === 'all' && !svFilter)) && !nof ? ' on' : ''}">${n(k)}<small>${t}</small></${nof ? 'span' : 'button'}>`;
+  return (L.length ? `<div class="svsum${te ? ' svedit' : ''}">${tiles.map(([k, t]) => tile(k, t)).join('')}</div>${te ? '<div class="svhint">Tocá ✕ para sacar un cuadro y ＋ para volver a ponerlo. Arrastralos para moverlos. <button type="button" class="sbtn" data-svte="0">Listo</button></div>' : ''}` : '') + ((svFilter && !nof ? ST.filter(y => y[1].k === svFilter) : ST).map(card).join('') || (svFilter && !nof ? '<p class="mut sm">No hay servicios en este estado.</p>' : '<p class="mut sm">Sumá tu luz, gas, internet o lo que pagues: elegís, ponés el número y listo.</p>')) + (svSel && !nof ? `<div class="svbar"><b>${svSel.size} ${svSel.size === 1 ? 'elegido' : 'elegidos'}</b><button type="button" data-svb="paid">✓ Pagué</button><button type="button" data-svb="pause">⏸ Pausar</button><button type="button" data-svb="resume">▶</button><button type="button" data-svb="del">🗑️</button><button type="button" data-svb="off" aria-label="Cancelar">✕</button></div>` : '');
 }
 const svcBack = () => { if (ui.tab === 'servicios') { render(); svcRefresh(true); } else setTimeout(billsModal, 80); };
 const moneyOf = t => ((t || '').match(/\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2}/g) || []).map(m => parseFloat(m.replace(/\./g, '').replace(',', '.')));
@@ -1579,7 +1583,20 @@ function svcBillModal(sid, key) {
     }].filter(Boolean)
   });
 }
+function svcDo(kind) {
+  const L = store.mine.filter(x => x.k === 'svcs' && svSel && svSel.has(x.id)); if (!L.length) { toast('Elegí al menos un servicio'); return; }
+  const done = () => { svSel = null; render(); };
+  if (kind === 'del') { askDel(L.length === 1 ? (L[0].label || 'este servicio') : L.length + ' servicios', () => { L.forEach(x => backend.mineDel(x.id)); done(); }); return; }
+  if (kind === 'pause' || kind === 'resume') { Promise.all(L.map(x => backend.mineSet({ ...x, pz: kind === 'pause' }))).then(() => { toast(kind === 'pause' ? 'En pausa' : 'Reanudados'); done(); }).catch(() => toast('No se pudo guardar')); return; }
+  if (kind === 'paid') { const ym = todayStr().slice(0, 7); Promise.all(L.map(x => { const st = svcState(x), m = (st.key && /^\d{4}-\d\d/.test(st.key) ? st.key : todayStr()).slice(0, 7); return backend.mineSet({ ...x, pm: [...new Set([...(x.pm || []), m])], pf: x.pf || m }); })).then(() => { toast('Marcados como pagados'); done(); }).catch(() => toast('No se pudo guardar')); }
+}
 function svcClick(e) {
+  const sb = e.target.closest('[data-svb]'); if (sb) { const k = sb.dataset.svb; if (k === 'pick') svSel = svSel ? null : new Set(); else if (k === 'off') svSel = null; else { svcDo(k); return true; } render(); return true; }
+  if (svSel) { const h = e.target.closest('.sv2h[data-svid]'); if (h) { e.preventDefault(); const i = h.dataset.svid; svSel.has(i) ? svSel.delete(i) : svSel.add(i); render(); return true; } }
+  const tx = e.target.closest('[data-svx]'); if (tx) { const k = tx.dataset.svx, T = ui.svT || {}, h = T.h || []; ui.svT = { ...T, h: h.includes(k) ? h.filter(y => y !== k) : [...h, k] }; setUI(); render(); return true; }
+  if (e.target.closest('[data-svte]')) { svTE = false; render(); return true; }
+  const pz = e.target.closest('[data-svpz]'); if (pz) { const x = store.mine.find(v => v.id === pz.dataset.svpz); if (x) Promise.resolve(backend.mineSet({ ...x, pz: !x.pz })).then(() => { toast(x.pz ? 'Reanudado' : 'En pausa'); render(); }); return true; }
+  const dl = e.target.closest('[data-svdel]'); if (dl) { const x = store.mine.find(v => v.id === dl.dataset.svdel); if (x) askDel(x.label || 'este servicio', () => { backend.mineDel(x.id); render(); }); return true; }
   const fl = e.target.closest('[data-svf]'); if (fl) { svFilter = fl.dataset.svf === 'all' || svFilter === fl.dataset.svf ? '' : fl.dataset.svf; render(); return true; }
   const c = e.target.closest('[data-cp]'); if (c) { copyTxt(c.dataset.cp, c.dataset.w); return true; }
   const a = e.target.closest('[data-cpa]'); if (a) { copyTxt(a.dataset.cpa, 'Número'); return false; }
@@ -2071,7 +2088,7 @@ function lockModal() {
     }].filter(Boolean)
   });
 }
-function vServicios() { svcRefresh(); return `<div class="svtop"><h3 class="sub">Mis servicios</h3>${myRole() !== 'viewer' ? '<button class="btn sm" data-act="svc-new">＋ Agregar</button>' : ''}</div>${svcsHTML()}`; }
+function vServicios() { svcRefresh(); return `<div class="svtop"><h3 class="sub">Mis servicios</h3>${myRole() !== 'viewer' ? '<span class="svbtns"><button class="btn sm sec" data-svb="pick">☑ Elegir</button><button class="btn sm" data-act="svc-new">＋ Agregar</button></span>' : ''}</div>${svcsHTML()}`; }
 function tabsModal() {
   const ev = store.type === 'event', all = tabsFor0(ev).filter(x => x[0] !== 'mas'), hid = ui.tabH || [];
   openModal({
@@ -2087,6 +2104,16 @@ function profPick() {
     actions: [{ label: 'Cerrar', cls: 'sec', fn: () => { } }]
   });
 }
+(() => { let t = 0, g = null;   // mantener apretado: un cuadro de estado abre su edición; un servicio abre la selección
+  document.addEventListener('pointerdown', e => { clearTimeout(t); if (modalEl || ui.tab !== 'servicios') return;
+    const tl = e.target.closest('.svsum [data-svt]'); if (tl && svTE && tl.dataset.svt !== 'all' && !e.target.closest('[data-svx]')) { g = { el: tl, par: tl.parentNode }; tl.classList.add('drg'); return; }
+    const b = e.target.closest('.svsum button'), h = e.target.closest('.sv2h[data-svid]'); if (!b && !h) return;
+    t = setTimeout(() => { window.__sw = true; setTimeout(() => { window.__sw = false; }, 700); if (b) svTE = true; else if (!svSel) svSel = new Set([h.dataset.svid]); render(); }, 500); });
+  document.addEventListener('pointermove', e => { if (!t && !g) return; if (g) { const o = document.elementFromPoint(e.clientX, e.clientY), tg = o && o.closest('.svsum [data-svt]'); if (tg && tg !== g.el && tg.dataset.svt !== 'all') { const k = [...g.par.children], i = k.indexOf(g.el), j = k.indexOf(tg); g.par.insertBefore(g.el, j < i ? tg : tg.nextSibling); } } else if (Math.abs(e.movementX) + Math.abs(e.movementY) > 6) clearTimeout(t); });
+  const up = () => { clearTimeout(t); if (!g) return; const o = [...g.par.children].map(c => c.dataset.svt).filter(Boolean); g.el.classList.remove('drg'); g = null; ui.svT = { ...(ui.svT || {}), o }; setUI(); window.__sw = true; setTimeout(() => { window.__sw = false; }, 300); };
+  document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
+  document.addEventListener('contextmenu', e => { if (e.target.closest('.svsum, .sv2h')) e.preventDefault(); });
+})();
 document.addEventListener('click', e => { if (modalEl && modalEl.contains(e.target)) return; if (svcClick(e)) return; const b = e.target.closest('[data-sv]'); if (b) svcModal(b.dataset.sv); });
 /* Mantener apretada una pestaña de abajo para moverla */
 { let dg = null, dgEnd = 0;
