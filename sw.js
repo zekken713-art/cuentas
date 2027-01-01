@@ -1,4 +1,4 @@
-const CACHE='cuentas-v31';
+const CACHE='cuentas-v32';
 const SHELL=['./','index.html','app.js','compras.js','precios.js','dictado.js','tickets.js','ofertas.js','precios.css','style.css','compras.css','tema.css','firebase-config.js','manifest.webmanifest'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE&&k!=='cuentas-nt').map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
@@ -31,3 +31,10 @@ self.addEventListener('periodicsync',e=>{if(e.tag==='svc-due')e.waitUntil(ntChec
 self.addEventListener('message',e=>{const d=e.data||{};if(d.t==='check')e.waitUntil(ntCheck());if(d.t==='reset')e.waitUntil((async()=>{const s=(await ntJson('sent'))||{};for(const k of Object.keys(s))if(!d.cat||k.startsWith(d.cat+'|'))delete s[k];await ntPut('sent',s)})())});
 self.addEventListener('notificationclick',e=>{e.notification.close();const dt=e.notification.data||{},id=dt.id||'',cat=dt.cat||'svc',t=e.action==='paid'?'paid':'go',u='./?'+(t==='paid'?'paid='+encodeURIComponent(id):'go='+cat);
   e.waitUntil(self.clients.matchAll({type:'window',includeUncontrolled:true}).then(cs=>{const c=cs[0];if(c){c.postMessage({t,id,cat});return c.focus()}return self.clients.openWindow(u)}))});
+
+/* Aviso que llega del servidor (app cerrada): se muestra igual que el local y se anota como enviado para no repetirlo */
+self.addEventListener('push',e=>{let j={};try{j=e.data.json()}catch(x){}const d=j.data||j.notification||j;
+  e.waitUntil((async()=>{const o={tag:d.tag||undefined,icon:'icons/icon-192.png',badge:'badge-96.png',body:d.body||'',data:{id:d.id||'',cat:d.cat||'svc'}};
+    if(d.cat==='svc'&&d.act==='1')o.actions=[{action:'paid',title:'✓ Pagué'}];
+    if(d.tag){const s=(await ntJson('sent'))||{};s[d.tag]=ymd(new Date());await ntPut('sent',s)}
+    await self.registration.showNotification(d.title||'Cuentas',o)})())});
