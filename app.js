@@ -239,9 +239,10 @@ function applyTheme() {
   r.style.setProperty('--b', cOf('B').col || S().colorB || '#d9468f');
   const bg = theme.mode === 'dark' ? shade(theme.bg, -0.88) : theme.bg;
   r.style.setProperty('--bg', bg);
-  const gl = theme.mode === 'dark' ? ['rgba(13,148,136,.22)', 'rgba(245,184,61,.10)'] : ['rgba(13,148,136,.20)', 'rgba(245,184,61,.22)'];
-  document.body.style.backgroundImage = `radial-gradient(circle at 100% 0,${gl[0]},transparent 420px),radial-gradient(circle at 0 100%,${gl[1]},transparent 460px),linear-gradient(180deg,color-mix(in srgb,var(--accent) 10%,var(--bg)),var(--bg) 70%),${patternSVG()}`;
-  document.body.style.backgroundSize = `auto,auto,auto,${num(theme.patSize) || 70}px`;
+  // Fondo con color: manchas suaves que salen del color elegido, sobre el color de fondo del tema
+  const dk = theme.mode === 'dark', mx = (c, p) => `color-mix(in srgb,${c} ${p}%,transparent)`, blobs = dk ? [['100% 0', 'var(--accent)', 42, 480], ['0 30%', '#7c5cff', 26, 420], ['100% 70%', '#e0567f', 18, 420], ['0 100%', '#f5b83d', 16, 440]] : [['100% 0', 'var(--accent)', 62, 520], ['0 28%', '#7c5cff', 34, 440], ['100% 66%', '#ff7a6b', 32, 440], ['0 100%', '#ffb627', 48, 480]];
+  document.body.style.backgroundImage = [...blobs.map(([at, c, p, r]) => `radial-gradient(circle at ${at},${mx(c, p)},transparent ${r}px)`), patternSVG(), `linear-gradient(170deg,color-mix(in srgb,var(--accent) ${dk ? 14 : 30}%,var(--bg)),color-mix(in srgb,#7c5cff ${dk ? 8 : 16}%,var(--bg)) 55%,color-mix(in srgb,#ffb627 ${dk ? 5 : 22}%,var(--bg)))`].filter(Boolean).join(',');
+  document.body.style.backgroundSize = `auto,auto,auto,auto,${num(theme.patSize) || 70}px,auto`;
   document.body.style.backgroundAttachment = 'fixed';
   const tc = document.querySelector('meta[name=theme-color]'); if (tc) tc.content = theme.accent;
   document.title = S().title || 'Cuentas';
