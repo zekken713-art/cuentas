@@ -289,7 +289,7 @@ export function initCompras(ctx) {
     ctx.precios.admin() + '';
   function view(mod) {
     const t = mod === 'menu' ? 'm-' + mTab() : tabNow(); ctx.precios.warm();
-    return `<div class="cmp ${['c', 'e', 'd'].filter(a => !ctx.can(a)).map(a => 'n' + a).join(' ')}">${{ stock: vStock, falta: vFalta, compras: vCompras, precios: ctx.precios.view, ajustes: vAjustes, 'm-semana': vMenu, 'm-platos': vPlatos, 'm-falta': vMenuBuy }[t]()}${['stock', 'compras', 'm-platos'].includes(t) ? `<button class="fab" data-cmp="${{ stock: 'new', compras: 'buy', 'm-platos': 'dish' }[t]}" aria-label="Agregar">＋</button>` : ''}${ctx.can('c') && (['stock', 'compras', 'falta'].includes(t) || (t === 'precios' && ctx.precios.isHome())) ? `<button class="cia ${['stock', 'compras'].includes(t) ? '' : 'solo'}" data-cmp="ia" data-k="${t}"><i>✨</i><span><b>Cargar con IA</b><small>${ctx.precios.aiOn() ? 'Tickets, ofertas o facturas' : 'Tickets o facturas'}</small></span></button>` : ''}</div>`;
+    return `<div class="cmp ${['c', 'e', 'd'].filter(a => !ctx.can(a)).map(a => 'n' + a).join(' ')}">${{ stock: vStock, falta: vFalta, compras: vCompras, precios: ctx.precios.view, ajustes: vAjustes, 'm-semana': vMenu, 'm-platos': vPlatos, 'm-falta': vMenuBuy }[t]()}${['stock', 'compras', 'm-platos'].includes(t) ? `<button class="fab" data-cmp="${{ stock: 'new', compras: 'buy', 'm-platos': 'dish' }[t]}" aria-label="Agregar">＋</button>` : ''}${ctx.can('c') && (['stock', 'compras', 'falta'].includes(t) || (t === 'precios' && ctx.precios.isHome())) ? `<button class="cia ${['stock', 'compras'].includes(t) ? '' : 'solo'}" data-cmp="ia" data-k="${t}"><i>✨</i><span><b>Cargar con IA</b><small>${ctx.precios.aiOn() ? 'Tickets, ofertas y listas' : 'Tickets o facturas'}</small></span></button>` : ''}</div>`;
   }
 
   /* ---------- menú ---------- */
@@ -449,7 +449,9 @@ export function initCompras(ctx) {
   // Stock por voz: lo nuevo se agrega y lo que ya estaba queda con la cantidad dictada
   const talk = o => openDictado({ esc, fmt, toast, match: x => ctx.precios.guess(x), loaded: () => ctx.precios.rest(), ...o });
   const sayStock = () => talk({
-    title: 'Dictar el stock', label: 'Cargar al stock', ok: L => {
+    title: 'Dictar el stock', label: 'Cargar al stock', ok: addStock
+  });
+  function addStock(L) {
       const ops = [], seen = new Map();
       L.forEach(x => {
         const k = norm(x.name), pr = x.p || x.lp || 0, last = pr ? { last: { p: pr, d: today(), size: x.size, unit: x.unit } } : {}; if (seen.has(k)) { const o = seen.get(k); o.qty = r3((o.qty || 0) + x.q); return; }
@@ -458,8 +460,7 @@ export function initCompras(ctx) {
         else { const o = { id: uid(), name: x.name, mode: 'n', qty: x.q, min: 1, cat: x.cat || '', brand: x.brand || '', ean: x.ean || '', place: x.sid ? ctx.precios.placeOf(x.sid) : '', size: x.size, unit: x.unit, ...last }; seen.set(k, o); ops.push(['set', 'prods', o]); }
       });
       for (let i = 0; i < ops.length; i += 400) commit(ops.slice(i, i + 400)); toast(`${ops.length} cargados`);
-    }
-  });
+  }
   function pasteModal() {
     openModal({
       title: 'Pegar una lista',
@@ -641,5 +642,5 @@ export function initCompras(ctx) {
     if (!e.target.matches('[data-cmpf=want]')) return; e.preventDefault(); const i = e.target.querySelector('input'), name = i.value.trim(); if (!name) return; i.blur();
     want(name);
   });
-  return { view, nav, buy: buyModal, toBuy: () => P().filter(missing).length };
+  return { view, nav, buy: buyModal, addStock, toBuy: () => P().filter(missing).length };
 }

@@ -457,3 +457,9 @@ details.svd{margin-top:10px;background:transparent}details.svd summary{font-size
 .vwl.vw:not(.v0) .sv2[open]>summary,.vwl.vw.v1:not(.v0) .sv2>summary{flex-direction:row;align-items:center}
 .vwl.vw:not(.v0) .sv2 .svt{width:100%}.vwl.vw:not(.v0) .sv2 .svt b{font-size:var(--fn)!important}.vwl.vw:not(.v0) .sv2 .svt small{font-size:var(--fs)!important;white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}.vwl.vw:not(.v0) .sv2 .svp{align-self:flex-start;font-size:var(--fs)}
 .vwl.vw.v4:not(.v0) .sv2 .svt small,.vwl.vw.v5:not(.v0) .sv2 .svt small{display:none}.vwl.vw.v5:not(.v0) .sv2 .svi{width:26px!important;height:26px!important;font-size:14px!important}
+
+/* v38 servicios: cargar factura con íconos, despliegue suave */
+.scanrow{display:flex;gap:12px;margin:4px 0 10px}.scanb{position:relative;flex:1;min-height:76px;display:grid;place-items:center;border-radius:20px;background:linear-gradient(135deg,color-mix(in srgb,var(--accent,#5b6cf0) 16%,var(--card)),var(--card));box-shadow:0 2px 12px rgba(30,30,70,.1);cursor:pointer;overflow:hidden;-webkit-tap-highlight-color:transparent}.scanb i{font-style:normal;font-size:34px}.scanb input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}.scanb:active{transform:scale(.97)}
+.scanrow.big .scanb{min-height:120px}.scanrow.big .scanb i{font-size:48px}.scanmsg{text-align:center;font-size:22px;min-height:26px;color:var(--mut)}.ov.busy .scanb{opacity:.4;pointer-events:none}
+.sv2.svan .sv2b{animation:svIn .32s ease-out}@keyframes svIn{from{opacity:0;transform:translateY(-6px)}}
+.sv2>summary{-webkit-tap-highlight-color:transparent}

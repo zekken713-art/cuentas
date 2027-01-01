@@ -1,6 +1,8 @@
 // Categoría "Precios" de Compras: proveedores, productos de cada tienda y la lista que pasa a "Registrar compra".
 import { norm, plata, need, missing as lacking, holdDrag } from './compras.js';
 import { openOffers, offerCard, perKg, kindOf } from './ofertas.js';
+import { openLista, pack, unpack } from './listas.js';
+import { alike } from './tickets.js';
 import { openDictado, fmtSize } from './dictado.js';
 
 const RAW = 'https://raw.githubusercontent.com/zekken713-art/cuentas/precios/';
@@ -237,9 +239,11 @@ export function initPrecios(ctx) {
       if (!(l.p > 0)) return; const pr = (store.prods || []).find(p => p.id === l.pid), bc = [l.bc, pr && pr.ean].find(x => /^\d{8,14}$/.test(x || '')) || '', n = full(l.name, l), k = bc || 'm' + norm(n);
       if (!o.has(k)) o.set(k, [k, n, l.p, l.pl > l.p + .5 ? l.pl : 0, l.unit === 'kg' && (l.size || 1) === 1 ? 1 : 0, '', -1, -1, { d: b.date, p: l.p, on: true }, '']);
     }));
+    // La lista cargada por foto o PDF: manda lo más nuevo entre eso y lo pagado
+    const lp = (places().find(p => p.id === m.pid) || {}).lp; if (lp) unpack(lp).forEach(x => { const k = x.bc || 'm' + norm(x.name), y = o.get(k); if (!x.p || (y && y[8].d >= lp.d)) return; o.set(k, [k, x.name, x.p, 0, x.u === 'kg' ? 1 : 0, '', -1, -1, { d: lp.d, p: x.p, on: true, li: 1, c: x.cat }, '']); });
     return [...o.values()].sort((a, b) => a[1].localeCompare(b[1], 'es'));
   }
-  const sig = m => { let n = 0, t = 0, d = ''; if (m.pid) for (const b of store.buys || []) if (b.place === m.pid) { n++; if (b.date > d) d = b.date; for (const l of b.lines || []) t += (l.p || 0) * (n + 1) + (l.name || '').length + (l.bc ? 7 : 0); } return [m.pid, n, r3(t), d, (store.prods || []).length, ...KNOWN.map(k => (L[k.id] || {}).d || '')].join('|'); };
+  const sig = m => { let n = 0, t = 0, d = ''; if (m.pid) for (const b of store.buys || []) if (b.place === m.pid) { n++; if (b.date > d) d = b.date; for (const l of b.lines || []) t += (l.p || 0) * (n + 1) + (l.name || '').length + (l.bc ? 7 : 0); } const lp = (places().find(p => p.id === m.pid) || {}).lp; return [m.pid, lp ? lp.d + lp.t.length + ':' + lp.t.slice(0, 60) : '', n, r3(t), d, (store.prods || []).length, ...KNOWN.map(k => (L[k.id] || {}).d || '')].join('|'); };
   const EF = {}, NONE = { rows: [], cats: [], brands: [], ix: index([]), by: new Map() };
   // Lista de la tienda con lo pagado encima. Se rearma solo si cambió algo.
   function eff(m) {
@@ -255,9 +259,10 @@ export function initPrecios(ctx) {
       }
       // No está en su web: se suma, con la foto y el rubro de otra tienda si la tiene
       const n = [...r]; for (const o of KNOWN) { const a = L[o.id]; if (!a || !a.rows || o.id === m.id) continue; const y = match(r, a.ix); if (!y) continue; n[9] = pic(o, y); const c = a.cats[y[6]]; if (c) { n[6] = cats.findIndex(q => q[0] === c[0] && q[1] === c[1]); if (n[6] < 0) n[6] = cats.push(c) - 1; } break; }
+      if (n[6] < 0 && r[8].c) { n[6] = cats.findIndex(q => q[0] === r[8].c); if (n[6] < 0) n[6] = cats.push([r[8].c, '']) - 1; }
       add.push(n);
     });
-    const rows = [...base.rows.map(r => set.get(r[0]) || r), ...add], v = !P.length ? base : { rows, cats, brands: base.brands, ix: patch(base.ix, set, add), by: new Map(rows.map(r => [r[0], r])), n: P.length };
+    const rows = [...base.rows.map(r => set.get(r[0]) || r), ...add], v = !P.length ? base : { rows, cats, brands: base.brands, ix: patch(base.ix, set, add), by: new Map(rows.map(r => [r[0], r])), n: P.filter(r => !r[8].li).length };
     EF[m.id] = { k, l: l.rows, v }; return v;
   }
   const ixOf = m => (eff(m) || {}).ix;
@@ -271,7 +276,7 @@ export function initPrecios(ctx) {
   function source(m, noBrand) {
     const l = eff(m), ix = l && l.ix; if (!ix) return [];
     const C = l.cats || [], b = noBrand || !F.brand ? -1 : (l.brands || []).indexOf(F.brand);
-    return find(ix, F.q, F.top || F.of || F.mine || b >= 0 ? r => (!F.mine || r[8]) && (!F.of || r[3] > r[2]) && (!F.top || (C[r[6]] && C[r[6]][0] === F.top && (!F.sub || C[r[6]][1] === F.sub))) && (b < 0 || r[7] === b) : null, true);
+    return find(ix, F.q, F.top || F.of || F.mine || b >= 0 ? r => (!F.mine || (r[8] && !r[8].li)) && (!F.of || r[3] > r[2]) && (!F.top || (C[r[6]] && C[r[6]][0] === F.top && (!F.sub || C[r[6]][1] === F.sub))) && (b < 0 || r[7] === b) : null, true);
   }
 
   /* ---------- vistas ---------- */
@@ -280,7 +285,7 @@ export function initPrecios(ctx) {
   function card(m, r, O, I) {
     const x = (I || items(m)).find(c => c.k === r[0]), off = r[3] > r[2] ? Math.round((1 - r[2] / r[3]) * 100) : 0, name = esc(r[1]), ch = cheaper(m, r, O || others(m)), ph = photo(pic(m, r), catOf(m, r)[0]);
     return `<article class="mkc" data-mkc="${esc(r[0])}">${off ? `<i class="mkoff">−${off}%</i>` : ''}${m.item && r[5] ? `<a href="${esc(m.item(r[0], r[1]))}" target="_blank" rel="noopener" aria-label="Ver ${name} en su página">${ph}</a>` : ph}
-      <div class="mkb"><div class="mkp"><b>${fmt(r[2])}</b>${r[4] ? '<small>/kg</small>' : ''}${off ? `<s>${fmt(r[3])}</s>` : ''}</div><div class="mkt">${name}</div>${r[8] ? `<small class="mkpd">🧾 ${r[8].on ? 'Pagado' : 'Pagaste ' + fmt(r[8].p)} el ${dm(r[8].d)}</small>` : ''}${gone(m, r[0])}
+      <div class="mkb"><div class="mkp"><b>${fmt(r[2])}</b>${r[4] ? '<small>/kg</small>' : ''}${off ? `<s>${fmt(r[3])}</s>` : ''}</div><div class="mkt">${name}</div>${r[8] ? `<small class="mkpd">${r[8].li ? `📄 ${r[8].on ? 'Lista' : 'Su lista: ' + fmt(r[8].p)}` : `🧾 ${r[8].on ? 'Pagado' : 'Pagaste ' + fmt(r[8].p)}`} ${r[8].li ? 'del' : 'el'} ${dm(r[8].d)}</small>` : ''}${gone(m, r[0])}
       ${ch ? `<button class="mkch" data-prc="go" data-k="${esc(ch.o.id)}" data-n="${esc(ch.r[1])}" title="${esc(ch.r[1])}" aria-label="Más barato en ${esc(short(ch.o))}: ${fmt(ch.r[2])}"><i>💡</i><span> ${esc(short(ch.o))} <b>${fmt(ch.r[2])}</b>${dt(ch.r)}</span></button>` : ''}</div>
       ${!canAdd() ? '' : x ? stepper(x, r[0]) : `<button class="mkadd" data-prc="add" data-k="${esc(r[0])}" aria-label="Sumar ${name} a mi lista">＋</button>`}</article>`;
   }
@@ -297,7 +302,7 @@ export function initPrecios(ctx) {
   const perU = (n, p, kg) => { if (kg) return ['kg', p]; const z = parts(n).z.match(/^(\d+)(g|ml)$/); return z && +z[1] > 0 ? [z[2] === 'g' ? 'kg' : 'l', Math.round(p / z[1] * 1000)] : ['', p]; };
   function compare(q) {
     const E = [], take = (m, loose) => {
-      const e = eff(m), l = L[m.id] || {}, out = []; if (e && e.ix) { const k = rank(e.ix, q), R = (k.full.length || !loose ? k.full : k.part.slice(0, 3).map(x => x[1])).slice(0, 12).filter(r => r[2] > 0 && !(l.off && l.off.has(r[0]))); R.forEach(r => { const [u, v] = perU(r[1], r[2], r[4]), b = r[8]; out.push({ m, n: r[1], p: r[2], u, v, s: b && b.on ? `🧾 Pagaste el ${dm(b.d)}` : `Precio de lista${b ? ` · 🧾 pagaste ${fmt(b.p)} el ${dm(b.d)}` : ''}`, kg: r[4] }); }); }
+      const e = eff(m), l = L[m.id] || {}, out = []; if (e && e.ix) { const k = rank(e.ix, q), R = (k.full.length || !loose ? k.full : k.part.slice(0, 3).map(x => x[1])).slice(0, 12).filter(r => r[2] > 0 && !(l.off && l.off.has(r[0]))); R.forEach(r => { const [u, v] = perU(r[1], r[2], r[4]), b = r[8]; out.push({ m, n: r[1], p: r[2], u, v, s: b && b.li ? `📄 Lista del ${dm(b.d)}` : b && b.on ? `🧾 Pagaste el ${dm(b.d)}` : `Precio de lista${b ? ` · 🧾 pagaste ${fmt(b.p)} el ${dm(b.d)}` : ''}`, kg: r[4] }); }); }
       const O = offersOf(m); if (O.length) { const H = new Set(find(index(O.map(o => [o.id, [o.name, ...(o.items || [])].join(' '), 0, 0, 0])), q).map(r => r[0])); O.filter(o => H.has(o.id)).forEach(o => { const k = perKg(o), combo = (o.items || []).length > 0; out.push({ m, n: o.name, p: o.p, u: combo ? 'x' : k ? 'kg' : '', v: k || o.p, s: `${combo ? '🎁 Combo' : '🔥 Oferta'}${o.d ? ` del ${dm(o.d)}` : ''}`, kg: o.u === 'kg' }); }); }
       const by = (a, b) => (a.u === 'x') - (b.u === 'x') || !a.p - !b.p || a.v - b.v; return out.sort(by).slice(0, 3);
     };
@@ -346,16 +351,17 @@ export function initPrecios(ctx) {
   const hand = '<form class="cquick mkhand" data-prcf><input type="text" name="n" placeholder="Anotar algo más" aria-label="Producto" autocomplete="off"><input type="text" name="p" inputmode="decimal" placeholder="Precio" aria-label="Precio"><button type="button" class="btn sec" data-prc="say" aria-label="Dictar">🎤</button><button class="btn" aria-label="Sumar a mi lista">＋</button></form>';
   const offersOf = m => (places().find(p => p.id === m.pid) || {}).offers || [];
   const vOffers = m => { const O = offersOf(m); return O.length ? `<div class="ofb"><h4>🔥 Precios y ofertas${canBuy() ? '<button class="btn sec sm" data-prc="of-edit">✏️ Editar</button>' : ''}</h4>${O.map(o => offerCard(o, { esc, fmt, edit: canBuy(), add: canAdd() && (y => !items(m).some(x => x.k === 'of' + y.id)) })).join('')}</div>` : !m.file && canBuy() ? '<button class="btn sec wide mkus" data-prc="of-edit">🔥 Cargar sus precios u ofertas</button>' : ''; };
-  // Lector de ofertas: el puente propio (settings.live) le pasa la foto a la IA; la clave vive allá
-  async function readOffers(file) {
-    const u = S().live; if (!u) throw new Error('puente'); const url = URL.createObjectURL(file); let img; try { const i = new Image(); i.src = url; await i.decode(); const k = Math.min(1, 1800 / Math.max(i.width, i.height)), c = document.createElement('canvas'); c.width = Math.round(i.width * k); c.height = Math.round(i.height * k); c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); img = c.toDataURL('image/jpeg', .88).split(',')[1]; } finally { URL.revokeObjectURL(url); }
-    const c = new AbortController(), t = setTimeout(() => c.abort(), 90000); try { const r = await fetch(`${u}${u.includes('?') ? '&' : '?'}s=ofertas`, { method: 'POST', body: img, signal: c.signal, credentials: 'omit' }), j = await r.json(); if (!j.ok) throw new Error(j.error); return j; } finally { clearTimeout(t); }
-  }
   const aiOn = () => !!(S().live && S().ai !== 0), loadOffers = (pl, pre) => openOffers({ edit: pl, pre, photo: pl && aiOn() && (() => ctx.ia({ pid: pl.id, name: pl.name })), openModal, toast, esc, fmt, uid, places, saveOffers: (id, neu, offers) => { seal(); const p = id ? places().find(x => x.id === id) : { id: uid(), every: 0, name: neu.name, ...(neu.cat ? { cat: neu.cat } : {}) }; S().places = id ? places().map(x => x === p ? { ...x, offers, ...(neu.ren ? { name: neu.name } : {}) } : x) : [...places(), { ...p, offers }]; choose(p.id, true); const m = provs().find(x => x.pid === p.id); if (m) keep({ m: m.id, v: '' }); ctx.backend().saveSettings(); render(); } });
+  // Lista larga leída de una foto o PDF: se guarda compacta en el lugar y se ve como catálogo de esa tienda
+  const loadList = (pl, pre) => openLista({ edit: pl, pre, openModal, toast, esc, places, addStock: L => ctx.addStock(L), saveList: (id, neu, rows, wipe) => {
+    const p = id ? places().find(x => x.id === id) : { id: uid(), every: 0, name: neu.name, ...(neu.cat ? { cat: neu.cat } : {}) }, d = (pre && pre.date) || (pl && pl.lp && pl.lp.d) || day(new Date()), N = new Set(rows.map(x => norm(x.name))), lp = rows.length ? pack([...rows, ...(wipe ? [] : unpack(p.lp).filter(x => !N.has(norm(x.name))))], d) : null;
+    const np = { ...p }; if (lp) np.lp = lp; else delete np.lp; const all = id ? places().map(x => x === p ? np : x) : [...places(), np]; if (JSON.stringify({ ...S(), places: all }).length > 6e5) { toast('Hay demasiadas listas guardadas. Borrá alguna vieja.'); return false; }
+    seal(); S().places = id ? S().places.map(x => x.id === id ? np : x) : [...places(), np]; choose(p.id, true); const m = provs().find(x => x.pid === p.id); if (m) keep({ m: m.id, v: '' }); ctx.backend().saveSettings(); render(); } });
   const editOffers = id => { const m = provs().find(x => x.id === id); if (!m) return; const pid = placeOf(id); loadOffers(places().find(p => p.id === pid)); };
+  const lpOf = m => (places().find(p => p.id === m.pid) || {}).lp, vList = m => { const l = lpOf(m); return l ? `<button class="lilk" data-prc="li-edit"${canBuy() ? '' : ' disabled'}>📄 <b>Su lista</b><span>${l.t.split('\n').length} precios · ${dm(l.d)}</span></button>` : ''; };
   function vStore(m) {
     const pk = F.pick && items(m).find(x => x.k === F.pick);
-    return head(m, '') + (pk ? `<div class="mksave">Elegí cuál llevar: <b>${esc(pk.n)}</b></div>` : '') + (!m.file && canAdd() ? hand : '') + vOffers(m) +
+    return head(m, '') + (pk ? `<div class="mksave">Elegí cuál llevar: <b>${esc(pk.n)}</b></div>` : '') + (!m.file && canAdd() ? hand : '') + vOffers(m) + vList(m) +
       (m.file || paid(m).length ? `<input type="text" class="csearch" data-prcq value="${esc(F.q)}" placeholder="🔍 ¿Qué producto buscás?" aria-label="Buscar producto" autocomplete="off">` : '') + `<div data-mkf>${filters(m)}</div><div data-prcr>${results(m)}</div><div data-mkcart>${cartBar(m)}</div>`;
   }
   // Lo que se compró en esta tienda dos veces o más (o en la única compra) y todavía no está en la lista
@@ -460,7 +466,7 @@ export function initPrecios(ctx) {
     add: b => { const m = mk(), k = b.dataset.k, r = rowOf(m, k); if (!r) return; const pk = F.pick && items(m).find(x => x.k === F.pick);
       if (pk) { putCart(m, [...cart(m).filter(x => x.k !== pk.k && x.k !== k && (!pk.pid || x.pid !== pk.pid)), { ...item(r, pk.q), ...(pk.pid ? { pid: pk.pid } : {}) }]); reset({ pick: '' }); setSt({ v: 'lista' }); window.scrollTo(0, 0); return; }
       addItem(m, item(r, 1)); changed(k); },
-    less: b => change(b.dataset.k, -1), more: b => change(b.dataset.k, 1), 'new-m': () => edit(), 'edit-m': b => edit(b.dataset.k), 'pick-m': () => pick(), 'of-edit': () => { const m = mk(); if (m) editOffers(m.id); }, 'menu-m': b => menuM(b.dataset.k), grp: b => { C.g = b.dataset.k; render(); }, 'of-add': b => { const m = mk(), o = offersOf(m).find(x => x.id === b.dataset.k); if (o) { addItem(m, { k: 'of' + o.id, n: o.name + (o.items.length && !o.pick ? ` (${o.items.join(', ')})`.slice(0, 160) : ''), p: o.p, q: 1, ...(o.u === 'kg' ? { kg: 1 } : {}) }); toast('En tu lista'); render(); } },
+    'li-edit': () => { const m = mk(), p = m && places().find(x => x.id === m.pid); if (p && canBuy()) loadList(p); }, less: b => change(b.dataset.k, -1), more: b => change(b.dataset.k, 1), 'new-m': () => edit(), 'edit-m': b => edit(b.dataset.k), 'pick-m': () => pick(), 'of-edit': () => { const m = mk(); if (m) editOffers(m.id); }, 'menu-m': b => menuM(b.dataset.k), grp: b => { C.g = b.dataset.k; render(); }, 'of-add': b => { const m = mk(), o = offersOf(m).find(x => x.id === b.dataset.k); if (o) { addItem(m, { k: 'of' + o.id, n: o.name + (o.items.length && !o.pick ? ` (${o.items.join(', ')})`.slice(0, 160) : ''), p: o.p, q: 1, ...(o.u === 'kg' ? { kg: 1 } : {}) }); toast('En tu lista'); render(); } },
     go: b => { reset({ m: b.dataset.k, q: b.dataset.n || F.q, pick: '' }); setSt({ m: b.dataset.k, v: '' }); window.scrollTo(0, 0); },
     swap: b => {
       const m = mk(), x = items(m).find(c => c.k === b.dataset.k), r0 = x && rowOf(m, x.k), ch = x && cheaper(m, r0 ? [r0[0], r0[1], now(m, x), 0, r0[4]] : [x.k, x.n, now(m, x), 0, x.kg ? 1 : 0], others(m)); if (!ch) return;
@@ -532,5 +538,5 @@ export function initPrecios(ctx) {
     return [...out, ...L1.sort((p, q) => q.sure - p.sure).slice(0, 8)];
   };
   const placeOf = id => { const m = get(id); if (!m) return ''; if (m.pid) return m.pid; const p = { id: uid(), name: m.name, every: 0, ...(m.like ? { src: m.id } : {}) }; seal(); S().places = [...places(), p]; ctx.backend().saveSettings(); return p.id; };
-  return { vwBar, vwCls, vwAt, aiOn, readOffers, loadOffers, storeAny, isHome: () => !get(st().m), seal, user: f => { user = f; }, myPlaces, pick, view, admin, edit, stores, ready, rest, guess, search, catsFor, placeOf, openList, known, storeOf, photo: prodPhoto, warm: () => { if ((store.prods || []).some(p => p.ean)) wantAll(); }, home: () => keep({ m: '', v: '' }) };
+  return { vwBar, vwCls, vwAt, aiOn, loadOffers, loadList, bridge: () => S().live || '', storeLike: n => { const t = norm(n || ''); return t ? (provs(true).find(m => norm(m.name) === t) || provs(true).find(m => alike(m.name, n) > .75) || {}).id || '' : ''; }, storeAny, isHome: () => !get(st().m), seal, user: f => { user = f; }, myPlaces, pick, view, admin, edit, stores, ready, rest, guess, search, catsFor, placeOf, openList, known, storeOf, photo: prodPhoto, warm: () => { if ((store.prods || []).some(p => p.ean)) wantAll(); }, home: () => keep({ m: '', v: '' }) };
 }

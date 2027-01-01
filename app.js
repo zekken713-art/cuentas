@@ -1,5 +1,5 @@
 import { FIREBASE_CONFIG } from './firebase-config.js';
-import { initCompras, localBatch, fireBatch, ocrTicket, norm, parseTicket } from './compras.js';
+import { initCompras, localBatch, fireBatch, ocrTicket, norm, parseTicket, findStore } from './compras.js';
 import { initIA } from './ia.js';
 import { initPrecios } from './precios.js';
 
@@ -1430,7 +1430,26 @@ async function bvcRefresh(x, force) {
   } catch (e) { SV_BVC[x.id] = { t: Date.now(), feed: x.feed, done: (c && c.done) || {}, bills: (c && c.bills) || [], err: String(e.message || e).slice(0, 80) }; }
   delete svBusy[x.id]; lsSet('cuentas-svbvc', SV_BVC); if (ui.tab === 'servicios' || modalEl) render();
 }
+/* Carga en Gastos las facturas que se van marcando pagas (una sola vez cada una, desde que se activó) */
+let svSyncB = false;
+async function svcSync() {
+  if (svSyncB || !backend || !store.mine) return; const me = myMail(), L = store.mine.filter(x => x.k === 'svcs' && x.own === me && x.gk && !x.pz); if (!L.length) return; svSyncB = true;
+  try {
+    const mp = (backend.demo ? 'A' : PIDS().find(i => emailOf(i) && String(emailOf(i)).toLowerCase() === session.email)) || 'A';
+    for (const x of L) {
+      const gs = x.gs || [], nw = [], pr = SVC_PROV.find(p => p[0] === x.prov) || SVC_OTRO;
+      for (const g of svcGroups(x)) { if (gs.includes(g.key) || g.key < (x.gfrom || '9')) continue; const e = svcPaidEv(x, g.key, g.ids); if (e && e.w !== 'upto' && g.amt > 0) nw.push([g, e]); }
+      if (!nw.length) continue;
+      for (const [g, e] of nw) {
+        const com = x.gk === 'C', it = { id: 'sv-' + String(x.id).slice(0, 10) + '-' + g.key, desc: x.label && x.prov !== 'otro' ? pr[2] + ' · ' + x.label : (x.label || pr[2]), cat: 'Servicios', amt: g.amt, date: /^\d{4}-\d\d-\d\d$/.test(e.d || '') ? e.d : g.key, kind: com ? 'comun' : 'personal', pd: true, paidBy: com ? mp : 'A', p: com ? 'A' : (PIDS().includes(x.gk) ? x.gk : 'A') };
+        if (x.pv === false) await backend.upsert('vars', it); else await backend.mineSet({ ...it, k: 'vars', own: me, pv: true });
+      }
+      await backend.mineSet({ ...x, gs: [...gs, ...nw.map(n => n[0].key)] });
+    }
+  } catch (e) { console.error(e); } finally { svSyncB = false; }
+}
 async function svcRefresh(force) {
+  setTimeout(svcSync, 1200);
   for (const x of store.mine.filter(v => v.k === 'svcs' && (v.prov === 'bvc' || v.prov === 'internet') && /^https:\/\//.test(v.feed || ''))) bvcRefresh(x, force);
   const u = (S() || {}).live; if (!u || !/^https:\/\//.test(u)) return;
   for (const x of store.mine.filter(v => v.k === 'svcs' && v.prov === 'camuzzi' && /^\d{17}$/.test(v.ref || ''))) {
@@ -1463,7 +1482,7 @@ function svcState(x) {
   if (miss.length) return { ...st, k: 'debt', t: 'En deuda', s: `Falta pagar ${miss.map(mShort).join(', ')}` + (st.k === 'ok' ? '' : ' y la actual'), src: 'Según tu lista de facturas pagas' };
   return st;
 }
-let svSel = null, svTE = false;   // svSel: servicios elegidos (null = no se está eligiendo); svTE: editando los cuadros de estado
+let svSel = null, svTE = false; const svOpen = new Set();   // svSel: servicios elegidos (null = no se está eligiendo); svTE: editando los cuadros de estado
 function svcState0(x) {
   if (x.pz) return { k: 'pz', t: 'En pausa', s: 'Pausado: no cuenta como deuda ni aviso', src: 'Lo pausaste vos', key: '', want: [] };
   const td = todayStr(), L = SV_LIVE[x.id], G = svcGroups(x), g = G[0], hh = t => { const d = new Date(t); return d.toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit' }) + ' ' + d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }); };
@@ -1491,7 +1510,7 @@ function svcsHTML(nof) {
   const rank = { debt: 0, due: 1, chk: 2, none: 3, ok: 4, pz: 5 }; ST.sort((a, b) => rank[a[1].k] - rank[b[1].k]);
   const card = ([x, st]) => { const p = P(x.prov), G = svcGroups(x), mine = x.own === myMail(), url = p[4] || (/^https:\/\//.test(x.url || '') ? x.url : '');
     const sub = [p[5], x.label ? '' : '', x.addr].filter(Boolean).join(' · ');
-    return `<details class="sv2 sv-${st.k}${svSel && svSel.has(x.id) ? ' picked' : ''}" data-svcard="${esc(x.id)}"><summary class="sv2h" data-svid="${esc(x.id)}">${svSel ? `<i class="svck${svSel.has(x.id) ? ' on' : ''}">${svSel.has(x.id) ? '✓' : ''}</i>` : ''}<span class="svi">${p[1]}</span><span class="svt"><b>${esc(x.label && x.prov !== 'otro' ? p[2] + ' · ' + x.label : (x.label || p[2]))}${x.pv === false ? '' : ' <i>🔒</i>'}</b><small>${esc(st.s)}</small></span><span class="svp">${st.t}</span></summary>
+    return `<details class="sv2 sv-${st.k}${svSel && svSel.has(x.id) ? ' picked' : ''}" data-svcard="${esc(x.id)}"${svOpen.has(x.id) ? ' open' : ''}><summary class="sv2h" data-svid="${esc(x.id)}">${svSel ? `<i class="svck${svSel.has(x.id) ? ' on' : ''}">${svSel.has(x.id) ? '✓' : ''}</i>` : ''}<span class="svi">${p[1]}</span><span class="svt"><b>${esc(x.label && x.prov !== 'otro' ? p[2] + ' · ' + x.label : (x.label || p[2]))}${x.pv === false ? '' : ' <i>🔒</i>'}</b><small>${esc(st.s)}</small></span><span class="svp">${st.t}</span></summary>
 <div class="sv2b"><div class="sv2m">${esc(st.src || '')}</div>${st.k === 'chk' ? '<div class="sv2m">Revisar: la factura ya venció y no tengo ningún comprobante ni marca de pago. Si la pagaste, tocá “Pagué” o subí el comprobante.</div>' : st.q ? '<div class="sv2m">¿Ya la pagaste? No tengo comprobante ni marca de pago. Tocá “Pagué”, subí el comprobante o marcala abajo, en la factura.</div>' : ''}
 <div class="sv2a">${url ? `<a class="sbtn pri" href="${esc(url)}" target="_blank" rel="noopener" data-w="${esc(p[2])}"${x.ref ? ` data-cpa="${esc(x.ref)}"` : ''}>Pagar</a>` : ''}<button class="sbtn" data-svbill="${esc(x.id)}">＋ Cargar factura</button><button class="sbtn" data-svproof="${esc(x.id)}" aria-label="Comprobante" title="Comprobante">📎</button>${mine ? `<button class="sbtn" data-svpaid="${esc(x.id)}">✓ Pagué</button>` : ''}${x.prov === 'camuzzi' ? `<button class="sbtn" data-svr="1" aria-label="Actualizar">↻</button>` : ''}${mine ? `<button class="sbtn" data-svpz="${esc(x.id)}">${x.pz ? '▶ Reanudar' : '⏸ Pausar'}</button><button class="sbtn dng" data-svdel="${esc(x.id)}" aria-label="Eliminar servicio">🗑️</button>` : ''}</div>
 <div class="svd"><small class="mut">Datos e historial</small>${legCp(p[3], x.ref)}${x.mail ? `<small class="mut">✉️ ${esc(x.mail)}</small>` : ''}${G.length ? G.map(g => { const e = svcPaidEv(x, g.key, g.ids); return `<div class="lw">${li('noop', g.key, '🧾', dm(g.due) + (g.due2 ? ' · 2.º ' + dm(g.due2) : ''), e ? 'pagada' : g.due >= td ? 'por pagar' : 'vencida · sin comprobante', fmt(g.amt))}${mine && (!e || e.w === 'mano') ? `<button class="lnk" data-svig="${esc(x.id)}" data-k="${esc(g.key)}">${e ? '↩ Marcar no pagada' : '✓ Marcar pagada'}</button>` : ''}${e && e.f ? `<button class="lnk" data-view="${esc(e.f)}">Ver comprobante</button>` : ''}${mine && g.ids.some(i => (store.pays || []).some(p => p.id === i && p.sid === x.id)) ? `<button class="lnk" data-svbill="${esc(x.id)}" data-k="${esc(g.key)}">✏️ Corregir</button>` : ''}</div>`; }).join('') : `<p class="mut sm">Sin facturas guardadas todavía.</p>`}${mine ? `<button class="sbtn" data-sv="${esc(x.id)}">✏️ Editar servicio</button>` : ''}</div></div></details>`; };
@@ -1503,11 +1522,37 @@ function svcsHTML(nof) {
 const svcBack = () => { if (ui.tab === 'servicios') { render(); svcRefresh(true); } else setTimeout(billsModal, 80); };
 const moneyOf = t => ((t || '').match(/\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2}/g) || []).map(m => parseFloat(m.replace(/\./g, '').replace(',', '.')));
 /* Foto de la factura: lee el código de barras (monto y vencimiento) y el texto (empresa y número) */
+/* Fotos grandes (iPhone: 12 MP o más) tumban la pestaña al leerlas: se achican antes */
+async function smallImg(f, max = 2000) {
+  const u = URL.createObjectURL(f);
+  try {
+    const i = new Image(); await new Promise((ok, no) => { i.onload = ok; i.onerror = () => no(new Error('foto')); i.src = u; });
+    const w = i.naturalWidth, h = i.naturalHeight, k = Math.min(1, max / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k)); c.getContext('2d').drawImage(i, 0, 0, c.width, c.height);
+    const b = await new Promise(r => c.toBlob(r, 'image/jpeg', .9)); c.width = c.height = 1; if (!b) throw new Error('foto'); return new File([b], 'factura.jpg', { type: 'image/jpeg' });
+  } finally { URL.revokeObjectURL(u); }
+}
+const isPdfF = f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name || '');
+/* Lee una factura (foto o PDF) en este celular: nada va a Google */
+async function billRead(f) {
+  if (isPdfF(f) && f.size > 15e6) throw new Error('pesa');
+  const r = await svcScan(f); if (isPdfF(f) && !r.prov && !r.amt && !r.due && !r.ref) throw new Error('vacio'); return r;
+}
+const scanBtns = cls => `<div class="scanrow ${cls || ''}"><label class="scanb" title="Sacar foto" aria-label="Sacar foto"><i>📷</i><input type="file" accept="image/*" capture="environment" data-bf></label><label class="scanb" title="Foto o PDF del celular" aria-label="Elegir foto o PDF"><i>📄</i><input type="file" accept="image/*,application/pdf" data-bf></label></div>`;
+const billFlow = r => { const x = svcHit(r), bill = id => svcBillModal(id, '', { ...r, done: () => { } }); if (x) bill(x.id); else svcModal('', { ...r, done: bill }); };
+function svcLoadModal() {
+  openModal({ title: '🧾', body: scanBtns('big') + '<div class="scanmsg" data-scs></div>', onOpen: el => {
+    const msg = el.querySelector('[data-scs]'); el.querySelectorAll('[data-bf]').forEach(fi => fi.addEventListener('change', async () => {
+      const f = fi.files[0]; fi.value = ''; if (!f) return; msg.textContent = '⏳'; el.classList.add('busy');
+      try { const r = await billRead(f); closeModal(); if (!r.prov && !r.amt && !r.due) toast('⚠️ No pude leerla. Cargala a mano.'); setTimeout(() => billFlow(r), 0); }
+      catch (e) { console.error(e); el.classList.remove('busy'); msg.textContent = e.message === 'pesa' ? '⚠️ Pesa más de 15 MB' : '⚠️ No pude leerla'; }
+    }));
+  } });
+}
 async function svcScan(file, text) {   // text: si la foto ya se leyó
-  const o = {}; let code = '';
-  try { if ('BarcodeDetector' in window) { const r = await new BarcodeDetector().detect(await createImageBitmap(file)); code = ((r[0] || {}).rawValue || '').replace(/\D/g, ''); } } catch (e) { }
+  const o = {}; let code = '', img = file; if (!isPdfF(file) && text == null) img = await smallImg(file).catch(() => file);
+  try { if ('BarcodeDetector' in window && !isPdfF(file)) { const r = await new BarcodeDetector().detect(await createImageBitmap(img)); code = ((r[0] || {}).rawValue || '').replace(/\D/g, ''); } } catch (e) { }
   if (code.length === 30) { o.amt = parseInt(code.slice(-14, -6), 10) / 100; const d = code.slice(-6); o.due = `20${d.slice(4)}-${d.slice(2, 4)}-${d.slice(0, 2)}`; }
-  let t = text || ''; if (text == null) try { t = await ocrTicket(file, () => { }); } catch (e) { }
+  let t = text || ''; if (text == null) try { t = isPdfF(file) ? await pdfRows(new Uint8Array(await file.arrayBuffer())) : await ocrTicket(img, () => { }); } catch (e) { console.error(e); }
   if (!o.amt) { const a = t.match(/total(?:\s+a\s+pagar)?[^\d\n]{0,30}(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})/i); if (a) o.amt = moneyOf(a[1])[0]; }
   if (!o.due) { const d = t.match(/(?:venc\w*|vto)[^\d]{0,40}(\d{2})[\/.-](\d{2})[\/.-](\d{4}|\d{2})(?!\d)/i); if (d && +d[1] < 32 && +d[2] < 13) o.due = `${d[3].length === 2 ? '20' + d[3] : d[3]}-${d[2]}-${d[1]}`; }
   const c = (t.match(/(?<!\d)\d{17}(?!\d)/) || [])[0], ed = (t.match(/(?:banelco|red\s*link|d[eé]bito\s*autom[aá]tico)\D{0,25}(\d{9})(?!\d)/i) || [])[1];
@@ -1520,9 +1565,10 @@ function svcModal(id, pre) {   // pre: { prov, ref, done(id) }, leído de una fo
   openModal({
     title: old ? 'Editar servicio' : 'Nuevo servicio',
     body: `<input type="hidden" name="prov" value="${esc(x.prov)}"><input type="search" class="svq" data-sq placeholder="🔎 Buscar servicio: luz, ABSA, Netflix, Claro…" autocomplete="off"><div class="svcur mut sm" data-scur></div><div class="svcat">${SVC_CATS.map(c => `<div class="ptg"><h4>${esc(c)}</h4><div class="ptl">${SVC_PROV.filter(p => p[5] === c && p[0] !== 'internet').map(p => `<button type="button" data-pt="${p[0]}" data-s="${esc((p[2] + ' ' + c).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''))}" class="${x.prov === p[0] || (x.prov === 'internet' && p[0] === 'bvc') ? 'on' : ''}"><span>${p[1]}</span><b>${esc(p[2])}</b></button>`).join('')}</div></div>`).join('')}</div>` +
-      (old ? '' : `<button type="button" class="sbtn wide" data-scan>📷 Escanear la factura</button><input type="file" accept="image/*" capture="environment" name="scanf" class="hid"><div class="mut sm" data-scs></div>`) +
+      (old ? '' : scanBtns() + '<div class="scanmsg" data-scs></div>') +
       fld('<span data-nml>Nombre (opcional)</span>', inp('label', x.label, 'placeholder="Casa, depto, gimnasio…"')) + fld('<span data-svl>Número</span>', inp('ref', x.ref, 'placeholder="" inputmode="numeric" autocomplete="off"'), '<span data-svh class="mut sm"></span>') +
-      fld('Mail donde te llega la factura', inp('mail', x.mail || '', 'type="email" placeholder="ej. mi@gmail.com" autocomplete="off"'), 'Puede ser otra cuenta de Google distinta en cada servicio.') +
+      fld('Mail donde te llega la factura (opcional)', inp('mail', x.mail || '', 'type="email" list="svml" placeholder="Si querés, tu mail" autocomplete="off" autocapitalize="none" inputmode="email"') + '<datalist id="svml"></datalist>', 'Puede ser otra cuenta de Google distinta en cada servicio.') +
+      fld('Cargarlo en Gastos cuando lo pagues', chips('gk', [['', 'No'], ['C', '👥 Común'], ...PIDS().map(p => [p, '👤 ' + nm(p)])], x.gk || ''), 'Al marcar una factura como paga se carga sola en Gastos, con el monto de esa factura. No carga las anteriores.') +
       `<details class="par"><summary>Más opciones</summary><div data-urlf>` + fld('Link para pagar', inp('url', x.url || '', 'placeholder="https://…"')) + `</div>` + (x.prov === 'bvc' || x.prov === 'internet' || !old ? `<div data-feedf>` + fld('Lector de facturas del mail (enlace)', inp('feed', x.feed || '', 'placeholder="https://script.google.com/…"'), 'Lo configura quien armó el lector; no hace falta tocarlo.') + `</div>` : '') + fld('Dirección (opcional)', inp('addr', x.addr, 'placeholder="Calle y número"')) + sw('pv', old ? old.pv !== false : false, '🔒 Privado: solo lo veo yo') + `</details>`,
     onOpen: el => {
       const cur = () => gv(el, 'prov') || x.prov, up = () => { const k = cur(), pr = SVC_PROV.find(p => p[0] === k), req = k === 'edes' || k === 'camuzzi', h = pr ? [pr[3] + (req || !pr[3] ? '' : ' (opcional)'), pr[6] || 'Está en tu factura.', pr[7] || ''] : ['N.º de cliente o cuenta (opcional)', 'Está en tu factura.', '']; el.querySelector('[data-svl]').textContent = h[0]; el.querySelector('[data-svh]').textContent = h[1]; el.querySelector('[name=ref]').placeholder = h[2]; el.querySelector('[name=ref]').inputMode = req || (pr && pr[5] === 'Telefonía') ? 'numeric' : 'text'; el.querySelector('[data-nml]').textContent = svNeedL(k) ? 'Nombre del servicio' : 'Nombre (opcional)'; el.querySelector('[data-urlf]').style.display = pr && pr[4] ? 'none' : ''; el.querySelector('[data-scur]').textContent = pr ? 'Elegiste: ' + pr[1] + ' ' + pr[2] : ''; };
@@ -1530,7 +1576,8 @@ function svcModal(id, pre) {   // pre: { prov, ref, done(id) }, leído de una fo
       el.querySelector('.svcat').addEventListener('click', e => { const b = e.target.closest('[data-pt]'); if (b) pick(b.dataset.pt); }); up();
       el.querySelector('[data-sq]').addEventListener('input', e => { const q = e.target.value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim(); el.querySelectorAll('.ptg').forEach(g => { let n = 0; g.querySelectorAll('[data-pt]').forEach(b => { const on = !q || b.dataset.s.includes(q); b.style.display = on ? '' : 'none'; if (on) n++; }); g.style.display = n ? '' : 'none'; }); });
       el.querySelector('[name=ref]').addEventListener('input', e => { const k = cur(); if (k === 'edes' || k === 'camuzzi') e.target.value = e.target.value.replace(/\D/g, ''); });
-      const sb = el.querySelector('[data-scan]'); if (sb) { const fi = el.querySelector('[name=scanf]'), msg = el.querySelector('[data-scs]'); sb.addEventListener('click', () => fi.click()); fi.addEventListener('change', async () => { const f = fi.files[0]; if (!f) return; msg.textContent = 'Leyendo la factura…'; const r = await svcScan(f); if (r.prov) pick(r.prov); if (r.ref) el.querySelector('[name=ref]').value = r.ref; msg.textContent = r.ref ? `✓ Leí el número${r.amt ? ` y la factura de ${fmt(r.amt)}` : ''}.` : r.prov ? 'Reconocí la empresa, pero no pude leer el número: escribilo.' : 'No pude leerla. Probá con más luz o escribí el número.'; }); }
+      { const ml = el.querySelector('[name=mail]'), dl = el.querySelector('#svml'), known = [...new Set([session.email, ...PIDS().map(emailOf), ...store.mine.filter(v => v.k === 'svcs').map(v => v.mail)].filter(m => /@/.test(m || '')).map(m => m.toLowerCase()))], doms = ['gmail.com', 'hotmail.com', 'outlook.com', 'yahoo.com.ar', 'icloud.com'], fill = () => { const v = ml.value.trim().toLowerCase(), u = v.split('@')[0], d = v.includes('@') ? v.split('@')[1] : ''; dl.innerHTML = [...new Set([...known.filter(m => m.startsWith(v)), ...(u ? doms.filter(o => o.startsWith(d)).map(o => u + '@' + o) : [])])].slice(0, 6).map(m => `<option value="${esc(m)}">`).join(''); }; ml.addEventListener('input', fill); fill(); }
+      el.querySelectorAll('[data-bf]').forEach(fi => fi.addEventListener('change', async () => { const msg = el.querySelector('[data-scs]'), f = fi.files[0]; fi.value = ''; if (!f) return; msg.textContent = '⏳'; try { const r = await billRead(f); if (r.prov) pick(r.prov); if (r.ref) el.querySelector('[name=ref]').value = r.ref; msg.textContent = r.ref ? `✓ ${r.ref}${r.amt ? ' · ' + fmt(r.amt) : ''}` : r.prov ? '✓ Escribí el número' : '⚠️ No pude leerla'; } catch (e) { console.error(e); msg.textContent = e.message === 'pesa' ? '⚠️ Pesa más de 15 MB' : '⚠️ No pude leerla'; } }));
     },
     actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(x.label || 'servicio', () => { backend.mineDel(x.id); svcBack(); }) }, {
       label: 'Guardar', fn: el => {
@@ -1538,7 +1585,7 @@ function svcModal(id, pre) {   // pre: { prov, ref, done(id) }, leído de una fo
         if (svNeedL(prov) ? !label : !ref && (prov === 'edes' || prov === 'camuzzi')) { toast(svNeedL(prov) ? 'Poné el nombre' : 'Poné el número'); return false; }
         if (prov === 'edes' && !/^(\d{7}|\d{9})$/.test(ref)) { toast('EDES: 9 dígitos (o NIS de 7)'); return false; } if (prov === 'camuzzi' && ref.length !== 17) { toast('Camuzzi: son 17 dígitos'); return false; }
         const url = gv(el, 'url').trim();
-        Promise.resolve(backend.mineSet({ id: x.id, k: 'svcs', own: myMail(), pv: gb(el, 'pv'), prov, label, ref, mail: gv(el, 'mail').trim().toLowerCase(), url: /^https:\/\//.test(url) ? url : '', upto: x.upto || '', pm: x.pm || [], pf: x.pf || '', paid: x.paid || [], addr: gv(el, 'addr').trim(), feed: (el.querySelector('[name=feed]') ? gv(el, 'feed').trim() : x.feed || '').replace(/^(?!https:\/\/script\.google\.com\/).*$/, ''), d: todayStr() })).catch(e => { console.error(e); toast('No se pudo guardar'); }); svcBack(); if (pre) setTimeout(() => pre.done(x.id), 400);
+        Promise.resolve(backend.mineSet({ id: x.id, k: 'svcs', own: myMail(), pv: gb(el, 'pv'), prov, label, ref, mail: gv(el, 'mail').trim().toLowerCase(), gk: gc(el, 'gk') || '', gfrom: (gc(el, 'gk') || '') === (x.gk || '') && x.gfrom ? x.gfrom : todayStr(), gs: x.gs || [], url: /^https:\/\//.test(url) ? url : '', upto: x.upto || '', pm: x.pm || [], pf: x.pf || '', paid: x.paid || [], addr: gv(el, 'addr').trim(), feed: (el.querySelector('[name=feed]') ? gv(el, 'feed').trim() : x.feed || '').replace(/^(?!https:\/\/script\.google\.com\/).*$/, ''), d: todayStr() })).catch(e => { console.error(e); toast('No se pudo guardar'); }); svcBack(); if (pre) setTimeout(() => pre.done(x.id), 400);
       }
     }].filter(Boolean)
   });
@@ -1634,7 +1681,7 @@ function ntModal(cat) {
 }
 function ntPaid(id) { const x = store.mine.find(v => v.k === 'svcs' && v.id === id); if (!x) return false; const st = svcState(x), m = (st.key && /^\d{4}-\d\d/.test(st.key) ? st.key : todayStr()).slice(0, 7); Promise.resolve(backend.mineSet({ ...x, pm: [...new Set([...(x.pm || []), m])], pf: x.pf || m })).then(() => { toast('Marcado como pagado'); render(); }); return true; }
 const NT_TAB = { deuda: 'resumen', svc: 'servicios', fijo: 'gastos', ing: 'ingresos', meta: 'resumen', cump: 'resumen' };
-function ntOpen(kind, id, cat) { let n = 0; const t = setInterval(() => { n++; if (store.mine && (store.mine.length || n > 6)) { clearInterval(t); if (cat === 'compras' || cat === 'menu') { if (canMod()) ui.mod = cat; } else { ui.mod = ''; ui.tab = NT_TAB[cat] || (kind === 'paid' || kind === 'svc' ? 'servicios' : 'resumen'); } setUI(); render(); if (kind === 'paid') ntPaid(id); } else if (n > 40) clearInterval(t); }, 500); }
+function ntOpen(kind, id, cat) { let n = 0; const t = setInterval(() => { n++; if (store.mine && (store.mine.length || n > 6)) { clearInterval(t); if (cat === 'ia') { if (canMod()) ui.mod = 'compras'; setTimeout(() => ia.open(), 0); } else if (cat === 'compras' || cat === 'menu') { if (canMod()) ui.mod = cat; } else { ui.mod = ''; ui.tab = NT_TAB[cat] || (kind === 'paid' || kind === 'svc' ? 'servicios' : 'resumen'); } setUI(); render(); if (kind === 'paid') ntPaid(id); } else if (n > 40) clearInterval(t); }, 500); }
 (() => { const q = new URLSearchParams(location.search), a = q.get('paid'), b = q.get('svc'), c = q.get('go'); if (a || b || c) { history.replaceState(null, '', location.pathname); ntOpen(a ? 'paid' : 'go', a || b || '', c || (a || b ? 'svc' : '')); } if (navigator.serviceWorker) navigator.serviceWorker.addEventListener('message', e => { if (e.data && ['paid', 'svc', 'go'].includes(e.data.t)) ntOpen(e.data.t, e.data.id, e.data.cat); }); })();
 function svcDo(kind) {
   const L = store.mine.filter(x => x.k === 'svcs' && svSel && svSel.has(x.id)); if (!L.length) { toast('Elegí al menos un servicio'); return; }
@@ -2125,21 +2172,22 @@ function lockBackend() {
 }
 
 /* ================= compras y stock (solo el dueño, por ahora) ================= */
-const precios = initPrecios({ store, ui, setUI, render, toast, openModal, uid, esc, fmt, fld, inp, chips, gv, gc, wa: WA_ICON, backend: () => backend, can: a => has('compras:' + a), softRender: scheduleRender, buy: (id, pre) => compras.buy(id, pre), ia: o => ia.open(o) });
+const precios = initPrecios({ store, ui, setUI, render, toast, openModal, uid, esc, fmt, fld, inp, chips, gv, gc, wa: WA_ICON, backend: () => backend, can: a => has('compras:' + a), softRender: scheduleRender, buy: (id, pre) => compras.buy(id, pre), ia: o => ia.open(o), addStock: L => compras.addStock(L.map(x => ({ name: x.name, q: x.q || 1, size: 1, unit: x.u || 'un', p: x.p, cat: x.cat, ean: x.bc }))) });
 const compras = initCompras({ ia: o => ia.open(o), store, ui, setUI, render, toast, openModal, closeModal, uid, esc, fmt, fld, inp, numInp, chips, sw, sugs, gv, gb, gc, fileFld, saveFile, personName, addM, backend: () => backend, canUse: () => ['c', 'e', 'd'].some(a => has('compras:' + a)), can: a => has('compras:' + a), email: () => session.email, people: () => pch(), softRender: scheduleRender, ocr: ocrTicket, precios, bills: () => null });
 
 /* Una sola carga con IA: reconoce qué es cada foto y abre la revisión que corresponde */
 const svcOf = r => store.mine.filter(x => x.k === 'svcs' && r.prov && x.prov === r.prov), svcHit = r => { const L = svcOf(r); return L.find(x => r.ref && x.ref === r.ref) || (L.length === 1 && !(r.ref && L[0].ref) ? L[0] : null); };
 const ia = initIA({
-  openModal, closeModal, toast, esc, uid, fmt, ocr: ocrTicket, parseTicket, readOffers: f => precios.readOffers(f), aiOn: () => precios.aiOn(),
-  who: () => session.mode === 'app' || (backend && backend.demo) ? myMail() + ':' + (store.activeId || store.type) : '', storeName: s => (precios.storeAny(s) || {}).name || 'Ticket', readBill: svcScan,
+  openModal, closeModal, toast, esc, uid, fmt, ocr: async (f, pc) => ocrTicket(isPdfF(f) ? f : await smallImg(f, 2600).catch(() => f), pc), parseTicket, aiOn: () => precios.aiOn(), bridge: () => precios.bridge(), storeId: n => (n && findStore(n)) || precios.storeLike(n), queue: (b, ids, n) => backend && backend.iaQueue && backend.iaQueue(b, ids, n), queueDone: b => backend && backend.iaDone && backend.iaDone(b),
+  notif: { on: () => !window.Notification || (!!(ui.nt || {}).on && Notification.permission === 'granted'), ask: () => ntModal('') },
+  who: () => session.mode === 'app' || (backend && backend.demo) ? myMail() + ':' + (store.activeId || store.type) : '', storeName: s => (precios.storeAny(s) || {}).name || 'Ticket', readBill: svcScan, billPdf: true,
   svcName: r => { const x = svcHit(r), p = SVC_PROV.find(q => q[0] === r.prov); return [p && p[2], x && x.label].filter(Boolean).join(' · '); },
   review: {
-    ticket: g => compras.buy('', null, !!g.o.stock, g), ofertas: g => precios.loadOffers(null, g),
+    ticket: g => compras.buy('', null, !!g.o.stock, g), ofertas: g => precios.loadOffers(null, g), lista: g => precios.loadList(null, g), stock: g => precios.loadList(null, g),
     factura: g => { const r = g.res[0], x = svcHit(r), bill = id => svcBillModal(id, '', { ...r, done: g.done }); if (x) bill(x.id); else { toast('Ese servicio no está cargado: revisalo y guardalo'); svcModal('', { ...r, done: bill }); } }
   }
 });
-document.addEventListener('click', e => { if (e.target.closest('[data-svia]')) ia.open(); });
+document.addEventListener('click', e => { if (e.target.closest('[data-svia]')) svcLoadModal(); });
 
 /* ================= arranque ================= */
 /* Huella / Face ID: bloqueo local por dispositivo (WebAuthn). No reemplaza al login de Google. */
@@ -2175,7 +2223,7 @@ function lockModal() {
     }].filter(Boolean)
   });
 }
-function vServicios() { svcRefresh(); return `<div class="svtop"><h3 class="sub">Mis servicios</h3>${myRole() !== 'viewer' ? '<span class="svbtns"><button class="btn sm sec" data-svia aria-label="Cargar factura con IA">✨</button><button class="btn sm sec" data-svb="nt" aria-label="Avisos de servicios">🔔</button><button class="btn sm" data-act="svc-new">＋ Agregar</button></span>' : ''}</div>${svcsHTML()}`; }
+function vServicios() { svcRefresh(); return `<div class="svtop"><h3 class="sub">Mis servicios</h3>${myRole() !== 'viewer' ? '<span class="svbtns"><button class="btn sm sec" data-svia aria-label="Cargar factura">🧾</button><button class="btn sm sec" data-svb="nt" aria-label="Avisos de servicios">🔔</button><button class="btn sm" data-act="svc-new">＋ Agregar</button></span>' : ''}</div>${svcsHTML()}`; }
 function tabsModal() {
   const ev = store.type === 'event', all = tabsFor0(ev).filter(x => x[0] !== 'mas'), hid = ui.tabH || [];
   openModal({
@@ -2200,6 +2248,7 @@ function profPick() {
   const up = () => { clearTimeout(t); if (!g) return; const o = [...g.par.children].map(c => c.dataset.svt).filter(Boolean); g.el.classList.remove('drg'); g = null; ui.svT = { ...(ui.svT || {}), o }; setUI(); window.__sw = true; setTimeout(() => { window.__sw = false; }, 300); };
   document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
   document.addEventListener('contextmenu', e => { if (e.target.closest('.svsum, .sv2')) e.preventDefault(); });
+  document.addEventListener('toggle', e => { const d = e.target; if (!d.matches || !d.matches('.sv2[data-svcard]')) return; const i = d.dataset.svcard; if (d.open) { if (!svOpen.has(i)) { svOpen.add(i); d.classList.add('svan'); setTimeout(() => d.classList.remove('svan'), 340); } } else svOpen.delete(i); }, true);
 })();
 document.addEventListener('click', e => { if (modalEl && modalEl.contains(e.target)) return; if (svcClick(e)) return; const b = e.target.closest('[data-sv]'); if (b) svcModal(b.dataset.sv); });
 /* Mantener apretada una pestaña de abajo para moverla */
