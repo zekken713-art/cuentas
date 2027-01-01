@@ -1,4 +1,4 @@
-const CACHE='cuentas-v26';
+const CACHE='cuentas-v27';
 const SHELL=['./','index.html','app.js','compras.js','precios.js','dictado.js','precios.css','style.css','compras.css','firebase-config.js','manifest.webmanifest'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE&&k!=='cuentas-nt').map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
@@ -16,13 +16,16 @@ const PH={svc:['vence hoy','vence mañana','vence en {n} días'],fijo:['vence ho
 async function ntCheck(){
   const L=await ntJson('list');if(!L||!L.on||!L.items||!L.items.length)return;const cfg=L.cfg||{};
   const now=new Date(),t0=new Date(now.getFullYear(),now.getMonth(),now.getDate()),sent=(await ntJson('sent'))||{},today=ymd(now);let ch=false;
-  for(const it of L.items){const c=cfg[it.cat]||{on:true,d:[3,0]};if(!c.on)continue;const [y,m,d]=it.due.split('-').map(Number),n=Math.round((new Date(y,m-1,d)-t0)/864e5);if(!(it.plain?n===0:n>=0?(c.d||[3,0]).includes(n):(c.od||[]).includes(-n)))continue;
-    const key=it.cat+'|'+it.id+'|'+it.due+'|'+n;if(sent[key])continue;sent[key]=today;ch=true;
-    const ph=n<0?(n===-1?'venció ayer':'venció hace {n} días').replace('{n}',-n):(PH[it.cat]||PH.svc)[n===0?0:n===1?1:2].replace('{n}',n),o={tag:key,icon:'icons/icon-192.png',badge:'badge-96.png',data:{id:it.id,cat:it.cat}};
+  for(const it of L.items){const c=cfg[it.cat]||{on:true,d:[3,0]};if(!c.on)continue;const [y,m,d]=it.due.split('-').map(Number),n=Math.round((new Date(y,m-1,d)-t0)/864e5),base=it.cat+'|'+it.id+'|'+it.due;let key,ph='';
+    if(it.plain){if(n!==0)continue;key=base}
+    else if(n>=0){const ds=(c.d||[3,0]).filter(x=>x>=n).sort((a,b)=>a-b);if(!ds.length)continue;key=base+'|'+ds[0];ph=(PH[it.cat]||PH.svc)[n===0?0:n===1?1:2].replace('{n}',n)}
+    else{const ov=c.ov;if(!ov||!ov.on)continue;const k=-n,st=Math.max(1,ov.s||1),ev=Math.max(1,ov.e||3),tm=Math.max(1,ov.t||3);if(k<st)continue;let j=Math.floor((k-st)/ev);const pre=base+'|ov|';if(j>=tm){if(Object.keys(sent).some(x=>x.startsWith(pre)))continue;j=tm-1}key=pre+j;ph=k===1?'venció ayer':'venció hace '+k+' días'}
+    if(sent[key])continue;sent[key]=today;ch=true;
+    const o={tag:key,icon:'icons/icon-192.png',badge:'badge-96.png',data:{id:it.id,cat:it.cat}};
     if(it.cat==='svc')o.actions=[{action:'paid',title:'✓ Pagué'}];
     o.body=it.plain?(it.body||''):((it.amt?'$'+Math.round(it.amt).toLocaleString('es-AR')+' · ':'')+'Día '+d+'/'+m);
     await self.registration.showNotification(it.plain?it.name:it.name+' '+ph,o);}
-  if(ch){for(const k of Object.keys(sent))if(sent[k]<ymd(new Date(now-3*864e5)))delete sent[k];await ntPut('sent',sent)}
+  if(ch){for(const k of Object.keys(sent))if(sent[k]<ymd(new Date(now-70*864e5)))delete sent[k];await ntPut('sent',sent)}
 }
 self.addEventListener('periodicsync',e=>{if(e.tag==='svc-due')e.waitUntil(ntCheck())});
 self.addEventListener('message',e=>{const d=e.data||{};if(d.t==='check')e.waitUntil(ntCheck());if(d.t==='reset')e.waitUntil((async()=>{const s=(await ntJson('sent'))||{};for(const k of Object.keys(s))if(!d.cat||k.startsWith(d.cat+'|'))delete s[k];await ntPut('sent',s)})())});
