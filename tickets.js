@@ -149,6 +149,11 @@ const photo = async f => { const u = URL.createObjectURL(f); try { const i = new
 // Deja el lector listo apenas se abre la pantalla, así la primera foto no espera la descarga
 export const warmOcr = () => worker ||= import(TESS).then(async m => { const T = m.createWorker ? m : m.default, w = await T.createWorker('spa', 1, { logger: e => { if (e.status === 'recognizing text' && onPc) onPc(e.progress); } }); await w.setParameters({ tessedit_pageseg_mode: '6', preserve_interword_spaces: '1' }); return w; }).catch(e => { worker = null; throw e; });
 // Devuelve el texto. Si algún renglón quedó dudoso, lee la foto otra vez con otro tamaño y devuelve las dos lecturas separadas por \f
+// Lectura rápida, solo para saber de qué se trata
+export async function peekText(src) {
+  let im = src, url = ''; if (src instanceof Blob) { url = URL.createObjectURL(src); im = new Image(); im.src = url; await im.decode(); }
+  try { const k = Math.min(1, 1600 / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); return (await (await warmOcr()).recognize(c)).data.text; } finally { if (url) URL.revokeObjectURL(url); }
+}
 export async function ocrTicket(file, pc) {
   pc(0); const im = await photo(file), w = await warmOcr(), read = async c => (await w.recognize(c)).data.text;
   try {

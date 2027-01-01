@@ -27,3 +27,21 @@
 :root:not([data-mode=dark]) .sheet{background:radial-gradient(130% 55% at 100% 0,color-mix(in srgb,var(--b,#d9468f) 15%,transparent),transparent 62%),radial-gradient(130% 55% at 0 0,color-mix(in srgb,var(--a,#2f6fed) 20%,transparent),transparent 62%),linear-gradient(180deg,#fff,color-mix(in srgb,var(--accent) 6%,#fff))}
 :root:not([data-mode=dark]) .chip:not(.on){background:linear-gradient(145deg,color-mix(in srgb,var(--a,#2f6fed) 10%,#fff),color-mix(in srgb,var(--b,#d9468f) 9%,#fff));border-color:color-mix(in srgb,var(--accent) 22%,transparent)}
 :root:not([data-mode=dark]) .sw .knob{background:color-mix(in srgb,var(--accent) 28%,#cfd6e4)}
+
+/* v41 formularios: compactos y con color */
+.amrow{display:flex;gap:8px;align-items:stretch}.amrow input{flex:1;min-width:0}
+.curpill{flex:none;display:flex;align-items:center;gap:4px;border:0;border-radius:12px;padding:0 12px;min-width:58px;justify-content:center;color:#fff;font:inherit;font-weight:700;background:var(--grad,linear-gradient(135deg,var(--accent),var(--b,#d9468f)));box-shadow:0 3px 10px color-mix(in srgb,var(--accent) 30%,transparent);-webkit-tap-highlight-color:transparent}
+.curpill b{font-size:16px}.curpill i{font-style:normal;font-size:11px;opacity:.85}
+.curs{gap:6px;padding:8px 0 2px;margin:0;flex-wrap:nowrap}
+.cur{min-width:0;flex:1 1 0;padding:7px 4px;border-radius:12px;box-shadow:none}.cur b{font-size:15px}
+.cur,.chip,.curpill,.sw,button{outline:none}
+.chip .cpics{display:inline-flex;vertical-align:middle;margin-right:7px}.chip .cpics .cpic{width:22px;height:22px;margin:0 0 0 -8px;border:2px solid #fff;box-sizing:border-box;vertical-align:baseline}.chip .cpics .cpic:first-child{margin-left:0}
+.cpic.ini{display:inline-grid;place-items:center;font-style:normal;font-size:11px;font-weight:700;color:#fff;background:var(--grad,var(--accent))}
+.chip.on .cpics .cpic{border-color:#ffffffd0}
+.fld{margin-bottom:9px}.fld>label{display:flex;align-items:center;gap:6px;margin-bottom:4px}
+.chips{gap:6px}.chip{padding:7px 12px}
+.sw{margin:5px 0}
+:root:not([data-mode=dark]) .fld>label{color:color-mix(in srgb,var(--accent) 72%,var(--ink));font-weight:700}
+:root:not([data-mode=dark]) input[type=text],:root:not([data-mode=dark]) input[type=date],:root:not([data-mode=dark]) input[type=month],:root:not([data-mode=dark]) textarea,:root:not([data-mode=dark]) select{background:color-mix(in srgb,var(--accent) 6%,#fff);border:1.5px solid color-mix(in srgb,var(--accent) 26%,transparent);padding:10px 12px}
+:root:not([data-mode=dark]) input[type=text]:focus,:root:not([data-mode=dark]) input[type=date]:focus,:root:not([data-mode=dark]) input[type=month]:focus,:root:not([data-mode=dark]) textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 16%,transparent)}
+:root:not([data-mode=dark]) .sw .knob{background:color-mix(in srgb,var(--accent) 34%,#fff)}

@@ -1,8 +1,8 @@
 // "Cargar con IA": una sola entrada para tickets, ofertas, carteles y listas de precios o de stock, por foto o PDF.
 // El archivo va al puente propio (Apps Script de la cuenta de Google del dueño + Gemini gratis), que lo lee y guarda el resultado aunque se cierre la app. Al volver se retira, se revisa y recién ahí se guarda.
-// Las facturas de servicios NO van a Google: tienen su propio botón y se leen en el celular. Con la IA apagada, los tickets también.
+// Las facturas de servicios NO van a Google: se leen en el celular, por su botón o porque se detectan antes de enviar (personal). Con la IA apagada, los tickets también.
 // Lo pendiente vive en IndexedDB de este celular y se borra al guardar o descartar.
-import { CHANGOMAS, alike, eanOk } from './tickets.js';
+import { CHANGOMAS, alike, eanOk, peekText } from './tickets.js';
 import { clean, unite, shop } from './ofertas.js';
 import { readRow, joinRows } from './listas.js';
 const KINDS = { ticket: ['🧾', 'Ticket de compra'], ofertas: ['🔥', 'Ofertas o cartel'], lista: ['📄', 'Lista de precios'], stock: ['📦', 'Lista de stock'], factura: ['💡', 'Factura de servicio'] };
@@ -11,6 +11,11 @@ const MARKS = [/c\.?\s?u\.?\s?i\.?\s?t/, /consumidor final/, /\b(tique|ticket)\b
 const SERV = /camuzzi|\bedes\b|edenor|edesur|metrogas|naturgy|\babsa\b|\baysa\b|bvnet|bahia ?vision|liquidacion de servicio|codigo de pago electronico|proximo vencimiento|red link|banelco/;
 // Lectura en el celular: qué es, por el texto
 export function sort(text) { const t = low(text); if (CHANGOMAS.test(text)) return 'ticket'; const n = MARKS.filter(m => m.test(t)).length; if (SERV.test(t) && /venc|vto/.test(t)) return 'factura'; return n >= 2 || (n === 1 && /\btotal\b/.test(t)) ? 'ticket' : ''; }
+// Antes de mandar algo a Google se mira acá de qué se trata. 'svc': factura de servicio; 'doc': recibo, resumen o movimientos. Esos no salen del celular
+const FIRM = /camuzzi|edenor|edesur|\bedes\b|energia ?sur|metrogas|naturgy|litoral ?gas|ecogas|\babsa\b|aguas bonaerenses|\baysa\b|bvnet|bahia ?vision|telecentro|directv|movistar|telecom|\bflow\b|codigo de pago electronico|liquidacion de servicio|tasa (municipal|por|de)/;
+const BILL = [/vencimiento|\bvto\b/, /\bper[io]+do\b/, /medidor/, /\bkwh?\b|\bm3\b|metros cubicos/, /suministro/, /\bconsumos?\b/, /cargo fijo|cuadro tarifario|\btarifa/, /lectura (anterior|actual)/, /\babono\b/, /poliza/, /partida|contribuyente|alumbrado/, /n(ro|umero|[°ºo])?\.? ?(de )?(cliente|cuenta|socio)/];
+const MONEY = /recibo de (haberes|sueldo)|sueldo basico|remuneraci|resumen de (cuenta|tarjeta)|pago minimo|saldo (anterior|actual|inicial)|caja de ahorro|cuenta corriente|extracto|ultimos movimientos|\bcbu\b/;
+export function personal(text) { const t = low(text).replace(/\bc\.?a\.?e\.?a?\b[^\n]*/g, ' '); if (MONEY.test(t)) return 'doc'; return FIRM.test(t) || BILL.filter(m => m.test(t)).length >= 2 ? 'svc' : ''; }
 // Lo que devolvió el puente → lo que espera cada revisión. También sirve para corregir el tipo sin volver a leer
 export function shape(raw, kind, storeId = () => '') {
   const rows = (raw.rows || []).map(readRow).filter(x => x.name), O = clean(raw).offers, R = rows.length ? rows : O.map(o => ({ name: o.name, q: 1, u: o.u === 'kg' ? 'kg' : 'un', p: o.p, d: 0, t: 0, bc: '', cat: '' })), store = clean(raw).store;
@@ -38,6 +43,12 @@ async function body64(f) {
 // Las boletas de luz, gas y agua traen un código de barras de 30 números: con eso alcanza para no mandarla
 async function isBill(f) { try { if (!('BarcodeDetector' in window) || isPdf(f)) return false; return (await new BarcodeDetector().detect(await createImageBitmap(f))).some(x => (x.rawValue || '').replace(/\D/g, '').length === 30); } catch (e) { return false; } }
 
+async function pdfText(f) {
+  const P = await import('https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs'); P.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
+  const d = await P.getDocument({ data: await f.arrayBuffer() }).promise; let t = ''; try { for (let i = 1; i <= Math.min(2, d.numPages); i++) t += (await (await d.getPage(i)).getTextContent()).items.map(x => x.str + (x.hasEOL ? '\n' : ' ')).join('') + '\n'; if (t.replace(/\s/g, '').length > 40) return t;
+    const g = await d.getPage(1), v = g.getViewport({ scale: 2 }), c = document.createElement('canvas'); c.width = v.width; c.height = v.height; await g.render({ canvasContext: c.getContext('2d'), viewport: v }).promise; return peekText(c); } finally { d.destroy(); }   // escaneado: se lee la imagen
+}
+
 export function initIA(ctx) {
   const { openModal, closeModal, toast, esc, uid, ocr, parseTicket, aiOn, review } = ctx;
   // { id, who, b: tanda, file, rid: pedido en el puente, url, body, loc: se lee acá, kind, force, raw, res, o: { stock, pid, name },
@@ -57,7 +68,7 @@ export function initIA(ctx) {
     if (g.kind === 'lista' || g.kind === 'stock') return [g.kind === 'stock' ? 'Lista de stock' : g.o.name || S() || 'Lista de precios', many(joinRows(g.res.map(r => r.rows)).length, 'producto', 'productos') + n];
     return [ctx.svcName(g.res[0]) || 'Factura', g.res[0].amt ? ctx.fmt(g.res[0].amt) : 'Completar importe'];
   };
-  const WHY = { limite: 'Se terminó la lectura gratis de hoy. El archivo queda acá: reintentá mañana.', nada: 'No encontré productos ni precios.', archivo: 'No pude abrir el archivo.', tiempo: 'Tardó demasiado.', pdfsvc: 'Es una factura de servicio: cargala con una foto desde su botón.', largo: 'Es demasiado largo. Partilo en dos.' };
+  const WHY = { doc: 'Parece un recibo o resumen. No lo mandé a Google.', nose: 'No pude revisar qué es, así que no lo mandé a Google.', limite: 'Se terminó la lectura gratis de hoy. El archivo queda acá: reintentá mañana.', nada: 'No encontré productos ni precios.', archivo: 'No pude abrir el archivo.', tiempo: 'Tardó demasiado.', pdfsvc: 'Es una factura de servicio: cargala con una foto desde su botón.', largo: 'Es demasiado largo. Partilo en dos.' };
   const fail = (j, e) => { j.st = 'err'; j.body = null; j.why = WHY[e] || 'No se pudo leer. Revisá la conexión.'; };
   const ended = j => { paint(); if (!J.some(x => x.b === j.b && going(x))) { told(j); ctx.queueDone(j.b); } };
 
@@ -80,8 +91,10 @@ export function initIA(ctx) {
   /* ---------- por Google ---------- */
   const lock = (id, fn) => navigator.locks ? navigator.locks.request('ia-' + id, fn) : fn();
   async function prep(j) {
-    if (await isBill(j.file)) { Object.assign(j, { loc: 1, force: 'factura', st: 'wait' }); await save(j); run(); return; }
-    try { j.url = ctx.bridge(); j.rid ||= crypto.randomUUID(); j.body = await body64(j.file); if (isPdf(j.file) && !j.body.startsWith('JVBER')) throw new Error('archivo'); j.st = 'send'; } catch (e) { console.error(e); fail(j, 'archivo'); } await save(j); if (j.st === 'err') ended(j);
+    let what = ''; if (!j.okd) { if (await isBill(j.file)) what = 'svc'; else try { what = personal(await (isPdf(j.file) ? pdfText(j.file) : peekText(j.file))); } catch (e) { console.error(e); what = 'nose'; } }
+    if (!J.includes(j)) return; if (what === 'doc' || what === 'nose') { j.ask = 1; fail(j, what); await save(j); ended(j); return; }
+    if (what) { Object.assign(j, { loc: 1, force: 'factura', st: 'wait' }); await save(j); run(); return; }
+    try { j.url = ctx.bridge(); j.rid ||= crypto.randomUUID(); j.body = await body64(j.file); if (isPdf(j.file) && !j.body.startsWith('JVBER')) throw new Error('archivo'); j.st = 'send'; } catch (e) { console.error(e); fail(j, 'archivo'); } await save(j); if (j.st === 'err') ended(j); else if (navigator.serviceWorker) navigator.serviceWorker.getRegistration().then(r => r && r.sync && r.sync.register('ia')).catch(() => { });
   }
   // Sube un archivo. Apenas el puente empezó a leer ya no hace falta la app. Si se cierra antes, lo termina el service worker (sync), que usa el mismo candado
   const upload = j => lock(j.id, async () => {
@@ -96,8 +109,8 @@ export function initIA(ctx) {
   async function flush() {
     if (sending) return; sending = true; clearTimeout(timer);
     try {
-      for (let j; (j = mine().find(x => x.st === 'prep'));) { await prep(j); paint(); }
-      const L = mine().filter(x => x.st === 'send'); if (L.length) { navigator.serviceWorker && navigator.serviceWorker.getRegistration().then(r => r && r.sync && r.sync.register('ia')).catch(() => { }); let i = 0; await Promise.all([0, 1, 2].map(async () => { while (i < L.length) { await upload(L[i++]); paint(); } })); if (!mine().some(x => x.st === 'send' || x.st === 'prep') && mine().some(x => x.st === 'read')) toast('Enviado. Ya podés cerrar la app.'); }
+      const up = []; for (let j; (j = mine().find(x => x.st === 'prep'));) { await prep(j); paint(); if (j.st === 'send') up.push(upload(j).then(paint)); } await Promise.all(up);
+      const L = mine().filter(x => x.st === 'send'); if (L.length) { let i = 0; await Promise.all([0, 1, 2].map(async () => { while (i < L.length) { await upload(L[i++]); paint(); } })); if (!mine().some(x => x.st === 'send' || x.st === 'prep') && mine().some(x => x.st === 'read')) toast('Enviado. Ya podés cerrar la app.'); }
     } finally { sending = false; paint(); next(); }
   }
   const next = () => { clearTimeout(timer); const M = mine(); if (M.some(j => j.st === 'prep')) flush(); else if (M.some(j => j.st === 'send' || j.st === 'read')) timer = setTimeout(async () => { await poll(); if (mine().some(j => j.st === 'send')) flush(); else next(); }, M.some(j => j.st === 'send') ? 12000 : 4000); };
@@ -127,7 +140,7 @@ export function initIA(ctx) {
     const ai = aiOn() && !svc, all = [...files], F = all.filter(f => isImg(f) || ((ai || (svc && ctx.billPdf)) && isPdf(f))); if (!F.length) { if (all.length) toast(all.some(isPdf) ? 'Para esto hace falta una foto' : 'Elegí fotos o un PDF'); return; }
     const big = F.filter(f => isPdf(f) && f.size > 15e6); if (big.length) { toast('Ese PDF pesa más de 15 MB. Partilo en dos.'); if (big.length === F.length) return; } const b = uid(), L = F.filter(f => !big.includes(f));
     const N = L.map(f => ({ id: uid(), who: who(), b, file: f, o: o || {}, ...(ai ? { st: 'prep', rid: crypto.randomUUID() } : { st: 'wait', loc: 1, ...(svc ? { force: 'factura' } : {}) }) })); J.push(...N); closeModal(); paint();
-    Promise.all(N.map(save)).then(() => { if (!ai) { run(); return; } ctx.queue(b, N.map(j => j.rid), N.length); flush(); }); toast(ai ? 'Enviando. Te aviso cuando puedas cerrar.' : 'Leyendo. Podés seguir con otra cosa.');
+    Promise.all(N.map(save)).then(() => { if (!ai) { run(); return; } flush(); ctx.queue(b, N.map(j => j.rid), N.length); }); toast(ai ? 'Enviando. Te aviso cuando puedas cerrar.' : 'Leyendo. Podés seguir con otra cosa.');
   }
 
   /* ---------- pantalla ---------- */
@@ -144,15 +157,15 @@ export function initIA(ctx) {
     const M = mine(), G = groups(), E = M.filter(j => j.st === 'err'), up = M.filter(j => j.st === 'prep' || j.st === 'send').length, rd = M.filter(j => j.st === 'read').length, lo = M.filter(j => j.st === 'wait' || j.st === 'run').length, w = (i, a, b) => `<div class="iar"><i>${i}</i><span><b>${a}</b><small>${b}</small></span></div>`;
     return (up ? w('⬆️', `Enviando ${many(up, 'archivo', 'archivos')}`, 'No cierres la app todavía') : '') + (rd ? w('✨', `Leyendo ${many(rd, 'archivo', 'archivos')}`, 'Ya podés cerrar la app') : '') + (lo ? w('⏳', `Leyendo ${many(lo, 'foto', 'fotos')} en este celu`, pc ? pc + '% de la actual' : 'Dejá la app abierta') : '') +
       G.map((g, i) => { const [t, s] = title(g); return `<div class="iar ok"><i>${KINDS[g.kind][0]}</i><span><b>${esc(t)}</b><small>${esc(s)}</small><select data-iak="${i}" aria-label="Qué es">${kinds(g).map(([k, v]) => `<option value="${k}"${k === g.kind ? ' selected' : ''}>${v[1]}</option>`).join('')}</select></span><button type="button" class="btn sm" data-iago="${i}">Revisar</button><button type="button" class="x" data-iarm="${i}" aria-label="Descartar ${esc(t)}">✕</button></div>`; }).join('') +
-      E.map(j => `<div class="iar bad"><i>⚠️</i><span><b>No se pudo leer</b><small>${esc(j.why)}</small></span><button type="button" class="btn sec sm" data-iare="${esc(j.id)}">Reintentar</button><button type="button" class="x" data-iaer="${esc(j.id)}" aria-label="Descartar">✕</button></div>`).join('');
+      E.map(j => `<div class="iar bad"><i>⚠️</i><span><b>${j.ask ? 'No se envió' : 'No se pudo leer'}</b><small>${esc(j.why)}</small></span><button type="button" class="btn sec sm" data-iare="${esc(j.id)}">${j.ask ? 'Es de compras' : 'Reintentar'}</button><button type="button" class="x" data-iaer="${esc(j.id)}" aria-label="Descartar">✕</button></div>`).join('');
   };
   function check(g) {
     const of = g.kind === 'ofertas', li = g.kind === 'lista' || g.kind === 'stock'; closeModal();
     setTimeout(() => review[g.kind]({ res: g.res, o: g.o, offers: of ? unite(g.res.map(r => r.offers)) : [], rows: li ? joinRows(g.res.map(r => r.rows)) : [], dest: g.kind, cut: g.res.some(r => r.cut), date: g.res.map(r => r.date).find(Boolean) || '', store: of || li ? g.o.name || shop(g.res.map(r => r.store)) : '', done: () => drop(g.ids) }), 0);
   }
-  const again = j => { j.why = ''; j.n = 0; if (j.loc || !aiOn()) j.st = 'wait'; else { j.rid = crypto.randomUUID(); j.st = 'prep'; } save(j); };
+  const again = j => { if (j.ask) { j.okd = 1; j.ask = 0; } j.why = ''; j.n = 0; if (j.loc || !aiOn()) j.st = 'wait'; else { j.rid = crypto.randomUUID(); j.st = 'prep'; } save(j); };
   function turn(g, k) {   // corregir qué es: lo que leyó Google se reacomoda sin volver a leer
-    J.filter(j => g.ids.includes(j.id)).forEach(j => { if (k === 'factura') Object.assign(j, { loc: 1, force: k, res: null, st: 'wait' }); else if (j.raw) Object.assign(j, { kind: k, res: shape(j.raw, k, ctx.storeId) }); else { j.loc = aiOn() ? 0 : 1; j.force = aiOn() ? '' : k; j.res = null; again(j); return; } save(j); }); paint(); run(); next();
+    J.filter(j => g.ids.includes(j.id)).forEach(j => { if (k === 'factura') Object.assign(j, { loc: 1, force: k, res: null, st: 'wait' }); else if (j.raw) Object.assign(j, { kind: k, res: shape(j.raw, k, ctx.storeId) }); else { j.okd = 1; j.loc = aiOn() ? 0 : 1; j.force = aiOn() ? '' : k; j.res = null; again(j); return; } save(j); }); paint(); run(); next();
   }
   // o: { stock: viene de Stock, pid/name: precios de un comercio puntual }
   function open(o = {}) {
