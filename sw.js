@@ -1,4 +1,4 @@
-const CACHE='cuentas-v25';
+const CACHE='cuentas-v26';
 const SHELL=['./','index.html','app.js','compras.js','precios.js','dictado.js','precios.css','style.css','compras.css','firebase-config.js','manifest.webmanifest'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE&&k!=='cuentas-nt').map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
@@ -25,6 +25,6 @@ async function ntCheck(){
   if(ch){for(const k of Object.keys(sent))if(sent[k]<ymd(new Date(now-3*864e5)))delete sent[k];await ntPut('sent',sent)}
 }
 self.addEventListener('periodicsync',e=>{if(e.tag==='svc-due')e.waitUntil(ntCheck())});
-self.addEventListener('message',e=>{if(e.data&&e.data.t==='check')e.waitUntil(ntCheck())});
+self.addEventListener('message',e=>{const d=e.data||{};if(d.t==='check')e.waitUntil(ntCheck());if(d.t==='reset')e.waitUntil((async()=>{const s=(await ntJson('sent'))||{};for(const k of Object.keys(s))if(!d.cat||k.startsWith(d.cat+'|'))delete s[k];await ntPut('sent',s)})())});
 self.addEventListener('notificationclick',e=>{e.notification.close();const dt=e.notification.data||{},id=dt.id||'',cat=dt.cat||'svc',t=e.action==='paid'?'paid':'go',u='./?'+(t==='paid'?'paid='+encodeURIComponent(id):'go='+cat);
   e.waitUntil(self.clients.matchAll({type:'window',includeUncontrolled:true}).then(cs=>{const c=cs[0];if(c){c.postMessage({t,id,cat});return c.focus()}return self.clients.openWindow(u)}))});

@@ -7,7 +7,8 @@ const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = v => { const x = parseFloat(String(v).replace(',', '.')); return isFinite(x) ? x : 0; };
 const MONTHS_ES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
-const curMonth = () => new Date().toISOString().slice(0, 7);
+const lymd = d => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+const curMonth = () => lymd(new Date()).slice(0, 7);
 const monthLabel = m => { const [y, mo] = m.split('-'); return MONTHS_ES[+mo - 1] + ' ' + y; };
 const nextMonth = m => { let [y, mo] = m.split('-').map(Number); mo++; if (mo > 12) { mo = 1; y++; } return y + '-' + String(mo).padStart(2, '0'); };
 const prevMonth = m => { let [y, mo] = m.split('-').map(Number); mo--; if (!mo) { mo = 12; y--; } return y + '-' + String(mo).padStart(2, '0'); };
@@ -319,7 +320,7 @@ const endBind = el => { const c = el.querySelector('[name=hasend]'), d = el.quer
 const freqBind = el => { endBind(el); el.addEventListener('chip', e => { if (e.target.dataset.name !== 'rep') return; const r = gc(el, 'rep'); const au = el.querySelector('[data-sec=aum]'); if (au) au.classList.toggle('hid', r === 'cuotas'); el.querySelector('[data-sec=cu]').classList.toggle('hid', r !== 'cuotas'); const mo = el.querySelector('[data-sec=mo]'); if (mo) mo.classList.toggle('hid', r !== 'monthly'); const ev_ = el.querySelector('[data-sec=ev]'); if (ev_) ev_.hidden = r !== 'once'; const fe = el.querySelector('[data-sec=fend]'); if (fe) fe.classList.toggle('hid', r === 'cuotas'); }); };
 const readCuotas = (el, amt) => { const n = Math.max(2, Math.min(60, Math.round(num(gv(el, 'n'))) || 2)); return { n, per: gc(el, 'mode') === 'total' ? Math.round(amt / n * 100) / 100 : amt }; };
 const delGrp = (col, it) => it.grp ? { label: 'Borrar todas las cuotas', cls: 'danger', fn: () => askDel('todas las cuotas', () => store[col].filter(x => x.grp === it.grp).forEach(x => backend.remove(col, x.id))) } : null;
-const todayStr = () => new Date().toISOString().slice(0, 10);
+const todayStr = () => lymd(new Date());
 const dm = d => d ? d.slice(8, 10) + '/' + d.slice(5, 7) : '';
 const isPast = p => !!p.closed || (!!p.end && p.end < todayStr());
 function daysFromRange(s, e) { const out = [], W = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb']; const d = new Date(s + 'T12:00:00'), end = new Date(e + 'T12:00:00'); for (let i = 0; i < 31 && d <= end; i++) { out.push(W[d.getDay()] + ' ' + d.getDate() + '/' + (d.getMonth() + 1)); d.setDate(d.getDate() + 1); } return out; }
@@ -950,7 +951,7 @@ function fixedModal(id) {
   });
 }
 function varModal(id) {
-  const old = findIt('vars', id), today = new Date().toISOString().slice(0, 10);
+  const old = findIt('vars', id), today = todayStr();
   const it = old || { id: uid(), date: today.slice(0, 7) === ui.month ? today : ui.month + '-01', desc: '', cat: '', amt: '', kind: 'comun', paidBy: 'A', p: 'A' };
   const cats = [...new Set([...(S().categories || []), ...store.vars.map(v => v.cat).filter(Boolean)])];
   const who0 = it.kind === 'comun' ? it.paidBy : it.p;
@@ -1156,7 +1157,7 @@ function lookModal() {
 const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
 const waNum = t => { let d = String(t || '').replace(/\D/g, '').replace(/^0+/, ''); if (d.length === 10) d = '549' + d; return d; };
 const cLine = e => { const c = (store.contacts || {})[e] || {}; const b = c.bday ? c.bday.slice(8, 10) + '/' + c.bday.slice(5, 7) : ''; return c.tel || b ? `<small class="cl">${c.tel ? '📞 ' + esc(c.tel) : ''}${b ? ' 🎂 ' + b : ''}</small>` : ''; };
-function bdays() { const t = todayStr(), tm = new Date(Date.now() + 864e5).toISOString().slice(0, 10), out = []; Object.entries(store.contacts || {}).forEach(([e, c]) => { if (!c || !c.bday || !(store.members || []).includes(e)) return; const md = c.bday.slice(5); if (md === t.slice(5)) out.push({ e, when: 'hoy', tel: c.tel }); else if (md === tm.slice(5)) out.push({ e, when: 'mañana', tel: c.tel }); }); return out; }
+function bdays() { const t = todayStr(), tm = lymd(new Date(Date.now() + 864e5)), out = []; Object.entries(store.contacts || {}).forEach(([e, c]) => { if (!c || !c.bday || !(store.members || []).includes(e)) return; const md = c.bday.slice(5); if (md === t.slice(5)) out.push({ e, when: 'hoy', tel: c.tel }); else if (md === tm.slice(5)) out.push({ e, when: 'mañana', tel: c.tel }); }); return out; }
 function shareModal() {
   const draw = el => {
     const R = allRoles(), mem = store.members || [];
@@ -1587,7 +1588,7 @@ function svcBillModal(sid, key) {
 const NT_CATS = [['svc', '💡', 'Servicios', 'Vencimiento de luz, gas, internet…', [3, 0], 1], ['fijo', '📌', 'Gastos fijos y cuotas', 'Cuando vence cada uno', [3, 0], 1], ['ing', '💵', 'Ingresos', 'Cuando te toca cobrar', [0], 1], ['meta', '🎯', 'Metas', 'La fecha objetivo de cada meta', [7, 0], 1], ['cump', '🎂', 'Cumpleaños', 'De quienes cargaste en el legajo', [1, 0], 1], ['deuda', '🤝', 'Deudas', 'Un recordatorio el día 1 de cada mes si quedan deudas sin saldar', null, 0], ['compras', '🛒', 'Compras', 'Cuando hay productos para comprar (una vez por día)', null, 0], ['menu', '🍲', 'Menú', 'El menú del día', null, 0]];
 const ntCfg = () => { const N = ui.nt || {}, C = N.cats || {}, o = {}; NT_CATS.forEach(([k, , , , d, on]) => { const c = C[k] || {}; o[k] = { on: c.on === undefined ? !!on : !!c.on, d: c.d || d || [0], od: c.od || [] }; }); return o; };
 function ntItems() {
-  const td = todayStr(), old = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10), lim = new Date(Date.now() + 45 * 864e5).toISOString().slice(0, 10), me = myMail(), o = [], pad = n => String(n).padStart(2, '0'), m0 = td.slice(0, 7), m1 = ymAdd(m0, 1), dim = m => new Date(+m.slice(0, 4), +m.slice(5, 7), 0).getDate();
+  const td = todayStr(), old = lymd(new Date(Date.now() - 60 * 864e5)), lim = lymd(new Date(Date.now() + 45 * 864e5)), me = myMail(), o = [], pad = n => String(n).padStart(2, '0'), m0 = td.slice(0, 7), m1 = ymAdd(m0, 1), dim = m => new Date(+m.slice(0, 4), +m.slice(5, 7), 0).getDate();
   for (const x of store.mine.filter(v => v.k === 'svcs' && !v.pz && v.own === me)) { const st = svcState(x); if (!['due', 'chk', 'debt'].includes(st.k)) continue; const g = svcGroups(x)[0], L = SV_LIVE[x.id]; let due = '', amt = 0; if (g) { due = g.due >= td ? g.due : g.due2 >= td ? g.due2 : ''; amt = due === g.due ? g.amt : g.amt2; } else if (L && !L.err) { const f = (L.facs || []).filter(y => y.vto >= td && !svcPaidEv(x, y.n) && !svcPaidEv(x, y.vto)).sort((a, b) => a.vto < b.vto ? -1 : 1)[0]; if (f) { due = f.vto; amt = f.imp; } else { const ov = (L.facs || []).filter(y => y.vto < td && y.vto >= old && !svcPaidEv(x, y.n) && !svcPaidEv(x, y.vto)).sort((a, b) => a.vto < b.vto ? 1 : -1)[0]; if (ov) { due = ov.vto; amt = ov.imp; } } } if (!due && g && st.k === 'chk' && (g.due2 || g.due) >= old) { due = g.due2 || g.due; amt = g.due2 ? g.amt2 : g.amt; } if (!due) continue; const P = SVC_PROV.find(p => p[0] === x.prov) || SVC_PROV[5]; o.push({ cat: 'svc', id: x.id, name: x.label && x.prov !== 'otro' ? P[2] + ' · ' + x.label : (x.label || P[2]), due, amt }); }
   if (store.type !== 'event') {
     for (const m of [ymAdd(m0, -1), m0, m1]) for (const f of activeFixed(m)) { if (!(f.due > 0) || !(f.kind === 'comun' || !f.cb || f.cb === me) || payOf('fx', f.id, m)) continue; const d = m + '-' + pad(Math.min(f.due, dim(m))); if (d >= old && d <= lim) o.push({ cat: 'fijo', id: f.id + m, name: f.desc || 'Gasto fijo', due: d, amt: f.amt }); }
@@ -1602,7 +1603,7 @@ function ntItems() {
 let ntT = 0;
 const NT_OF = { servicios: 'svc', gastos: 'fijo', ingresos: 'ing', compras: 'compras', menu: 'menu' };
 function ntDecor() { const m = document.getElementById('app'); if (!m || m.querySelector('.ntb')) return; const k = ['compras', 'menu'].includes(ui.mod) && canMod() ? ui.mod : ui._tab; if (!NT_OF[k] || k === 'servicios') return; const b = document.createElement('button'); b.className = 'ntb'; b.dataset.act = 'nt'; b.dataset.cat = NT_OF[k] || ''; b.setAttribute('aria-label', 'Avisos de esta sección'); b.textContent = '🔔'; m.prepend(b); }
-function ntSoon() { clearTimeout(ntT); ntT = setTimeout(async () => { try { if (!('caches' in window) || !store.mine) return; const N = ui.nt || {}, ok = !!N.on && window.Notification && Notification.permission === 'granted', c = await caches.open('cuentas-nt'); await c.put('list', new Response(JSON.stringify({ on: ok, cfg: ntCfg(), items: ok ? ntItems() : [] }))); if (ok && navigator.serviceWorker) { const r = await navigator.serviceWorker.ready; if (r.active) r.active.postMessage({ t: 'check' }); } } catch (e) { } }, 2500); }
+function ntSoon(ms) { clearTimeout(ntT); ntT = setTimeout(async () => { try { if (!('caches' in window) || !store.mine) return; const N = ui.nt || {}, ok = !!N.on && window.Notification && Notification.permission === 'granted', c = await caches.open('cuentas-nt'); await c.put('list', new Response(JSON.stringify({ on: ok, cfg: ntCfg(), items: ok ? ntItems() : [] }))); if (ok && navigator.serviceWorker) { const r = await navigator.serviceWorker.ready; if (r.active) r.active.postMessage({ t: 'check' }); } } catch (e) { } }, ms == null ? 2500 : ms); }
 function ntModal(cat) {
   const N = ui.nt || {}, perm = window.Notification ? Notification.permission : 'no', C = ntCfg(), DL = [[7, '7 días antes'], [3, '3 días antes'], [1, '1 día antes'], [0, 'El día']];
   openModal({
@@ -1610,11 +1611,12 @@ function ntModal(cat) {
     body: `<p class="mut sm">Te aviso en este celu, sin servidor: nadie más ve tus vencimientos. Elegí qué y cuándo.</p>` + sw('on', !!N.on && perm === 'granted', 'Activar avisos') + NT_CATS.filter(c => !cat || c[0] === cat).map(([k, ic, nm, ds, , ]) =>  `<details class="par ntc"${cat ? ' open' : ''}><summary>${ic} ${nm} <i class="nts">${C[k].on ? 'Activado' : 'Apagado'}</i></summary><p class="mut sm">${ds}</p>${sw('c_' + k, C[k].on, 'Avisarme')}${k === 'compras' || k === 'menu' || k === 'deuda' ? '' : DL.map(([d, t]) => sw(`d_${k}_${d}`, C[k].d.includes(d), t)).join('') + fld('Otros días antes', numInp('x_' + k, C[k].d.filter(x => ![7, 3, 1, 0].includes(x)).join(', '), 'Ej: 10, 15'), 'Separá con comas.') + (k === 'svc' || k === 'fijo' ? fld('Avisar si sigue sin pagar a los… días de vencido', numInp('o_' + k, C[k].od.join(', '), 'Ej: 1, 3, 7'), 'Solo avisa si no lo marcaste como pagado.') : '')}</details>`).join('') + (perm === 'denied' ? '<p class="mut sm">Los avisos están bloqueados en este celu. Activalos en los ajustes del navegador para este sitio.</p>' : perm === 'no' ? '<p class="mut sm">Este navegador no permite avisos.</p>' : '') + `<p class="mut sm">En Android funciona mejor con la app instalada. Con la app cerrada el aviso puede llegar con demora; al abrirla siempre lo muestro.</p>`,
     actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, {
       label: 'Guardar', fn: async el => {
+        try { const r0 = await navigator.serviceWorker.ready; if (r0.active) r0.active.postMessage({ t: 'reset', cat: cat || '' }); } catch (e) { }
         const on = gb(el, 'on'), cats = {}; NT_CATS.forEach(([k]) => { if (cat && k !== cat) { cats[k] = C[k]; return; } const nl = v => [...new Set(String(v || '').split(/[^0-9]+/).map(Number).filter(x => x >= 1 && x <= 365))], d = [...new Set([...[7, 3, 1, 0].filter(x => gb(el, `d_${k}_${x}`)), ...nl(gv(el, 'x_' + k))])].sort((a, b) => b - a); cats[k] = { on: gb(el, 'c_' + k), d: k === 'compras' || k === 'menu' || k === 'deuda' ? C[k].d : d.length ? d : [0], od: k === 'svc' || k === 'fijo' ? nl(gv(el, 'o_' + k)).sort((a, b) => a - b) : [] }; });
         if (on && window.Notification && Notification.permission !== 'granted') { const r = await Notification.requestPermission(); if (r !== 'granted') { toast('No diste permiso para avisos'); ui.nt = { on: false, cats }; setUI(); return; } }
         ui.nt = { on: on && !!window.Notification, cats }; setUI();
         try { const r = await navigator.serviceWorker.ready; if (on && r.periodicSync) { const st = await navigator.permissions.query({ name: 'periodic-background-sync' }).catch(() => null); if (!st || st.state === 'granted') await r.periodicSync.register('svc-due', { minInterval: 12 * 3600 * 1000 }).catch(() => { }); } else if (!on && r.periodicSync) await r.periodicSync.unregister('svc-due').catch(() => { }); } catch (e) { }
-        toast(on ? 'Avisos activados' : 'Avisos apagados'); ntSoon();
+        toast(on ? 'Avisos activados' : 'Avisos apagados'); ntSoon(200);
       }
     }]
   });
