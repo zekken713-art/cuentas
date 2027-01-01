@@ -643,7 +643,7 @@ function render() {
   <main id="app" class="pg">${inMod ? compras.view(ui.mod) : view[tabNow]()}</main>
   ${fabOn ? '<button class="fab" data-act="fab" aria-label="Agregar">＋</button>' : ''}
   <nav class="tabbar">${inMod ? compras.nav(ui.mod) : tabs.map(([k, i]) => `<button class="tab ${tabNow === k ? 'on' : ''}" data-act="tab" data-k="${k}"><span class="ti">${i}</span><span class="tl">${esc(tabLabel(k))}</span></button>`).join('')}</nav>`;
-  ui._tab = tabNow; selDecor(); profDecor(); permDecor();
+  ui._tab = tabNow; selDecor(); profDecor(); permDecor(); ntSoon();
   if (!backend.demo && !tour && !lsGet('cuentas-me-asked3', false) && !lsGet('cuentas-contact', null) && session.mode === 'app') { lsSet('cuentas-me-asked3', true); lsSet('cuentas-me-asked2', true); lsSet('cuentas-me-asked', true); setTimeout(() => { if (!modalEl) meModal(); }, 900); } else if (!backend.demo && !tour && !lsGet('cuentas-me-asked', false) && session.mode === 'app') { lsSet('cuentas-me-asked', true); setTimeout(() => { if (!modalEl) { const n = document.createElement('div'); n.className = 'toast tip3'; n.textContent = '📸 Tocá tu foto para cambiarla (y tu nombre)'; document.body.appendChild(n); setTimeout(() => n.remove(), 3500); } }, 900); }
   if (!tour && !lsGet('cuentas-tour2-' + store.type + '-' + myRole(), false)) { lsSet('cuentas-tour2-' + store.type + '-' + myRole(), true); startTour(); } else if (tour) tourApply(); else wzAuto();
 }
@@ -1583,6 +1583,30 @@ function svcBillModal(sid, key) {
     }].filter(Boolean)
   });
 }
+/* ---------- Avisos de vencimiento (en este celu) ---------- */
+function ntItems() { const td = todayStr(), o = []; for (const x of store.mine.filter(v => v.k === 'svcs' && !v.pz && v.own === myMail())) { const st = svcState(x); if (st.k !== 'due') continue; const g = svcGroups(x)[0], L = SV_LIVE[x.id]; let due = '', amt = 0; if (g) { due = g.due >= td ? g.due : g.due2 >= td ? g.due2 : ''; amt = due === g.due ? g.amt : g.amt2; } else if (L && !L.err) { const f = (L.facs || []).filter(y => y.vto >= td && !svcPaidEv(x, y.n) && !svcPaidEv(x, y.vto)).sort((a, b) => a.vto < b.vto ? -1 : 1)[0]; if (f) { due = f.vto; amt = f.imp; } } if (!due) continue; const P = SVC_PROV.find(p => p[0] === x.prov) || SVC_PROV[5]; o.push({ id: x.id, name: x.label && x.prov !== 'otro' ? P[2] + ' · ' + x.label : (x.label || P[2]), due, amt }); } return o; }
+let ntT = 0;
+function ntSoon() { clearTimeout(ntT); ntT = setTimeout(async () => { try { if (!('caches' in window) || !store.mine) return; const N = ui.nt || {}, c = await caches.open('cuentas-nt'); await c.put('list', new Response(JSON.stringify({ on: !!N.on && window.Notification && Notification.permission === 'granted', d: N.d || [3, 0], items: ntItems() }))); if (N.on && window.Notification && Notification.permission === 'granted' && navigator.serviceWorker) { const r = await navigator.serviceWorker.ready; if (r.active) r.active.postMessage({ t: 'check' }); } } catch (e) { } }, 2500); }
+function ntModal() {
+  const N = ui.nt || { on: false, d: [3, 0] }, perm = window.Notification ? Notification.permission : 'no';
+  const chip = (d, t) => sw('nd_' + d, (N.d || [3, 0]).includes(d), t);
+  openModal({
+    title: '🔔 Avisos de vencimiento',
+    body: `<p class="mut sm">Te aviso en este celu cuando un servicio está por vencer. Desde el aviso podés tocar “Pagué”.</p>` + sw('on', !!N.on && perm === 'granted', 'Avisarme') + `<div class="sec-t">¿Cuándo?</div>${chip(7, '7 días antes')}${chip(3, '3 días antes')}${chip(1, '1 día antes')}${chip(0, 'El día del vencimiento')}` + (perm === 'denied' ? '<p class="mut sm">Los avisos están bloqueados en este celu. Activalos en los ajustes del navegador para este sitio.</p>' : perm === 'no' ? '<p class="mut sm">Este navegador no permite avisos.</p>' : '') + `<p class="mut sm">Importante: en Android funciona mejor con la app instalada. Si tenés la app cerrada, el aviso puede llegar con algo de demora; siempre te muestro los vencimientos al abrirla.</p>`,
+    actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, {
+      label: 'Guardar', fn: async el => {
+        const on = gb(el, 'on'), d = [7, 3, 1, 0].filter(k => gb(el, 'nd_' + k)); if (on && !d.length) { toast('Elegí cuándo avisarte'); return false; }
+        if (on && window.Notification && Notification.permission !== 'granted') { const r = await Notification.requestPermission(); if (r !== 'granted') { toast('No diste permiso para avisos'); ui.nt = { on: false, d }; setUI(); return; } }
+        ui.nt = { on: on && !!window.Notification, d }; setUI();
+        try { const r = await navigator.serviceWorker.ready; if (on && r.periodicSync) { const st = await navigator.permissions.query({ name: 'periodic-background-sync' }).catch(() => null); if (!st || st.state === 'granted') await r.periodicSync.register('svc-due', { minInterval: 12 * 3600 * 1000 }).catch(() => { }); } else if (!on && r.periodicSync) await r.periodicSync.unregister('svc-due').catch(() => { }); } catch (e) { }
+        toast(on ? 'Avisos activados' : 'Avisos apagados'); ntSoon();
+      }
+    }]
+  });
+}
+function ntPaid(id) { const x = store.mine.find(v => v.k === 'svcs' && v.id === id); if (!x) return false; const st = svcState(x), m = (st.key && /^\d{4}-\d\d/.test(st.key) ? st.key : todayStr()).slice(0, 7); Promise.resolve(backend.mineSet({ ...x, pm: [...new Set([...(x.pm || []), m])], pf: x.pf || m })).then(() => { toast('Marcado como pagado'); render(); }); return true; }
+function ntOpen(kind, id) { let n = 0; const t = setInterval(() => { n++; if (store.mine && store.mine.some(v => v.id === id)) { clearInterval(t); ui.tab = 'servicios'; setUI(); render(); if (kind === 'paid') ntPaid(id); } else if (n > 40) clearInterval(t); }, 500); }
+(() => { const q = new URLSearchParams(location.search), a = q.get('paid'), b = q.get('svc'); if (a || b) { history.replaceState(null, '', location.pathname); ntOpen(a ? 'paid' : 'svc', a || b); } if (navigator.serviceWorker) navigator.serviceWorker.addEventListener('message', e => { if (e.data && (e.data.t === 'paid' || e.data.t === 'svc')) ntOpen(e.data.t, e.data.id); }); })();
 function svcDo(kind) {
   const L = store.mine.filter(x => x.k === 'svcs' && svSel && svSel.has(x.id)); if (!L.length) { toast('Elegí al menos un servicio'); return; }
   const done = () => { svSel = null; render(); };
@@ -1591,7 +1615,7 @@ function svcDo(kind) {
   if (kind === 'paid') { const ym = todayStr().slice(0, 7); Promise.all(L.map(x => { const st = svcState(x), m = (st.key && /^\d{4}-\d\d/.test(st.key) ? st.key : todayStr()).slice(0, 7); return backend.mineSet({ ...x, pm: [...new Set([...(x.pm || []), m])], pf: x.pf || m }); })).then(() => { toast('Marcados como pagados'); done(); }).catch(() => toast('No se pudo guardar')); }
 }
 function svcClick(e) {
-  const sb = e.target.closest('[data-svb]'); if (sb) { const k = sb.dataset.svb; if (k === 'pick') svSel = svSel ? null : new Set(); else if (k === 'off') svSel = null; else { svcDo(k); return true; } render(); return true; }
+  const sb = e.target.closest('[data-svb]'); if (sb) { const k = sb.dataset.svb; if (k === 'nt') { ntModal(); return true; } else if (k === 'pick') svSel = svSel ? null : new Set(); else if (k === 'off') svSel = null; else { svcDo(k); return true; } render(); return true; }
   if (svSel) { const h = e.target.closest('.sv2h[data-svid]'); if (h) { e.preventDefault(); const i = h.dataset.svid; svSel.has(i) ? svSel.delete(i) : svSel.add(i); render(); return true; } }
   const tx = e.target.closest('[data-svx]'); if (tx) { const k = tx.dataset.svx, T = ui.svT || {}, h = T.h || []; ui.svT = { ...T, h: h.includes(k) ? h.filter(y => y !== k) : [...h, k] }; setUI(); render(); return true; }
   if (e.target.closest('[data-svte]')) { svTE = false; render(); return true; }
@@ -2088,7 +2112,7 @@ function lockModal() {
     }].filter(Boolean)
   });
 }
-function vServicios() { svcRefresh(); return `<div class="svtop"><h3 class="sub">Mis servicios</h3>${myRole() !== 'viewer' ? '<span class="svbtns"><button class="btn sm sec" data-svb="pick">☑ Elegir</button><button class="btn sm" data-act="svc-new">＋ Agregar</button></span>' : ''}</div>${svcsHTML()}`; }
+function vServicios() { svcRefresh(); return `<div class="svtop"><h3 class="sub">Mis servicios</h3>${myRole() !== 'viewer' ? '<span class="svbtns"><button class="btn sm sec" data-svb="nt" aria-label="Avisos de vencimiento">🔔</button><button class="btn sm sec" data-svb="pick">☑ Elegir</button><button class="btn sm" data-act="svc-new">＋ Agregar</button></span>' : ''}</div>${svcsHTML()}`; }
 function tabsModal() {
   const ev = store.type === 'event', all = tabsFor0(ev).filter(x => x[0] !== 'mas'), hid = ui.tabH || [];
   openModal({
