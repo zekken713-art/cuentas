@@ -1,6 +1,6 @@
 // Categoría "Precios" de Compras: proveedores, productos de cada tienda y la lista que pasa a "Registrar compra".
 import { norm, plata, need, missing as lacking, holdDrag } from './compras.js';
-import { openOffers, offerCard } from './ofertas.js';
+import { openOffers, offerCard, perKg, kindOf } from './ofertas.js';
 import { openDictado, fmtSize } from './dictado.js';
 
 const RAW = 'https://raw.githubusercontent.com/zekken713-art/cuentas/precios/';
@@ -21,6 +21,10 @@ const MORE = [
   ['b-almacen', 'Almacén', '', 'b'], ['b-carni', 'Carnicería', '', 'b'], ['b-dietetica', 'Dietética', '', 'b'], ['b-farmacia', 'Farmacia', '', 'b'], ['b-feria', 'Feria', '', 'b'], ['b-pana', 'Panadería', '', 'b'], ['b-pollo', 'Pollería', '', 'b'], ['b-chino', 'Súper del barrio', '', 'b', 'chino autoservicio'], ['b-verdu', 'Verdulería', '', 'b']
 ];
 const GROUPS = [['p', '💲 Con lista de precios', 'Se buscan y se comparan solos.'], ['n', 'Supermercados', 'No tenemos su lista de precios: se guarda lo que pagás.'], ['m', 'Mayoristas', 'Sin lista: se guarda lo que pagás.'], ['r', 'Regionales', 'Sin lista: se guarda lo que pagás.'], ['b', 'Del barrio', 'Sin lista: se guarda lo que pagás.']];
+// Cómo se agrupan los comercios: [id, nombre, dibujo, color]
+const RUBROS = [['super', 'Supermercados', '🛒', '#2f6fed'], ['b-carni', 'Carnicerías', '🥩', '#d9363e'], ['b-pollo', 'Pollerías', '🍗', '#e88a0c'], ['b-verdu', 'Verdulerías', '🥬', '#1f9d4d'], ['b-pana', 'Panaderías', '🥖', '#b9772a'], ['b-dietetica', 'Dietéticas', '🌰', '#8a6a3b'], ['b-almacen', 'Almacenes', '🏪', '#7c4dff'], ['b-chino', 'Súper del barrio', '🧺', '#0d9488'], ['b-feria', 'Ferias', '🎪', '#c2410c'], ['b-farmacia', 'Farmacias', '💊', '#0891b2'], ['otro', 'Otros', '🏬', '#64748b']];
+// Lo que vende cada rubro: en su lista no entra lo que falta de otra cosa
+const SELLS = { 'b-carni': /carn|pollo/, 'b-pollo': /carn|pollo/, 'b-verdu': /frut|verdu/, 'b-pana': /panad/, 'b-farmacia': /farmacia|perfum|salud/ };
 const FRESH = 432e5, STEP = 40;
 const r3 = n => Math.round(n * 1000) / 1000;
 const EMO = [[/almac/, '🥫'], [/bebida/, '🥤'], [/fresco/, '🧀'], [/fruta|verdura/, '🥬'], [/carn|pesc/, '🥩'], [/congel/, '🧊'], [/pan/, '🥖'], [/desayun|merienda/, '☕'], [/limpieza/, '🧽'], [/perfum/, '🧴'], [/farmacia/, '💊'], [/beb/, '🍼'], [/mascota/, '🐾'], [/hogar|casa/, '🏠'], [/festiv/, '🎄']];
@@ -86,7 +90,7 @@ export function initPrecios(ctx) {
   /* ---------- proveedores: las tiendas conocidas más los lugares que cargue cada hogar ---------- */
   const places = () => S().places || [];
   const isOf = (k, p) => p.src ? p.src === k.id : k.like.test(norm(p.name));
-  const EDIT = ['name', 'logo', 'wa', 'site', 'addr'];
+  const EDIT = ['name', 'logo', 'wa', 'tel', 'mail', 'site', 'addr', 'cat'];
   function provs(all) {
     const O = S().provOrd || [], at = m => { const i = O.indexOf(m.id); return i < 0 ? 999 : i; }; return provs0(all).map((m, i) => [at(m), i, m]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
   }
@@ -116,9 +120,12 @@ export function initPrecios(ctx) {
   // Todos los logos van en un círculo del mismo tamaño. crop (en KNOWN) muestra solo el símbolo: [ancho %, centro x %, centro y %, recorte]
   const ini = n => (n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('');
   const BARRIO = { 'b-almacen': '🏪', 'b-carni': '🥩', 'b-dietetica': '🌰', 'b-farmacia': '💊', 'b-feria': '🧺', 'b-pana': '🥖', 'b-pollo': '🍗', 'b-chino': '🛒', 'b-verdu': '🥬' };
-  const logo = m => { const k = m.logo && KNOWN.find(x => x.logo === m.logo), c = k && k.crop; return `<span class="mklogo" title="${esc(m.name)}">${m.logo ? `<img class="${c ? 'cut' : ''}" src="${esc(m.logo)}" alt="${esc(m.name)}" referrerpolicy="no-referrer" data-mkerr${c ? ` style="width:${c[0]}%;transform:translate(-${c[1]}%,-${c[2]}%);clip-path:${c[3]}"` : ''}>` : `<b>${BARRIO[m.cat] || esc(ini(m.name))}</b>`}</span>`; };
-  const pin = m => `<a class="mkpin" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(m.addr || m.name)}" target="_blank" rel="noopener" aria-label="Dónde queda ${esc(m.name)}">📍</a>`;
-  const links = m => { const w = waLink(m.wa); return `<div class="mklinks">${w ? `<a class="wa" href="${esc(w)}" target="_blank" rel="noopener" aria-label="WhatsApp de ${esc(m.name)}">${WA}</a>` : ''}${m.site ? `<a href="${esc(m.site)}" target="_blank" rel="noopener" aria-label="Página de ${esc(m.name)}">🌐</a>` : ''}</div>`; };
+  const rubro = m => { const c = m.cat || ''; if (RUBROS.some(r => r[0] === c)) return c; if (m.id === 'regionales') return 'otro'; if (m.like || MORE.some(x => x[0] === c || norm(x[1]) === norm(m.name))) return 'super'; return kindOf(m.name) || (/super|mercado|mayorista|hiper/.test(norm(m.name)) ? 'super' : 'otro'); };
+  const byRubro = L => RUBROS.map(r => [r, L.filter(m => rubro(m) === r[0])]).filter(x => x[1].length);
+  const logo = m => { const k = m.logo && KNOWN.find(x => x.logo === m.logo), c = k && k.crop; return `<span class="mklogo" title="${esc(m.name)}">${m.logo ? `<img class="${c ? 'cut' : ''}" src="${esc(m.logo)}" alt="${esc(m.name)}" referrerpolicy="no-referrer" data-mkerr${c ? ` style="width:${c[0]}%;transform:translate(-${c[1]}%,-${c[2]}%);clip-path:${c[3]}"` : ''}>` : `<b>${BARRIO[rubro(m)] || esc(ini(m.name))}</b>`}</span>`; };
+  // Contacto: solo adentro de cada comercio
+  const phone = t => { const d = String(t || '').replace(/\D/g, '').replace(/^549?(?=\d{10}$)/, ''); return /^https/.test(t) ? 'Canal' : d.length === 10 ? (d.startsWith('11') ? `11 ${d.slice(2, 6)}-${d.slice(6)}` : `${d.slice(0, 3)} ${d.slice(3, 6)}-${d.slice(6)}`) : String(t); };
+  const info = m => { const w = waLink(m.wa), a = (h, i, t, c, l) => `<a class="${c}" href="${esc(h)}" ${/^http/.test(h) ? 'target="_blank" rel="noopener"' : ''} aria-label="${esc(l)}"><i>${i}</i><span>${esc(t)}</span></a>`; return `<div class="mkinfo">${m.tel ? a('tel:' + m.tel.replace(/[^\d+]/g, ''), '📞', m.tel, '', 'Llamar a ' + m.name) : ''}${w ? a(w, WA, phone(m.wa), 'wa', 'WhatsApp de ' + m.name) : ''}${m.site ? a(m.site, '🌐', m.site.replace(/^https?:\/\/(www\.)?/, '').replace(/\/.*$/, ''), '', 'Página de ' + m.name) : ''}${m.mail ? a('mailto:' + m.mail, '✉️', m.mail, '', 'Mail de ' + m.name) : ''}${a('https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(m.addr || m.name), '📍', m.addr || 'Ver en el mapa', 'mkpin', 'Dónde queda ' + m.name)}</div>`; };
 
   /* ---------- listas del día ---------- */
   const L = {};   // id → { d, rows, out, cats, brands, ix, by, total, seen, img, busy, err }
@@ -178,7 +185,7 @@ export function initPrecios(ctx) {
   }
   // La lista = lo que se sumó a mano + lo que falta en casa de esta tienda (o sin tienda). `off`: se sacó de esta compra; `ok`: ya está en el carrito; `ep`: precio corregido
   function items(m) {
-    const C = cart(m), own = p => (p.place && p.place === m.pid) || !myPlaces().some(x => x.id === p.place), F0 = (store.prods || []).filter(p => lacking(p) && own(p)), used = new Set(C.map(x => x.pid).filter(Boolean)), auto = [], link = new Map();
+    const C = cart(m), only = SELLS[rubro(m)], own = p => (p.place && p.place === m.pid) || (!myPlaces().some(x => x.id === p.place) && (!only || only.test(norm(p.cat || '')))), F0 = (store.prods || []).filter(p => lacking(p) && own(p)), used = new Set(C.map(x => x.pid).filter(Boolean)), auto = [], link = new Map();
     F0.forEach(p => { if (used.has(p.id)) return; const r = lookup(m, p), k = r ? r[0] : 'p' + p.id, y = C.find(x => !x.pid && (x.k === k || norm(x.n) === norm(p.name))); if (y) { if (!link.has(y)) link.set(y, p.id); return; } if (r && auto.some(x => x.k === k)) return;
       auto.push({ k, n: r ? r[1] : full(p.name, p), p: r ? r[2] : 0, q: p.mode === 'lvl' ? 1 : need(p) || 1, pid: p.id, ...((r ? r[4] : p.unit === 'kg') ? { kg: 1 } : {}) }); });
     const pos = x => { const r = rowOf(m, x.k), t = r ? catOf(m, r)[0] : ''; const i = t ? EMO.findIndex(e => e[0].test(norm(t))) : -1; return i < 0 ? 99 : i; };
@@ -254,8 +261,40 @@ export function initPrecios(ctx) {
       ${ch ? `<button class="mkch" data-prc="go" data-k="${esc(ch.o.id)}" data-n="${esc(ch.r[1])}" title="${esc(ch.r[1])}">💡 ${esc(short(ch.o))} <b>${fmt(ch.r[2])}</b>${dt(ch.r)}</button>` : ''}
       ${!canAdd() ? '' : x ? stepper(x, r[0]) : `<button class="mkadd" data-prc="add" data-k="${esc(r[0])}" aria-label="Sumar ${name} a mi lista">＋</button>`}</article>`;
   }
+  /* Inicio: comercios en filas, agrupados por rubro, y un buscador que compara el mismo producto en todos */
+  const C = { q: '', g: '' };
+  const storeRow = m => { const L = canAdd() ? items(m) : [], t = total(m, L), O = offersOf(m), pend = /sin nombre/i.test(m.name) ? '⚠️ Falta el nombre' : O.some(o => !o.p) ? '⚠️ Faltan precios' : ''; return `<div class="mkprov" data-pv="${esc(m.id)}"><button class="mkgo" data-prc="m" data-k="${esc(m.id)}">${logo(m)}<span><b>${esc(m.name)}</b>${pend || O.length ? `<small>${pend || `🔥 ${O.length} ${O.length === 1 ? 'oferta' : 'ofertas'}`}</small>` : ''}</span></button>${canAdd() ? `<button class="mkmy ${L.length ? 'on' : ''}" data-prc="list" data-k="${esc(m.id)}" aria-label="Lista de ${esc(m.name)}">📝${L.length ? ` ${L.length}${t ? ` · ${fmt(t)}` : ''}` : ''}</button>` : ''}<button class="mkdots" data-prc="menu-m" data-k="${esc(m.id)}" aria-label="Opciones de ${esc(m.name)}">⋮</button></div>`; };
+  const grouped = (L, f) => byRubro(L).map(([[id, n, e, c], G]) => `<section class="mkgr" style="--gc:${c}"><h3><i>${e}</i>${n}<small>${G.length}</small></h3><div class="mkrows">${G.map(f).join('')}</div></section>`).join('');
   function vHome() {
-    return `<div class="mkprovs mkhome">${provs().map(m => { const L = canAdd() ? items(m) : [], t = total(m, L); return `<div class="mkprov" data-pv="${esc(m.id)}"><button class="mkgo" data-prc="m" data-k="${esc(m.id)}">${logo(m)}</button>${canAdd() ? `<div class="mkmr"><button class="mkmy ${L.length ? 'on' : ''}" data-prc="list" data-k="${esc(m.id)}">📝 ${L.length ? `${L.length}${t ? ` · ${fmt(t)}` : ''}` : 'Armar lista'}</button>${L.length ? `<button class="mkdel" data-prc="clear" data-k="${esc(m.id)}" aria-label="Vaciar la lista de ${esc(m.name)}">🗑️</button>` : ''}</div>` : ''}${links(m)}</div>`; }).join('')}${canAdd() ? '<button class="mkprov mknew" data-prc="pick-m">＋<small>Elegir supermercados</small></button>' : ''}</div>`;
+    const P = provs(), G = byRubro(P).map(x => x[0]); if (C.g && !G.some(g => g[0] === C.g)) C.g = '';
+    return `<div class="mkhome">${P.length ? `<input type="text" class="csearch" data-cmpq value="${esc(C.q)}" placeholder="🔍 Comparar: tapa de nalga, leche…" aria-label="Comparar un producto en todos los comercios" autocomplete="off">${G.length > 1 ? `<div class="cpills">${chip('grp', '', !C.g, 'Todos')}${G.map(g => chip('grp', g[0], C.g === g[0], `${g[2]} ${g[1]}`)).join('')}</div>` : ''}` : ''}<div data-cmpr>${homeBody()}</div></div>`;
+  }
+  const homeBody = () => C.q.trim() ? vCompare() : `${grouped(provs().filter(m => !C.g || rubro(m) === C.g), storeRow)}${canAdd() ? '<button class="mknew" data-prc="pick-m">＋ Agregar comercio</button>' : ''}`;
+  // Precio comparable: por kilo o por litro cuando se sabe la medida
+  const perU = (n, p, kg) => { if (kg) return ['kg', p]; const z = parts(n).z.match(/^(\d+)(g|ml)$/); return z && +z[1] > 0 ? [z[2] === 'g' ? 'kg' : 'l', Math.round(p / z[1] * 1000)] : ['', p]; };
+  function compare(q) {
+    const E = [], take = (m, loose) => {
+      const e = eff(m), l = L[m.id] || {}, out = []; if (e && e.ix) { const k = rank(e.ix, q), R = (k.full.length || !loose ? k.full : k.part.slice(0, 3).map(x => x[1])).slice(0, 12).filter(r => r[2] > 0 && !(l.off && l.off.has(r[0]))); R.forEach(r => { const [u, v] = perU(r[1], r[2], r[4]), b = r[8]; out.push({ m, n: r[1], p: r[2], u, v, s: b && b.on ? `🧾 Pagaste el ${dm(b.d)}` : `Precio de lista${b ? ` · 🧾 pagaste ${fmt(b.p)} el ${dm(b.d)}` : ''}`, kg: r[4] }); }); }
+      const O = offersOf(m); if (O.length) { const H = new Set(find(index(O.map(o => [o.id, [o.name, ...(o.items || [])].join(' '), 0, 0, 0])), q).map(r => r[0])); O.filter(o => H.has(o.id)).forEach(o => { const k = perKg(o), combo = (o.items || []).length > 0; out.push({ m, n: o.name, p: o.p, u: combo ? 'x' : k ? 'kg' : '', v: k || o.p, s: `${combo ? '🎁 Combo' : '🔥 Oferta'}${o.d ? ` del ${dm(o.d)}` : ''}`, kg: o.u === 'kg' }); }); }
+      const by = (a, b) => (a.u === 'x') - (b.u === 'x') || !a.p - !b.p || a.v - b.v; return out.sort(by).slice(0, 3);
+    };
+    const V = provs(); V.forEach(m => E.push(...take(m))); if (!E.length) V.forEach(m => E.push(...take(m, true)));
+    // Manda la medida más común: no se mezcla un precio por kilo con uno por paquete
+    const N = {}; E.forEach(x => { if (x.p && x.u !== 'x') N[x.u] = (N[x.u] || 0) + 1; }); const top = Object.keys(N).sort((a, b) => N[b] - N[a] || (a === '') - (b === ''))[0], lv = x => !x.p ? 3 : x.u === 'x' ? 2 : x.u === top ? 0 : 1;
+    E.sort((a, b) => lv(a) - lv(b) || a.v - b.v); if (E[0] && lv(E[0]) === 0) E[0].best = 1; return E;
+  }
+  function vCompare() {
+    const E = compare(C.q), busy = provs().some(m => m.file && L[m.id] && L[m.id].busy), wait = busy ? '<p class="mut mknone">Cargando listas…</p>' : ''; if (!E.length) return wait || `<p class="mut mknone">Ninguno de tus comercios lo tiene cargado.</p>`;
+    const U = { kg: 'el kilo', l: 'el litro' }, row = x => `<button class="mkcp ${x.best ? 'best' : ''}" data-prc="go" data-k="${esc(x.m.id)}" data-n="${esc(C.q)}">${logo(x.m)}<span><b>${esc(x.m.name)}</b><em>${esc(x.n)}</em><small>${x.s}</small></span><strong>${x.best ? '<i>Más barato</i>' : ''}${x.p ? fmt(U[x.u] ? x.v : x.p) : 'Sin precio'}${x.p && U[x.u] ? `<small>${U[x.u]}</small>` : ''}${x.p && U[x.u] && Math.abs(x.v - x.p) > 1 ? `<small>${fmt(x.p)} el envase</small>` : ''}</strong></button>`;
+    const sec = (r, L) => L.length ? `<section class="mkgr" style="--gc:${r[3]}"><h3><i>${r[2]}</i>${r[1]}</h3><div class="mkrows">${L.map(row).join('')}</div></section>` : '', g = RUBROS.find(r => r[0] === C.g);
+    return (g ? sec(g, E.filter(x => rubro(x.m) === C.g)) || `<p class="mut mknone">${g[1]}: sin resultados</p>` : '') + (g ? sec(['', `En otros comercios`, '⚖️', '#475569'], E.filter(x => rubro(x.m) !== C.g)) : sec(['', 'Del más barato al más caro', '⚖️', 'var(--accent)'], E)) + wait;
+  }
+  // Opciones de un comercio: con ⋮ o manteniendo apretado
+  function menuM(id) {
+    const m = provs().find(x => x.id === id); if (!m) return; const n = canAdd() ? items(m).length : 0;
+    openModal({ title: esc(m.name), body: `<div class="mkmenu">${canBuy() ? `<button type="button" data-o="edit">✏️<span>Editar datos</span></button><button type="button" data-o="of">🔥<span>Precios y ofertas</span></button>` : ''}${n ? `<button type="button" data-o="clear">🧹<span>Vaciar su lista (${n})</span></button>` : ''}<button type="button" class="bad" data-o="rm">🗑️<span>Eliminar<small>Tus compras quedan</small></span></button></div>`,
+      onOpen: el => el.addEventListener('click', e => { const b = e.target.closest('[data-o]'); if (!b) return; el.querySelector('.sh-f .btn:last-child').click(); const o = b.dataset.o; setTimeout(() => { if (o === 'edit') edit(id); else if (o === 'of') editOffers(id); else if (o === 'clear') ACT.clear({ dataset: { k: id } }); else { choose(id, false); render(); toast(`${m.name} eliminado`); } }, 0); }),
+      actions: [{ label: 'Cerrar', cls: 'sec', fn: () => { } }] });
   }
   const chip = (act, k, on, t) => `<button class="cpill ${on ? 'on' : ''}" data-prc="${act}" data-k="${esc(k)}">${t}</button>`;
   function catsIn(l, top) {
@@ -279,17 +318,18 @@ export function initPrecios(ctx) {
   function missing(l) { l.ox ||= index((l.out || []).map(o => ['', o[0], 0, 0, 0, '', o[1], -1])); const C = l.cats; return find(l.ox, F.q, F.top ? r => C[r[6]] && C[r[6]][0] === F.top : null).slice(0, 8).map(r => r[1]); }
   const cartBar = m => { const C = canAdd() ? items(m) : []; return C.length ? `<button class="mkcart" data-prc="list" data-k="${esc(m.id)}"><span>📝 ${C.length}</span><b>Ver mi lista</b><span>${fmt(total(m, C))}</span></button>` : ''; };
   // Encabezado y las dos partes de cada tienda: siempre en el mismo lugar
-  const head = (m, v) => { const l = L[m.id] || {}, n = canAdd() ? items(m).length : 0; return `<div class="mkhead"><button class="mkback" data-prc="home" aria-label="Volver a las tiendas">←</button><span class="mkhl">${logo(m)}</span>${pin(m)}${l.d ? `<button class="mkday" data-prc="live"${l.busy ? ' disabled' : ''}><span>🔄<em> ${l.busy ? 'Buscando…' : 'Actualizar'}</em></span><small>${l.now ? `Hoy ${when(l.now).slice(-5)}` : when(l.d)}</small></button>` : ''}</div>` +
+  const head = (m, v) => { const l = L[m.id] || {}, n = canAdd() ? items(m).length : 0; return `<div class="mkhead"><button class="mkback" data-prc="home" aria-label="Volver a las tiendas">←</button><span class="mkhl">${logo(m)}</span><h2>${esc(m.name)}</h2>${l.d ? `<button class="mkday" data-prc="live"${l.busy ? ' disabled' : ''}><span>🔄<em> ${l.busy ? 'Buscando…' : ''}</em></span><small>${l.now ? `Hoy ${when(l.now).slice(-5)}` : when(l.d)}</small></button>` : ''}<button class="mkdots" data-prc="menu-m" data-k="${esc(m.id)}" aria-label="Opciones de ${esc(m.name)}">⋮</button></div>${info(m)}` +
     (canAdd() ? `<div class="mkseg" role="tablist"><button role="tab" aria-selected="${v !== 'lista'}" class="${v !== 'lista' ? 'on' : ''}" data-prc="prods" data-k="${esc(m.id)}">🏷️ Productos</button><button role="tab" aria-selected="${v === 'lista'}" class="${v === 'lista' ? 'on' : ''}" data-prc="list" data-k="${esc(m.id)}">📝 Mi lista<i data-mkn>${n || ''}</i></button></div>` : ''); };
   const hand = '<form class="cquick mkhand" data-prcf><input type="text" name="n" placeholder="Anotar algo más" aria-label="Producto" autocomplete="off"><input type="text" name="p" inputmode="decimal" placeholder="Precio" aria-label="Precio"><button type="button" class="btn sec" data-prc="say" aria-label="Dictar">🎤</button><button class="btn" aria-label="Sumar a mi lista">＋</button></form>';
   const offersOf = m => (places().find(p => p.id === m.pid) || {}).offers || [];
-  const vOffers = m => { const O = offersOf(m); return O.length ? `<div class="ofb"><h4>🔥 Ofertas y combos <small>al ${esc((O[0].d || '').slice(8, 10) + '/' + (O[0].d || '').slice(5, 7))}</small></h4>${O.map(o => offerCard(o, { esc, fmt, add: canAdd() && !items(m).some(x => x.k === 'of' + o.id) })).join('')}</div>` : ''; };
+  const vOffers = m => { const O = offersOf(m); return O.length ? `<div class="ofb"><h4>🔥 Precios y ofertas${canBuy() ? '<button class="btn sec sm" data-prc="of-edit">✏️ Editar</button>' : ''}</h4>${O.map(o => offerCard(o, { esc, fmt, edit: canBuy(), add: canAdd() && (y => !items(m).some(x => x.k === 'of' + y.id)) })).join('')}</div>` : !m.file && canBuy() ? '<button class="btn sec wide mkus" data-prc="of-edit">🔥 Cargar sus precios u ofertas</button>' : ''; };
   // Lector de ofertas: el puente propio (settings.live) le pasa la foto a la IA; la clave vive allá
   async function readOffers(file) {
     const u = S().live; if (!u) throw new Error('puente'); const url = URL.createObjectURL(file); let img; try { const i = new Image(); i.src = url; await i.decode(); const k = Math.min(1, 1800 / Math.max(i.width, i.height)), c = document.createElement('canvas'); c.width = Math.round(i.width * k); c.height = Math.round(i.height * k); c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); img = c.toDataURL('image/jpeg', .88).split(',')[1]; } finally { URL.revokeObjectURL(url); }
     const c = new AbortController(), t = setTimeout(() => c.abort(), 90000); try { const r = await fetch(`${u}${u.includes('?') ? '&' : '?'}s=ofertas`, { method: 'POST', body: img, signal: c.signal, credentials: 'omit' }), j = await r.json(); if (!j.ok) throw new Error(j.error); return j; } finally { clearTimeout(t); }
   }
-  const loadOffers = () => openOffers({ openModal, toast, esc, fmt, uid, places, readOffers, saveOffers: (id, neu, offers) => { seal(); const p = id ? places().find(x => x.id === id) : { id: uid(), every: 0, name: neu.name, ...(neu.cat ? { cat: neu.cat } : {}) }; S().places = id ? places().map(x => x === p ? { ...x, offers } : x) : [...places(), { ...p, offers }]; choose(p.id, true); const m = provs().find(x => x.pid === p.id); if (m) keep({ m: m.id, v: '' }); ctx.backend().saveSettings(); render(); } });
+  const loadOffers = pl => openOffers({ edit: pl, ai: !!(S().live && S().ai !== 0), openModal, toast, esc, fmt, uid, places, readOffers, saveOffers: (id, neu, offers) => { seal(); const p = id ? places().find(x => x.id === id) : { id: uid(), every: 0, name: neu.name, ...(neu.cat ? { cat: neu.cat } : {}) }; S().places = id ? places().map(x => x === p ? { ...x, offers, ...(neu.ren ? { name: neu.name } : {}) } : x) : [...places(), { ...p, offers }]; choose(p.id, true); const m = provs().find(x => x.pid === p.id); if (m) keep({ m: m.id, v: '' }); ctx.backend().saveSettings(); render(); } });
+  const editOffers = id => { const m = provs().find(x => x.id === id); if (!m) return; const pid = placeOf(id); loadOffers(places().find(p => p.id === pid)); };
   function vStore(m) {
     const pk = F.pick && items(m).find(x => x.k === F.pick);
     return head(m, '') + (pk ? `<div class="mksave">Elegí cuál llevar: <b>${esc(pk.n)}</b></div>` : '') + (!m.file && canAdd() ? hand : '') + vOffers(m) +
@@ -322,7 +362,7 @@ export function initPrecios(ctx) {
 
   // Para Ajustes: las tiendas, para editarlas y ordenarlas
   function admin() {
-    return `<div class="sec-t">Tiendas</div><p class="mut csub">Tocá para editar. Mantené apretado para mover.</p><div class="mkprovs mkadm">${provs().map(m => `<button class="mkprov" data-pv="${esc(m.id)}" data-prc="edit-m" data-k="${esc(m.id)}">${logo(m)}<small>${(EVERY.find(e => +e[0] === (m.every || 0)) || EVERY[0])[1]}</small></button>`).join('')}<button class="mkprov mknew" data-prc="pick-m">＋<small>Agregar o quitar</small></button></div>`;
+    return `<div class="sec-t">Comercios</div><p class="mut csub">Tocá para editar. Mantené apretado para mover.</p><div class="mkadm">${grouped(provs(), m => `<button class="mkprov" data-pv="${esc(m.id)}" data-prc="edit-m" data-k="${esc(m.id)}">${logo(m)}<span><b>${esc(m.name)}</b><small>${(EVERY.find(e => +e[0] === (m.every || 0)) || EVERY[0])[1]}</small></span></button>`)}<button class="mknew" data-prc="pick-m">＋ Agregar o quitar</button></div>`;
   }
 
   /* ---------- editar proveedor ---------- */
@@ -337,7 +377,7 @@ export function initPrecios(ctx) {
       el.querySelector('[data-cat]').innerHTML = [['o', 'Los míos', ''], ...GROUPS].map(([g, n, d]) => { const G = L.filter(([x]) => x.g === g); return G.length ? `<div class="mkcg"><h4>${n}</h4>${d ? `<p class="mut">${d}</p>` : ''}<div class="mkct">${G.map(([x, i]) => tile(x, i)).join('')}</div></div>` : ''; }).join('') + (canBuy() && t && !full1(t) ? `<button type="button" class="btn sec wide" data-other>＋ Agregar “${esc(t)}”</button>` : '') || '<p class="mut">Sin resultados.</p>'; };
     const add = o => { seal(); const p = { id: uid(), every: 0, ...o }; S().places = [...places(), p]; choose(p.id, true); return p; };
     openModal({
-      title: 'Elegir supermercados', body: `<input type="search" class="svq" data-sq placeholder="🔎 Buscar: Coto, Toledo, verdulería…" aria-label="Buscar supermercado" autocomplete="off"><div data-cat></div>${canBuy() ? '<button type="button" class="btn sec wide cmt" data-hand>✍️ Agregar otro a mano</button>' : ''}`,
+      title: 'Agregar comercios', body: `<input type="search" class="svq" data-sq placeholder="🔎 Buscar: Coto, Toledo, verdulería…" aria-label="Buscar supermercado" autocomplete="off"><div data-cat></div>${canBuy() ? '<button type="button" class="btn sec wide cmt" data-hand>✍️ Agregar otro a mano</button>' : ''}`,
       onOpen: x => {
         el = x; draw(); el.querySelector('[data-sq]').addEventListener('input', draw);
         el.addEventListener('click', e => {
@@ -353,17 +393,17 @@ export function initPrecios(ctx) {
   }
   function edit(id, name0, kind, back) {
     const old = id ? provs(true).find(x => x.id === id || x.pid === id) : null, k = old && KNOWN.find(x => x.id === old.id), pl = old && places().find(p => p.id === old.pid); let pict = pl && pl.logo || '';
-    const save = L2 => { seal(); S().places = L2; ctx.backend().saveSettings(); render(); };
+    const rub0 = old ? rubro(old) : kind ? kind.cat : kindOf(name0 || '') || 'super', save = L2 => { seal(); S().places = L2; ctx.backend().saveSettings(); render(); };
     openModal({
       title: old ? 'Editar tienda' : kind ? `${BARRIO[kind.cat] || ''} ${kind.name}: ¿cómo se llama?` : 'Nueva tienda',
-      body: fld('Nombre', `<input type="text" name="name" value="${esc(old ? old.name : name0 || '')}" placeholder="${kind ? esc(`Ej.: ${kind.name} Don José`) : ''}" autocomplete="off">`) + `<div class="mkedl"><span data-mkpv>${old ? logo(old) : kind ? logo({ name: kind.name, cat: kind.cat }) : ''}</span><label class="btn sec sm">Cambiar logo<input type="file" accept="image/*" data-mklogo></label></div>` + fld('WhatsApp', `<input type="text" name="wa" inputmode="tel" value="${esc(old ? old.wa || '' : '')}">`) + fld('Página web', inp('site', old ? old.site || '' : '')) + fld('Dirección', inp('addr', old ? old.addr || '' : '')) + fld('¿Cada cuánto vas?', chips('every', EVERY, String(old ? old.every || 0 : 0))),
+      body: fld('Nombre', `<input type="text" name="name" value="${esc(old ? old.name : name0 || '')}" placeholder="${kind ? esc(`Ej.: ${kind.name} Don José`) : ''}" autocomplete="off">`) + `<div class="mkedl"><span data-mkpv>${old ? logo(old) : kind ? logo({ name: kind.name, cat: kind.cat }) : ''}</span><label class="btn sec sm">Cambiar logo<input type="file" accept="image/*" data-mklogo></label></div>` + fld('Rubro', `<select class="csel" name="rub">${RUBROS.map(r => `<option value="${r[0]}"${r[0] === rub0 ? ' selected' : ''}>${r[2]} ${r[1]}</option>`).join('')}</select>`) + fld('Dirección', inp('addr', old ? old.addr || '' : '')) + fld('WhatsApp', `<input type="text" name="wa" inputmode="tel" value="${esc(old ? old.wa || '' : '')}">`) + fld('Teléfono', `<input type="text" name="tel" inputmode="tel" value="${esc(old ? old.tel || '' : '')}">`) + fld('Mail', `<input type="text" name="mail" inputmode="email" value="${esc(old ? old.mail || '' : '')}">`) + fld('Página web', inp('site', old ? old.site || '' : '')) + fld('¿Cada cuánto vas?', chips('every', EVERY, String(old ? old.every || 0 : 0))),
       onOpen: el => el.querySelector('[data-mklogo]').addEventListener('change', async e => { const f = e.target.files[0]; if (!f) return; try { pict = await shrink(f); el.querySelector('[data-mkpv]').innerHTML = logo({ name: '', logo: pict }); } catch (x) { toast('No pude leer esa foto'); } }),
-      actions: [old && { label: 'Quitar', cls: 'danger', fn: () => { choose(old.id, false); render(); toast(`${old.name} quitado. Tus compras quedan.`); } }, {
+      actions: [old && { label: 'Eliminar', cls: 'danger', fn: () => { choose(old.id, false); render(); toast(`${old.name} eliminado. Tus compras quedan.`); } }, {
         label: 'Guardar', fn: el => {
           const name = gv(el, 'name').trim(), site = safeUrl(gv(el, 'site')), wa = gv(el, 'wa').trim(); if (!name) { toast('Poné un nombre'); return false; } if (kind && norm(name) === norm(kind.name)) { toast('Ponele un nombre propio, así podés tener más de una'); return false; }
-          if (site === null) { toast('Revisá la página web'); return false; } if (wa && !waLink(wa)) { toast('Revisá el WhatsApp'); return false; }
-          if (provs(true).some(x => (!old || x.id !== old.id) && norm(x.name) === norm(name))) { toast('Ya existe. Si lo quitaste, volvé a tocarlo en Elegir supermercados.'); return false; }
-          const x = { ...(pl || {}), id: pl ? pl.id : uid(), name, every: +(gc(el, 'every') || 0), wa, site, addr: gv(el, 'addr').trim(), ...(pict ? { logo: pict } : {}), ...(k ? { src: k.id } : {}), ...(kind ? { cat: kind.cat } : {}) };
+          if (site === null) { toast('Revisá la página web'); return false; } if (wa && !waLink(wa)) { toast('Revisá el WhatsApp'); return false; } const mail = gv(el, 'mail').trim(), tel = gv(el, 'tel').trim(), rub = gv(el, 'rub'); if (mail && !/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(mail)) { toast('Revisá el mail'); return false; }
+          if (provs(true).some(x => (!old || x.id !== old.id) && norm(x.name) === norm(name))) { toast('Ya existe. Si lo quitaste, volvé a tocarlo en Agregar comercio.'); return false; }
+          const x = { ...(pl || {}), id: pl ? pl.id : uid(), name, every: +(gc(el, 'every') || 0), wa, site, addr: gv(el, 'addr').trim(), tel, mail, ...(pict ? { logo: pict } : {}), ...(k ? { src: k.id } : {}), ...(kind ? { cat: kind.cat } : {}), ...(!old || rub !== rub0 ? { cat: rub } : {}) };
           if (k) ['wa', 'site', 'addr'].forEach(f => { if (x[f] === (k[f] || '')) x[f] = ''; });   // lo oficial no se copia: si cambia, se actualiza solo
           if (old && !k && !pl) S().mkts = (S().mkts || []).filter(y => y.id !== old.id);
           save(pl ? places().map(p => p === pl ? x : p) : [...places(), x]); if (back) setTimeout(pick, 0);
@@ -397,7 +437,7 @@ export function initPrecios(ctx) {
     add: b => { const m = mk(), k = b.dataset.k, r = rowOf(m, k); if (!r) return; const pk = F.pick && items(m).find(x => x.k === F.pick);
       if (pk) { putCart(m, [...cart(m).filter(x => x.k !== pk.k && x.k !== k && (!pk.pid || x.pid !== pk.pid)), { ...item(r, pk.q), ...(pk.pid ? { pid: pk.pid } : {}) }]); reset({ pick: '' }); setSt({ v: 'lista' }); window.scrollTo(0, 0); return; }
       addItem(m, item(r, 1)); changed(k); },
-    less: b => change(b.dataset.k, -1), more: b => change(b.dataset.k, 1), 'new-m': () => edit(), 'edit-m': b => edit(b.dataset.k), 'pick-m': () => pick(), offers: () => loadOffers(), 'of-add': b => { const m = mk(), o = offersOf(m).find(x => x.id === b.dataset.k); if (o) { addItem(m, { k: 'of' + o.id, n: o.name + (o.items.length && !o.pick ? ` (${o.items.join(', ')})`.slice(0, 160) : ''), p: o.p, q: 1 }); toast('En tu lista'); render(); } },
+    less: b => change(b.dataset.k, -1), more: b => change(b.dataset.k, 1), 'new-m': () => edit(), 'edit-m': b => edit(b.dataset.k), 'pick-m': () => pick(), offers: () => loadOffers(), 'of-edit': () => { const m = mk(); if (m) editOffers(m.id); }, 'menu-m': b => menuM(b.dataset.k), grp: b => { C.g = b.dataset.k; render(); }, 'of-add': b => { const m = mk(), o = offersOf(m).find(x => x.id === b.dataset.k); if (o) { addItem(m, { k: 'of' + o.id, n: o.name + (o.items.length && !o.pick ? ` (${o.items.join(', ')})`.slice(0, 160) : ''), p: o.p, q: 1, ...(o.u === 'kg' ? { kg: 1 } : {}) }); toast('En tu lista'); render(); } },
     go: b => { reset({ m: b.dataset.k, q: b.dataset.n || F.q, pick: '' }); setSt({ m: b.dataset.k, v: '' }); window.scrollTo(0, 0); },
     swap: b => {
       const m = mk(), x = items(m).find(c => c.k === b.dataset.k), r0 = x && rowOf(m, x.k), ch = x && cheaper(m, r0 ? [r0[0], r0[1], now(m, x), 0, r0[4]] : [x.k, x.n, now(m, x), 0, x.kg ? 1 : 0], others(m)); if (!ch) return;
@@ -413,6 +453,7 @@ export function initPrecios(ctx) {
     }
   };
   document.addEventListener('click', e => { const b = e.target.closest('[data-prc]'); if (b && ACT[b.dataset.prc]) ACT[b.dataset.prc](b); });
+  let ct = 0; document.addEventListener('input', e => { if (!e.target.matches('[data-cmpq]')) return; C.q = e.target.value; clearTimeout(ct); ct = setTimeout(() => { const o = $('[data-cmpr]'); if (o) o.innerHTML = homeBody(); }, 160); });
   document.addEventListener('input', e => { if (!e.target.matches('[data-prcq]')) return; F.q = e.target.value; F.n = STEP; F.brand = ''; paint(); });
   // Cantidad y precio escritos a mano: se actualizan los totales sin redibujar la tarjeta, para no cerrar el teclado
   document.addEventListener('input', e => {
@@ -426,7 +467,7 @@ export function initPrecios(ctx) {
   // Sigue mostrando productos al bajar, sin botón
   addEventListener('scroll', () => { const g = $('.mkgrid'), m = mk(); if (!g || !m || st().v === 'lista' || !$('[data-prcr]') || g.getBoundingClientRect().bottom > innerHeight + 900) return; const R = source(m); if (F.n >= R.length) return; const O = others(m), I = items(m); g.insertAdjacentHTML('beforeend', R.slice(F.n, F.n + STEP).map(r => card(m, r, O, I)).join('')); F.n += STEP; }, { passive: true });
   // Mantener apretada una tienda para moverla, en el inicio o en Ajustes
-  holdDrag({ item: '[data-pv]', key: 'pv', can: canBuy, save: ids => { seal(); S().provOrd = ids; ctx.backend().saveSettings(); }, done: render });
+  holdDrag({ item: '[data-pv]', key: 'pv', can: canBuy, tap: id => { if (document.querySelector('.mkhome')) menuM(id); else edit(id); }, save: ids => { seal(); const I = [...ids], all = provs().map(m => m.id); S().provOrd = all.map(x => ids.includes(x) ? I.shift() : x); ctx.backend().saveSettings(); }, done: render });
   document.addEventListener('submit', e => {
     if (!e.target.matches('[data-prcf]')) return; e.preventDefault(); const n = e.target.n.value.trim(), p = Math.max(0, plata(e.target.p.value)); if (!n) return; document.activeElement.blur();
     note(mk(), n, 1, p); render(); toast('Sumado a tu lista');
@@ -468,5 +509,5 @@ export function initPrecios(ctx) {
     return [...out, ...L1.sort((p, q) => q.sure - p.sure).slice(0, 8)];
   };
   const placeOf = id => { const m = get(id); if (!m) return ''; if (m.pid) return m.pid; const p = { id: uid(), name: m.name, every: 0, ...(m.like ? { src: m.id } : {}) }; seal(); S().places = [...places(), p]; ctx.backend().saveSettings(); return p.id; };
-  return { aiOn: () => !!(S().live && S().ai), loadOffers, storeAny, isHome: () => !get(st().m), seal, user: f => { user = f; }, myPlaces, pick, view, admin, edit, stores, ready, rest, guess, search, catsFor, placeOf, openList, known, storeOf, photo: prodPhoto, warm: () => { if ((store.prods || []).some(p => p.ean)) wantAll(); }, home: () => keep({ m: '', v: '' }) };
+  return { aiOn: () => !!(S().live && S().ai !== 0), loadOffers, storeAny, isHome: () => !get(st().m), seal, user: f => { user = f; }, myPlaces, pick, view, admin, edit, stores, ready, rest, guess, search, catsFor, placeOf, openList, known, storeOf, photo: prodPhoto, warm: () => { if ((store.prods || []).some(p => p.ean)) wantAll(); }, home: () => keep({ m: '', v: '' }) };
 }
