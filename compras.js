@@ -2,6 +2,8 @@
    Datos: prods (productos), buys (compras), menu (platos y la semana), settings.places (lugares), vars[].buy (gasto → compra). */
 
 import { openDictado, fmtSize, readSize } from './dictado.js';
+import { CHANGOMAS, eanOk, joinPages, repairCodes, ocrTicket, warmOcr } from './tickets.js';
+export { joinPages, ocrTicket };
 
 /* ================= funciones puras ================= */
 // Acepta "1.500", "1.500,50", "1500,5" y "1.5"
@@ -70,45 +72,7 @@ const SKIP = /\b(sub ?total|total|i\.?v\.?a|cuit|cae|visa|master\w*|debito|credi
 /* ---------- formatos de ticket ----------
    Cada formato: { id, name, test(texto), parse(texto) → { lines, total, check } }.
    Para sumar otro formato: agregarlo a FORMATS (se prueba en orden; si ninguno reconoce, se usa el genérico). */
-const num = s => { const t = String(s).replace(/\s/g, ''); const m = t.match(/^(-?[\d.,]*?)[.,](\d{1,4})$/); return m ? parseFloat(m[1].replace(/[.,]/g, '') + '.' + m[2]) : parseFloat(t.replace(/[.,]/g, '')) || 0; };
-const fixCode = c => c.replace(/[OoCcDQ]/g, '0').replace(/[Il|]/g, '1').replace(/S/g, '5').replace(/B/g, '8');
-const eanOk = c => c.length === 13 && (10 - c.slice(0, 12).split('').reduce((a, d, i) => a + (+d) * (i % 2 ? 3 : 1), 0) % 10) % 10 === +c[12];
 const r2 = n => Math.round(n * 100) / 100;
-// Changomas / Más Online: "cant x precio" arriba (solo si cant>1 o kg), nombre, código + IVA + total a la derecha, y descuentos debajo
-const CHANGOMAS = {
-  id: 'changomas', name: 'Changomas',
-  test: t => /\(\s*\d{1,2}[.,]\d{2}\s*%\s*\)/.test(t) && /(subtotal sin descuentos|mas ?club|factura b)/i.test(t) || (t.match(/\(\s*\d{1,2}[.,]\d{2}\s*%\s*\)/g) || []).length >= 2,
-  parse(text) {
-    const items = []; let q = null, lastText = '', cur = null, sub = 0, desc = 0, total = 0, foot = false;
-    const AM = '\\d[\\d.,]*[.,]\\d{2}';
-    for (const raw of String(text || '').split('\n')) {
-      const s = raw.replace(/\s+/g, ' ').replace(/[|_~"“”]+/g, '').trim(); if (s.length < 2) continue;
-      const low = norm(s);
-      let m;
-      if ((m = low.match(new RegExp(`^subtotal sin descuentos\\D*(${AM})`)))) { sub = num(m[1]); foot = true; continue; }
-      if ((m = low.match(new RegExp(`^descuento(?:s)? por promocion\\D*(${AM})`)))) { desc = num(m[1]); foot = true; continue; }
-      if ((m = low.match(new RegExp(`^total\\D*(${AM})$`)))) { total = num(m[1]); foot = true; continue; }
-      if (foot) continue;
-      if ((m = s.match(/^(\d+(?:[.,]\d{1,4})?)\s*[xX×]\s*\$?\s*(\d[\d.,]*)$/))) { q = { q: num(m[1]), p: num(m[2]) }; continue; }
-      if ((m = s.match(new RegExp(`^(?:[A-Z]\\s+)?([\\dOoCcIlSB]{8,14})\\s*\\(\\s*(\\d{1,2}[.,]\\d{2})\\s*%\\s*\\)\\s*(?:\\$?\\s*(${AM}))?$`)))) {
-        const bc = fixCode(m[1]); cur = { name: lastText.replace(/^[A-Z]\s+(?=[A-Z]{2})/, ''), bc, ok: eanOk(bc), iva: num(m[2]), list: m[3] ? num(m[3]) : null, q: q ? q.q : 1, ul: q ? q.p : null, disc: 0, dn: [], kg: !!q && !Number.isInteger(q.q) };
-        items.push(cur); q = null; lastText = ''; continue;
-      }
-      if ((m = s.match(new RegExp(`^\\$?\\s*(${AM})$`))) && cur && cur.list == null) { cur.list = num(m[1]); continue; }
-      if ((m = s.match(new RegExp(`^(.*?)\\s*\\$?\\s*-\\s*(${AM})$`))) && cur) { cur.disc = r2(cur.disc + num(m[2])); cur.dn.push(m[1].replace(/[$\s]+$/, '').trim()); continue; }
-      if ((s.match(/[A-Za-zÁÉÍÓÚÑ]/g) || []).length >= 3) lastText = s;
-    }
-    const lines = [], tl = items.reduce((a, i) => a + (i.list || 0), 0), td = items.reduce((a, i) => a + i.disc, 0);
-    for (const i of items) {
-      const list = i.list || 0, net = r2(list - i.disc); if (!i.name || list <= 0) continue;
-      const qn = i.q || 1, ul = i.ul || r2(list / qn);
-      if (net <= 0.5) continue; // regalos (100%) y redondeos
-      lines.push({ name: i.name, q: qn, p: r2(net / qn), pl: ul, d: i.disc, dn: i.dn.join(' · '), bc: i.bc, t: net, kg: i.kg });
-    }
-    const calc = r2(tl - td), ok = total ? Math.abs(calc - total) <= 1 : null;
-    return { lines, total, check: { sub, desc, total, calc, ok, items: items.length, read: lines.length } };
-  }
-};
 export const FORMATS = [CHANGOMAS];
 // Texto leído de un ticket → { lines: [{name, q, p}], total }
 // Fecha impresa en el ticket (dd/mm/aaaa o dd/mm/aa) → 'AAAA-MM-DD' o ''
@@ -147,13 +111,6 @@ function parseTicket0(text) {
   }
   return { lines: out.map(({ fix, ...l }) => l), total };
 }
-// Une los renglones de varias fotos y saca lo que se repite entre el final de una y el comienzo de la otra
-export function joinPages(pages) {
-  const key = l => (l.bc || norm(l.name)) + '|' + l.q + '|' + l.p + '|' + (l.d || 0); let out = [];
-  for (const p of pages) { let k = Math.min(out.length, p.length); while (k && !p.slice(0, k).every((l, i) => key(l) === key(out[out.length - k + i]))) k--; out = [...out, ...p.slice(k)]; }
-  return out;
-}
-
 /* ---------- precios online ---------- */
 export const searchCat = (rows, t, n = 25) => { const w = norm(t).split(' ').filter(Boolean); if (!w.length) return []; const o = []; for (const r of rows) { const s = ' ' + norm(r[1]); if (w.every(x => s.includes(x))) o.push([w.filter(x => s.includes(' ' + x)).length, r]); } return o.sort((a, b) => b[0] - a[0] || a[1][1].length - b[1][1].length).slice(0, n).map(x => x[1]); };
 
@@ -177,24 +134,6 @@ export function fireBatch(fsM, db, hid, ops) {
     else if (op === 'inc') w.update(ref(col, a), { [b]: fsM.increment(n) }); else w.delete(ref(col, a));
   }
   return w.commit();
-}
-
-/* ================= lectura de fotos =================
-   Corre en el celular con Tesseract (gratis): la foto no se sube a ningún lado. */
-const TESS = 'https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.esm.min.js';
-let worker = null, onPc = null;
-async function shrink(file) {
-  const u = URL.createObjectURL(file);
-  try {
-    const i = new Image(); await new Promise((ok, no) => { i.onload = ok; i.onerror = () => no(new Error('No es una foto')); i.src = u; });
-    const k = Math.min(1.6, 1500 / i.width, 4200 / i.height), c = document.createElement('canvas'); c.width = Math.round(i.width * k); c.height = Math.round(i.height * k);
-    const x = c.getContext('2d'); x.filter = 'grayscale(1) contrast(1.25)'; x.drawImage(i, 0, 0, c.width, c.height); return c;
-  } finally { URL.revokeObjectURL(u); }
-}
-export async function ocrTicket(file, pc) {
-  onPc = pc; pc(0); const img = await shrink(file);
-  worker ||= import(TESS).then(async m => { const T = m.createWorker ? m : m.default, w = await T.createWorker('spa', 1, { logger: e => { if (e.status === 'recognizing text' && onPc) onPc(Math.round(e.progress * 100)); } }); await w.setParameters({ tessedit_pageseg_mode: '6', preserve_interword_spaces: '1' }); return w; });
-  try { return (await (await worker).recognize(img)).data.text; } catch (e) { worker = null; throw e; }
 }
 
 /* ================= ordenar =================
@@ -264,7 +203,7 @@ export function initCompras(ctx) {
   function vStock() {
     const all = [...P()].sort(byName), cs = cats(), f = cs.includes(st().cat) ? st().cat : '';
     const from = `<div class="cfrom" aria-label="Agregar desde una tienda">${ctx.precios.stores().map(m => `<button data-cmp="from" data-k="${esc(m.id)}" aria-label="Agregar desde ${esc(m.name)}">${m.logo}</button>`).join('')}<button class="cmore" data-prc="pick-m" aria-label="Agregar o quitar supermercados">＋</button></div>`;
-    const bar = '<div class="cload"><button class="btn sec sm" data-cmp="ticket">🧾 Cargar ticket</button><button class="btn sec sm" data-cmp="say">🎤 Dictar</button><button class="btn sec sm" data-cmp="paste">📋 Pegar lista</button></div>';
+    const bar = '<div class="cload"><button class="btn sec sm" data-cmp="say">🎤 Dictar</button><button class="btn sec sm" data-cmp="paste">📋 Pegar lista</button></div>';
     if (!all.length) return from + bar + emptyBox('🧺', 'Todavía no hay productos', '<button class="btn" data-cmp="new">Agregar</button>');
     const list = all.filter(p => !f || p.cat === f), groups = [...new Set(list.map(p => p.cat || ''))].sort((a, b) => !a - !b || a.localeCompare(b, 'es'));
     return from + bar + `<div class="csrow"><input type="text" class="csearch" data-cmpq placeholder="Buscar" aria-label="Buscar producto" value="${esc(sq)}"><button class="cdelm ${delM ? 'on' : ''}" data-cmp="del-mode" aria-pressed="${delM}" aria-label="Eliminar productos">${delM ? 'Listo' : '🗑️'}</button></div>` +
@@ -339,7 +278,7 @@ export function initCompras(ctx) {
     ctx.precios.admin() + '';
   function view(mod) {
     const t = mod === 'menu' ? 'm-' + mTab() : tabNow(); ctx.precios.warm();
-    return `<div class="cmp ${['c', 'e', 'd'].filter(a => !ctx.can(a)).map(a => 'n' + a).join(' ')}">${{ stock: vStock, falta: vFalta, compras: vCompras, precios: ctx.precios.view, ajustes: vAjustes, 'm-semana': vMenu, 'm-platos': vPlatos, 'm-falta': vMenuBuy }[t]()}${['stock', 'compras', 'm-platos'].includes(t) ? `<button class="fab" data-cmp="${{ stock: 'new', compras: 'buy', 'm-platos': 'dish' }[t]}" aria-label="Agregar">＋</button>` : ''}</div>`;
+    return `<div class="cmp ${['c', 'e', 'd'].filter(a => !ctx.can(a)).map(a => 'n' + a).join(' ')}">${{ stock: vStock, falta: vFalta, compras: vCompras, precios: ctx.precios.view, ajustes: vAjustes, 'm-semana': vMenu, 'm-platos': vPlatos, 'm-falta': vMenuBuy }[t]()}${['stock', 'compras', 'm-platos'].includes(t) ? `<button class="fab" data-cmp="${{ stock: 'new', compras: 'buy', 'm-platos': 'dish' }[t]}" aria-label="Agregar">＋</button>` : ''}${ctx.can('c') && (['stock', 'compras', 'falta'].includes(t) || (t === 'precios' && ctx.precios.isHome())) ? `<button class="cia ${['stock', 'compras'].includes(t) ? '' : 'solo'}" data-cmp="ia" data-k="${t}"><i>✨</i><span><b>Cargar con IA</b><small>Foto del ticket</small></span></button>` : ''}</div>`;
   }
 
   /* ---------- menú ---------- */
@@ -534,7 +473,7 @@ export function initCompras(ctx) {
   /* ---------- lugares ---------- */
   /* ---------- compra ---------- */
   const taken = skip => new Set(B().filter(b => b.id !== skip).flatMap(b => linked(b).map(v => v.id)));
-  function buyModal(id, pre, toStock) {   // toStock: viene de Stock, solo carga lo comprado; el gasto queda aparte
+  function buyModal(id, pre, toStock, ia) {   // toStock: viene de Stock, solo carga lo comprado; el gasto queda aparte
       // pre: compra ya armada desde Precios { place, placeName, lines, done }
     const old = B().find(b => b.id === id), pl0 = curPlace(), vs = old ? linked(old) : [], v0 = vs[0];
     const locked = vs.length > 1 || !!(v0 && v0.own);   // cuotas o gasto privado: el monto se cambia desde Gastos
@@ -542,25 +481,27 @@ export function initCompras(ctx) {
     function newLine(p, q, pr) { const l = lastPaid(p, B(), id); return { pid: p.id, name: p.name, q: q || (p.mode === 'lvl' ? 1 : need(p) || 1), p: pr ?? (l ? l.p : 0), size: p.size || 1, unit: p.unit || 'un' }; }
     const kn = ctx.precios.known(), k0 = pre && !pre.place && kn.find(k => k.src === pre.newPlace.src), newPl = pre && !pre.place ? k0 || { id: uid(), ...pre.newPlace } : null, PL = [...places().filter(p => seesP(p.id) || p.id === (old && old.place) || (pre && p.id === pre.place)), ...kn, ...(newPl && !k0 ? [newPl] : [])];
     const place0 = old ? old.place : pre ? pre.place || newPl.id : placeName(pl0) ? pl0 : '', lastCat = pl => { const b = [...B()].sort((a, c) => a.date < c.date ? 1 : -1).find(x => x.place === pl && linked(x).length); return b ? linked(b)[0].cat || '' : ''; };
-    let plTouched = !!(old || pre || place0), manual = old ? Math.abs(buyTotal(old) - lineSum(old.lines)) > 1 : false, dupOk = false, catTouched = false, tkDate = '';
+    const placeF = on => PL.length ? fld('¿Dónde?', chips('place', PL.map(p => [p.id, esc(p.name)]), on)) : '';
+    let plTouched = !!(old || pre), seen = [], manual = old ? Math.abs(buyTotal(old) - lineSum(old.lines)) > 1 : false, dupOk = false, catTouched = false, tkDate = '';
     const isNewCost = !v0, dl = 'cmp-dl';
     const alone = !EV() && String(S().nPeople) === '1';
     const free = () => { const t = taken(id); return XS().filter(v => !t.has(v.id)).sort((a, b) => (a.date || '') < (b.date || '') ? 1 : -1).slice(0, 40); };
-    const lineHTML = (l, i) => `<div class="cline" data-i="${i}"><div class="cl1"><b>${esc(l.name)}</b><button type="button" class="x" data-rm aria-label="Quitar ${esc(l.name)}">✕</button></div><div class="cl2"><label>Cantidad<input type="text" inputmode="decimal" data-q value="${esc(String(l.q).replace('.', ','))}"></label><label>Precio c/u<input type="text" inputmode="decimal" data-p value="${l.p ? esc(String(l.p).replace('.', ',')) : ''}" placeholder="0"></label><span class="cdiff"></span></div>${l.isNew && P().length ? `<select class="csel cmap" data-map aria-label="Qué producto es ${esc(l.name)}"><option value="">Producto nuevo</option>${[...P()].sort(byName).map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select>` : ''}</div>`;
-    const shot = more('Foto del ticket', '<div class="cshot"><label class="btn">📷 Sacar foto<input type="file" accept="image/*" capture="environment" data-shot></label><label class="btn sec">🖼️ Galería<input type="file" accept="image/*" multiple data-shot></label><label class="btn sec">📁 Archivos<input type="file" accept="*/*" multiple data-shot></label></div><p class="mut sm">Sacá una foto por tramo del ticket; podés repetir las veces que quieras, se van sumando.</p><div class="mut" data-ost role="status"></div>', toStock);
-    const body = (toStock ? shot : '') + '<div class="sec-t">📦 Al stock</div>' + (PL.length ? fld('¿Dónde?', chips('place', PL.map(p => [p.id, esc(p.name)]), place0)) : '') +
+    const lineHTML = (l, i) => `<div class="cline ${l.chk ? 'chk' : ''}" data-i="${i}"><div class="cl1">${l.isNew ? `<input type="text" data-nm value="${esc(l.name)}" aria-label="Producto">` : `<b>${esc(l.name)}</b>`}${l.isNew && P().length ? `<label class="cmapb" title="¿Ya lo tenés en tu stock?">🔗<select class="cmap" data-map aria-label="Qué producto es ${esc(l.name)}"><option value="">Producto nuevo</option>${[...P()].sort(byName).map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></label>` : ''}<button type="button" class="x" data-rm aria-label="Quitar ${esc(l.name)}">✕</button></div>${l.chk || l.raw || l.d ? `<small class="craw">${[l.chk ? '<b>⚠️ Revisar</b>' : '', l.raw ? esc(l.raw) : '', l.d ? `🏷️ ${esc(l.dn || 'Descuento')} −${fmt(l.d)}` : ''].filter(Boolean).join(' · ')}</small>` : ''}<div class="cl2"><label>Cant.<input type="text" inputmode="decimal" data-q value="${esc(String(l.q).replace('.', ','))}"></label><label>c/u $<input type="text" inputmode="decimal" data-p value="${l.p ? esc(String(l.p).replace('.', ',')) : ''}" placeholder="0"></label><span class="cdiff"></span></div></div>`;
+    const shotIn = '<div class="cshot"><label class="btn">📷 Sacar foto<input type="file" accept="image/*" capture="environment" data-shot></label><label class="btn sec">🖼️ Elegir fotos<input type="file" accept="image/*" multiple data-shot></label></div><div class="mut" data-ost role="status"></div>', shot = old ? more('Foto del ticket', shotIn) : `<div class="ciabox"><b>✨ Cargar con IA</b><p class="mut">Sacale fotos al ticket, por partes si es largo.</p>${shotIn}</div>`;
+    const body = (old ? '' : shot) + '<div class="sec-t">📦 Al stock</div>' + `<div data-pl>${placeF(place0)}</div>` +
       fld('Fecha', `<input type="date" name="date" value="${esc(v0 ? v0.date : old ? old.date : today())}"${locked ? ' disabled' : ''}>`) +
       `<div data-lines></div><div class="cquick"><input type="text" name="add" list="${dl}" placeholder="Agregar producto" aria-label="Agregar producto" autocomplete="off"><button type="button" class="btn" data-add aria-label="Agregar">＋</button></div><datalist id="${dl}">${[...P()].sort(byName).map(p => `<option value="${esc(p.name)}">`).join('')}</datalist>` +
       '<button type="button" class="btn sec wide cmt" data-say>🎤 Dictar la compra</button>' +
-      (toStock ? '' : shot) +
+      (old ? shot : '') +
       more('Pegar un ticket', fld('Un producto por renglón', '<textarea name="tk" rows="5" placeholder="Leche; 6; 1.850"></textarea>', 'Nombre; cantidad; precio de cada uno.') + '<button type="button" class="btn sec" data-tk>Sumar a la compra</button>') +
       '<div class="sec-t">💰 Gasto</div>' + (isNewCost ? fld('¿Anotarlo como gasto?', chips('cost', [['no', 'Sin gasto'], ['new', 'Crear gasto'], ['link', 'Ya lo cargué']], old || toStock ? 'no' : 'new')) : '') +
       `<div class="card hero ctotal"><label for="cmp-tot">Total pagado <small data-opt></small></label><input id="cmp-tot" type="text" inputmode="decimal" name="total"${locked ? ' disabled' : ''}><div class="mut" data-sum></div></div>` +
       `<div data-c="link">${fld('¿Cuál es?', `<select name="link" class="csel">${free().map(v => `<option value="${esc(v.id)}">${dm(v.date)} · ${esc(v.desc)} · ${esc(fmt(v.amt))}</option>`).join('')}</select>`)}</div>` +
       `<div data-c="new">${alone ? '' : fld('¿Quién pagó?', chips('who', EV() ? store.people.map(p => [p.id, esc(p.name)]) : [...ctx.people(), ['C', personName('C')]], v0 ? (EV() || v0.kind === 'comun' ? v0.paidBy : v0.p) : EV() ? ((store.people[0] || {}).id || '') : 'A'))}${fld('Categoría', inp('cat', v0 ? v0.cat : lastCat(place0)) + sugs('cat', S().categories || []))}${more('Comprobante y cuotas', fileFld('file', v0 && v0.fid) + (v0 ? '' : fld('Cuotas', numInp('n', '', '1'))))}</div><div data-dup></div>`;
     openModal({
-      title: old ? 'Compra' : toStock ? 'Cargar ticket al stock' : 'Registrar compra', body,
+      title: old ? 'Compra' : toStock ? 'Cargar al stock' : ia ? 'Cargar compra' : 'Registrar compra', body,
       onOpen: el => {
+        if (ia) warmOcr().catch(() => { });
         const box = el.querySelector('[data-lines]'), tot = el.querySelector('[name=total]'), sum = el.querySelector('[data-sum]');
         const recalc = () => {
           const s = lineSum(lines); if (!manual && !locked) tot.value = s ? Math.round(s) : '';
@@ -572,8 +513,8 @@ export function initCompras(ctx) {
         const add = (name, q, p, ex) => {
           name = name.trim(); if (!name) return; ex = ex || {}; const on0 = ex.bc && cat && cat.by.get(ex.bc);
           let pr = (ex.pid && prod(ex.pid)) || (ex.bc && P().find(x => x.ean === ex.bc)) || P().find(x => norm(x.name) === norm(name) || (x.alias || []).includes(norm(name)));
-          if (!pr && on0 && on0[1]) name = on0[1];
-          const extra = ex.bc ? { bc: ex.bc, pl: ex.pl || p || 0, d: ex.d || 0, dn: ex.dn || '' } : {};
+          const raw = name; if (!pr && on0 && on0[1]) name = on0[1];
+          const extra = ex.bc ? { bc: ex.bc, pl: ex.pl || p || 0, d: ex.d || 0, dn: ex.dn || '' } : ex.d ? { pl: ex.pl || p || 0, d: ex.d, dn: ex.dn || '' } : {}; if (ex.src) { extra.src = ex.src; if (norm(raw) !== norm(pr ? pr.name : name)) extra.raw = raw; if (ex.chk) extra.chk = true; }
           if (ex.pid && pr && norm(pr.name) !== norm(name)) { extra.name = name; extra.al = [norm(name)]; }   // queda anotado con qué nombre lo vende la tienda
           const same = lines.find(l => pr ? l.pid === pr.id : norm(l.name) === norm(name)); if (same) { same.q = r3(same.q + (q || 1)); if (p) same.p = p; Object.assign(same, extra); return; }
           lines.push({ ...(pr ? newLine(pr, q, p || undefined) : { pid: uid(), isNew: true, name, q: q || 1, p: p || 0, size: 1, unit: ex.kg ? 'kg' : 'un' }), ...(ex.unit && ex.unit !== 'un' ? { size: ex.size || 1, unit: ex.unit } : {}), ...extra });
@@ -586,14 +527,16 @@ export function initCompras(ctx) {
           try {
             const R = []; for (let i = 0; i < F.length; i++) R.push(parseTicket(await ctx.ocr(F[i], pc => { ost.textContent = `Leyendo foto ${i + 1} de ${F.length}${pc ? ` · ${pc}%` : '…'}`; })));
             const dtk = R.map(r => r.date).find(Boolean); if (dtk && !tkDate) { tkDate = dtk; const di = el.querySelector('[name=date]'); if (di && !di.disabled) { di.value = dtk; toast('Fecha del ticket: ' + dtk.slice(8, 10) + '/' + dtk.slice(5, 7)); } }
-            const sr = R.map(r => r.store).find(Boolean), sc = sr && !plTouched && ctx.precios.storeOf(sr), sb = sc && el.querySelector(`.chips[data-name=place] [data-v="${CSS.escape(sc)}"]`); if (sb && !sb.classList.contains('on')) sb.click();
-            const L = joinPages(R.map(r => r.lines)), t = Math.max(0, ...R.map(r => r.total)); if (L.some(x => x.bc)) await loadCat().catch(() => { }); L.forEach(x => add(x.name, x.q, x.p, x)); if (t && !manual) { manual = true; tot.value = Math.round(t); }
-            const sm = L.reduce((a, x) => a + (x.t || 0), 0), ck = t && L.some(x => x.t) ? (Math.abs(sm - t) <= 1 ? ' ✓ La suma coincide con el total del ticket.' : ` Ojo: los productos suman ${fmt(sm)} y el ticket dice ${fmt(t)}; falta leer alguna parte o algún renglón.`) : '';
-            ost.textContent = L.length ? `${L.length} renglones leídos.${ck} Revisalos antes de guardar.` : 'No pude leer productos. Probá con más luz y el ticket estirado.'; draw();
+            const sr = R.map(r => r.store).find(Boolean), so = sr && !plTouched && ctx.precios.storeAny(sr); if (so) { if (!PL.some(p => p.id === so.id)) PL.push(so); el.querySelector('[data-pl]').innerHTML = placeF(so.id); sync(); }
+            const pgs = R.map(r => r.lines), nw = pgs.flat(); if (nw.some(x => x.bc || x.bx)) await loadCat().catch(() => { }); const by = cat && cat.by, J = joinPages([seen, ...pgs.map(g => by ? repairCodes(g, by) : g)]), L = J.slice(seen.length), t = Math.max(0, ...R.map(r => r.total)); // Lo que se repite de la foto anterior no se suma dos veces; si ahora se lee mejor, se corrige
+            seen.forEach((o, i) => { if (J[i] === o) return; const k = lines.findIndex(l => l.src === o), l = lines[k]; if (!l || l.q !== o.q || l.p !== o.p) return; lines.splice(k, 1); add(J[i].name, J[i].q, J[i].p, { ...J[i], src: J[i] }); lines.splice(k, 0, lines.pop()); });
+            seen = J; L.forEach(x => add(x.name, x.q, x.p, { ...x, src: x })); if (t && !manual) { manual = true; tot.value = Math.round(t); }
+            const sm = J.reduce((a, x) => a + (x.t || 0), 0), ck = t && J.some(x => x.t) ? (Math.abs(sm - t) <= 1 ? ' ✓ La suma coincide con el total del ticket.' : ` Ojo: los productos suman ${fmt(sm)} y el ticket dice ${fmt(t)}; falta leer alguna parte o algún renglón.`) : '';
+            const nr = J.filter(x => x.chk).length; ost.textContent = L.length ? `✓ ${L.length} renglones leídos${sr ? ` · ${(ctx.precios.storeAny(sr) || {}).name || ''}` : ''}.${nr ? ` ${nr} para revisar.` : ''}${ck}` : nw.length ? 'Esa parte del ticket ya estaba cargada.' : 'No pude leer productos. Probá con más luz y el ticket estirado.'; draw();
           } catch (e) { console.error(e); ost.textContent = 'No se pudo leer. Revisá la conexión y probá de nuevo.'; }
           shot.disabled = false; shot.value = '';
         }));
-        box.addEventListener('input', e => { if (e.target.matches('[data-map]')) return; const l = lines[+e.target.closest('.cline').dataset.i]; if ('q' in e.target.dataset) l.q = Math.max(0, plata(e.target.value)); else l.p = Math.max(0, plata(e.target.value)); recalc(); });
+        box.addEventListener('input', e => { if (e.target.matches('[data-map]')) return; const l = lines[+e.target.closest('.cline').dataset.i]; if ('nm' in e.target.dataset) { l.name = e.target.value; return; } if ('q' in e.target.dataset) l.q = Math.max(0, plata(e.target.value)); else l.p = Math.max(0, plata(e.target.value)); recalc(); });
         box.addEventListener('click', e => { const b = e.target.closest('[data-rm]'); if (!b) return; lines.splice(+b.closest('.cline').dataset.i, 1); draw(); });
         const ai = el.querySelector('[name=add]'), go = () => { add(ai.value); ai.value = ''; draw(); ai.focus(); };
         el.querySelector('[data-add]').onclick = go; ai.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
@@ -607,7 +550,7 @@ export function initCompras(ctx) {
       actions: [old && { label: 'Borrar', cls: 'danger', fn: () => { later(() => delBuy(old)); } }, {
         label: 'Guardar', fn: async el => {
           const pend = gv(el, 'add').trim(); if (pend) { toast('Tocá ＋ para agregar ' + pend); return false; }
-          const L = lines.filter(l => l.q > 0), total = plata(gv(el, 'total')), date = gv(el, 'date') || today(); let place = PL.length ? gc(el, 'place') : old ? old.place : '';
+          const L = lines.filter(l => l.q > 0 && l.name.trim()), total = plata(gv(el, 'total')), date = gv(el, 'date') || today(); let place = PL.length ? gc(el, 'place') : old ? old.place : '';
           const cost = v0 ? 'keep' : gc(el, 'cost'), link = cost === 'link' ? XS().find(v => v.id === gv(el, 'link')) : null;
           if (!L.length && !total) { toast('Agregá un producto o el total'); return false; }
           if ((cost === 'new' || (cost === 'keep' && !locked)) && !total) { toast(isNewCost ? 'Poné el total o elegí Sin gasto' : 'Poné el total'); return false; }
@@ -619,7 +562,7 @@ export function initCompras(ctx) {
           const np = PL.find(p => p.id === place && !places().includes(p));   // primera compra en esa tienda: queda cargada
           if (np) { const { id: ni, ...o } = np; place = ni.startsWith('k:') ? uid() : ni; ctx.precios.seal(); S().places = [...places(), { every: 0, ...o, id: place }]; ctx.backend().saveSettings(); }
           const bid = old ? id : uid(), ops = [], who = alone ? 'A' : gc(el, 'who') || (EV() ? ((store.people[0] || {}).id || '') : 'A'), cat = gv(el, 'cat').trim();
-          const b = { id: bid, date, place, total, lines: L.map(({ isNew, al, ...l }) => l), var: old && v0 ? old.var : '', grp: (old && v0 && old.grp) || '' };
+          const b = { id: bid, date, place, total, lines: L.map(({ isNew, al, src, raw, chk, ...l }) => ({ ...l, name: l.name.trim() })), var: old && v0 ? old.var : '', grp: (old && v0 && old.grp) || '' };
           if (cost === 'link') { b.var = link.id; b.grp = link.grp || ''; ops.push(['upd', XC(), link.id, { buy: bid }]); }
           if (cost === 'new') {
             const fid = await saveFile(el, 'file', ''), n = Math.max(1, Math.min(60, Math.round(plata(gv(el, 'n'))) || 1)), desc = placeName(place) || 'Compra', me = ctx.email(), base = { cat, ...(EV() ? { paidBy: who, day: 'all' } : { kind: 'comun', paidBy: who, p: 'A', pd: true }), buy: bid, ...(me ? { cb: me } : {}) };
@@ -631,7 +574,7 @@ export function initCompras(ctx) {
           }
           if (cost === 'keep' && !locked) { const fid = await saveFile(el, 'file', v0.fid || ''); ops.push(['upd', XC(), v0.id, { amt: total, date, cat, fid, buy: bid, ...(EV() || v0.kind === 'comun' ? { paidBy: who } : { p: who === 'C' ? 'A' : who }) }]); }
           const d = stockDelta(old ? old.lines : [], L);
-          L.filter(l => l.isNew).forEach(l => { ops.push(['set', 'prods', { id: l.pid, name: l.name, mode: 'n', qty: l.q, min: toStock ? 1 : 0, cat: '', place, size: l.size || 1, unit: l.unit || 'un', ...(l.bc ? { ean: l.bc } : {}) }]); delete d[l.pid]; });
+          L.filter(l => l.isNew).forEach(l => { ops.push(['set', 'prods', { id: l.pid, name: l.name.trim(), ...(l.raw ? { alias: [norm(l.raw)] } : {}), mode: 'n', qty: l.q, min: toStock ? 1 : 0, cat: '', place, size: l.size || 1, unit: l.unit || 'un', ...(l.bc ? { ean: l.bc } : {}) }]); delete d[l.pid]; });
           L.filter(l => !l.isNew && l.bc && prod(l.pid) && !prod(l.pid).ean).forEach(l => ops.push(['upd', 'prods', l.pid, { ean: l.bc }]));
           Object.entries(d).forEach(([pid, q]) => { const p = prod(pid); if (!p) return; if (p.mode === 'lvl') { if (q > 0) ops.push(['upd', 'prods', pid, { lvl: 2, want: false }]); return; } ops.push(['inc', 'prods', pid, 'qty', q]); if (q > 0 && p.want) ops.push(['upd', 'prods', pid, { want: false }]); });
           Object.entries(d).forEach(([pid, q]) => { const p = prod(pid); if (p && q > 0) mates(p).filter(x => x.want && !(d[x.id] > 0)).forEach(x => { if (!ops.some(o => o[0] === 'upd' && o[2] === x.id && o[3].want === false)) ops.push(['upd', 'prods', x.id, { want: false }]); }); });
@@ -664,7 +607,7 @@ export function initCompras(ctx) {
     golist: b => { ctx.precios.openList(b.dataset.k); setSt({ t: 'precios' }); window.scrollTo(0, 0); },
     'tab-sw': b => { const off = prefs('c').off || [], k = b.dataset.k; if (!off.includes(k) && tabsOk().filter(t => t[0] !== 'ajustes').length < 2) { toast('Dejá al menos una prendida'); return; } setPrefs('c', { off: off.includes(k) ? off.filter(x => x !== k) : [...off, k] }); render(); },
     'del-mode': () => { delM = !delM; render(); }, kill: b => kill(b.dataset.id),
-    ticket: () => buyModal('', null, true), new: () => addModal(), from: b => addModal(b.dataset.k), edit: b => prodModal(b.dataset.id), paste: () => pasteModal(), 'say-want': () => talk({ title: 'Dictar para comprar', label: 'Anotar', prices: false, ok: L => { L.forEach(x => want(x.name)); toast(`${L.length} anotados`); } }), say: () => sayStock(), places: () => ctx.precios.pick(), day: b => dayModal(+b.dataset.k), dish: b => dishModal(b.dataset.id), mt: b => { setSt({ mt: b.dataset.k }); window.scrollTo(0, 0); },
+    ia: b => buyModal('', null, b.dataset.k === 'stock', true), ticket: () => buyModal('', null, true), new: () => addModal(), from: b => addModal(b.dataset.k), edit: b => prodModal(b.dataset.id), paste: () => pasteModal(), 'say-want': () => talk({ title: 'Dictar para comprar', label: 'Anotar', prices: false, ok: L => { L.forEach(x => want(x.name)); toast(`${L.length} anotados`); } }), say: () => sayStock(), places: () => ctx.precios.pick(), day: b => dayModal(+b.dataset.k), dish: b => dishModal(b.dataset.id), mt: b => { setSt({ mt: b.dataset.k }); window.scrollTo(0, 0); },
     want: b => { const p = prod(b.dataset.id); if (!p) return; if (need(p) > 0) { toast('Ya está para comprar: no queda en casa'); return; } commit([['upd', 'prods', p.id, { want: !p.want }]]); },
     'menu-want': () => { const L = [...new Set(DAYS.flatMap((_, i) => lacks(i)))].filter(p => !missing(p)); commit(L.map(p => ['upd', 'prods', p.id, { want: true }])); toast(`${L.length} anotados para comprar`); }, buy: () => buyModal(), 'buy-edit': b => buyModal(b.dataset.id)
   };

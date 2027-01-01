@@ -320,9 +320,9 @@ export function initPrecios(ctx) {
   const shrink = f => new Promise((ok, no) => { const u = URL.createObjectURL(f), i = new Image(); i.onload = () => { const k = Math.min(1, 240 / i.width, 120 / i.height), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(i.width * k)); c.height = Math.max(1, Math.round(i.height * k)); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(i, 0, 0, c.width, c.height); URL.revokeObjectURL(u); ok(c.toDataURL('image/jpeg', .85)); }; i.onerror = () => no(new Error('No es una foto')); i.src = u; });
   // Elegir supermercados: un toque agrega y otro quita. Lo que no está se agrega con el nombre escrito
   function pick() {
-    const all = provs(true), N = new Map(all.map(m => [norm(m.name), m])), items = [...KNOWN.map(k => ({ key: k.id, name: (all.find(m => m.id === k.id) || k).name, g: k.file ? 'p' : 'm', m: all.find(m => m.id === k.id) || k, s: k.addr || '' })), ...MORE.map(([id, name, site, g, s]) => { const m = all.find(x => x.cat === id) || N.get(norm(name)); return { key: m ? m.id : 'c:' + id, name: m ? m.name : name, g, m: m || { name, cat: id }, s: s || '', neu: m ? null : { name, site, cat: id } }; })];
+    const all = provs(true), N = new Map(all.map(m => [norm(m.name), m])), items = [...KNOWN.map(k => ({ key: k.id, name: (all.find(m => m.id === k.id) || k).name, g: k.file ? 'p' : 'm', m: all.find(m => m.id === k.id) || k, s: k.addr || '' })), ...MORE.map(([id, name, site, g, s]) => { const m = g === 'b' ? null : all.find(x => x.cat === id) || N.get(norm(name)); return { key: m ? m.id : 'c:' + id, name: m ? m.name : name, g, m: m || { name, cat: id }, s: s || '', neu: m ? null : { name, site, cat: id } }; })];
     const has = new Set(items.map(x => x.key)); all.filter(m => !has.has(m.id)).forEach(m => items.unshift({ key: m.id, name: m.name, g: 'o', m, s: m.addr || '' })); let el;
-    const sees = k => provs().some(m => m.id === k), tile = (x, i) => { const on = sees(x.key); return `<button type="button" class="${on ? 'on' : ''}" data-i="${i}" aria-pressed="${on}">${logo(x.m)}<b>${esc(x.name)}</b><i>${on ? '✓' : '＋'}</i></button>`; };
+    const sees = k => provs().some(m => m.id === k), tile = (x, i) => { const on = sees(x.key); return `<button type="button" class="${on ? 'on' : ''}" data-i="${i}" aria-pressed="${on}">${x.g === 'o' && canBuy() ? '<em data-ed aria-label="Editar">✏️</em>' : ''}${logo(x.m)}<b>${esc(x.name)}</b><i>${on ? '✓' : '＋'}</i></button>`; };
     const full1 = n => items.some(x => norm(x.name) === norm(n));
     const draw = () => { const t = el.querySelector('[data-sq]').value.trim(), w = norm(t).split(/\s+/).filter(Boolean), L = items.map((x, i) => [x, i]).filter(([x]) => w.every(y => norm(x.name + ' ' + x.s).includes(y)));
       el.querySelector('[data-cat]').innerHTML = [['o', 'Los míos', ''], ...GROUPS].map(([g, n, d]) => { const G = L.filter(([x]) => x.g === g); return G.length ? `<div class="mkcg"><h4>${n}</h4>${d ? `<p class="mut">${d}</p>` : ''}<div class="mkct">${G.map(([x, i]) => tile(x, i)).join('')}</div></div>` : ''; }).join('') + (canBuy() && t && !full1(t) ? `<button type="button" class="btn sec wide" data-other>＋ Agregar “${esc(t)}”</button>` : '') || '<p class="mut">Sin resultados.</p>'; };
@@ -332,9 +332,9 @@ export function initPrecios(ctx) {
       onOpen: x => {
         el = x; draw(); el.querySelector('[data-sq]').addEventListener('input', draw);
         el.addEventListener('click', e => {
-          if (e.target.closest('[data-hand]')) { const t = el.querySelector('[data-sq]').value.trim(); setTimeout(() => edit('', full1(t) ? '' : t), 0); return; }
+          if (e.target.closest('[data-hand]')) { const t = el.querySelector('[data-sq]').value.trim(); setTimeout(() => edit('', full1(t) ? '' : t, null, true), 0); return; }
           if (e.target.closest('[data-other]')) { const i = el.querySelector('[data-sq]'), p = add({ name: i.value.trim() }); items.unshift({ key: p.id, name: p.name, g: 'o', m: p, s: '' }); i.value = ''; draw(); toast(`${p.name} agregado`); render(); return; }
-          const b = e.target.closest('[data-i]'); if (!b) return; const y = items[+b.dataset.i], on = !sees(y.key);
+          const b = e.target.closest('[data-i]'); if (!b) return; const y = items[+b.dataset.i], on = !sees(y.key); if (e.target.closest('[data-ed]')) { setTimeout(() => edit(y.key, '', null, true), 0); return; } if (y.g === 'b') { if (!canBuy()) { toast('No tenés permiso para agregar tiendas nuevas'); return; } setTimeout(() => edit('', '', { cat: y.neu.cat, name: y.name }, true), 0); return; }
           if (on && y.neu) { if (!canBuy()) { toast('No tenés permiso para agregar tiendas nuevas'); return; } const { name, site, cat } = y.neu, p = add({ name, cat, ...(site ? { site } : {}) }); y.key = p.id; y.m = p; y.neu = null; } else choose(y.key, on);
           b.outerHTML = tile(y, +b.dataset.i); if (!on) toast(`${y.name} quitado. Tus compras quedan.`); render();
         });
@@ -342,22 +342,22 @@ export function initPrecios(ctx) {
       actions: [{ label: 'Listo', fn: () => { } }]
     });
   }
-  function edit(id, name0) {
+  function edit(id, name0, kind, back) {
     const old = id ? provs(true).find(x => x.id === id || x.pid === id) : null, k = old && KNOWN.find(x => x.id === old.id), pl = old && places().find(p => p.id === old.pid); let pict = pl && pl.logo || '';
     const save = L2 => { seal(); S().places = L2; ctx.backend().saveSettings(); render(); };
     openModal({
-      title: old ? 'Editar tienda' : 'Nueva tienda',
-      body: fld('Nombre', inp('name', old ? old.name : name0 || '')) + `<div class="mkedl"><span data-mkpv>${old ? logo(old) : ''}</span><label class="btn sec sm">Cambiar logo<input type="file" accept="image/*" data-mklogo></label></div>` + fld('WhatsApp', `<input type="text" name="wa" inputmode="tel" value="${esc(old ? old.wa || '' : '')}">`) + fld('Página web', inp('site', old ? old.site || '' : '')) + fld('Dirección', inp('addr', old ? old.addr || '' : '')) + fld('¿Cada cuánto vas?', chips('every', EVERY, String(old ? old.every || 0 : 0))),
+      title: old ? 'Editar tienda' : kind ? `${BARRIO[kind.cat] || ''} ${kind.name}: ¿cómo se llama?` : 'Nueva tienda',
+      body: fld('Nombre', `<input type="text" name="name" value="${esc(old ? old.name : name0 || '')}" placeholder="${kind ? esc(`Ej.: ${kind.name} Don José`) : ''}" autocomplete="off">`) + `<div class="mkedl"><span data-mkpv>${old ? logo(old) : kind ? logo({ name: kind.name, cat: kind.cat }) : ''}</span><label class="btn sec sm">Cambiar logo<input type="file" accept="image/*" data-mklogo></label></div>` + fld('WhatsApp', `<input type="text" name="wa" inputmode="tel" value="${esc(old ? old.wa || '' : '')}">`) + fld('Página web', inp('site', old ? old.site || '' : '')) + fld('Dirección', inp('addr', old ? old.addr || '' : '')) + fld('¿Cada cuánto vas?', chips('every', EVERY, String(old ? old.every || 0 : 0))),
       onOpen: el => el.querySelector('[data-mklogo]').addEventListener('change', async e => { const f = e.target.files[0]; if (!f) return; try { pict = await shrink(f); el.querySelector('[data-mkpv]').innerHTML = logo({ name: '', logo: pict }); } catch (x) { toast('No pude leer esa foto'); } }),
       actions: [old && { label: 'Quitar', cls: 'danger', fn: () => { choose(old.id, false); render(); toast(`${old.name} quitado. Tus compras quedan.`); } }, {
         label: 'Guardar', fn: el => {
-          const name = gv(el, 'name').trim(), site = safeUrl(gv(el, 'site')), wa = gv(el, 'wa').trim(); if (!name) { toast('Poné un nombre'); return false; }
+          const name = gv(el, 'name').trim(), site = safeUrl(gv(el, 'site')), wa = gv(el, 'wa').trim(); if (!name) { toast('Poné un nombre'); return false; } if (kind && norm(name) === norm(kind.name)) { toast('Ponele un nombre propio, así podés tener más de una'); return false; }
           if (site === null) { toast('Revisá la página web'); return false; } if (wa && !waLink(wa)) { toast('Revisá el WhatsApp'); return false; }
           if (provs(true).some(x => (!old || x.id !== old.id) && norm(x.name) === norm(name))) { toast('Ya existe. Si lo quitaste, volvé a tocarlo en Elegir supermercados.'); return false; }
-          const x = { ...(pl || {}), id: pl ? pl.id : uid(), name, every: +(gc(el, 'every') || 0), wa, site, addr: gv(el, 'addr').trim(), ...(pict ? { logo: pict } : {}), ...(k ? { src: k.id } : {}) };
+          const x = { ...(pl || {}), id: pl ? pl.id : uid(), name, every: +(gc(el, 'every') || 0), wa, site, addr: gv(el, 'addr').trim(), ...(pict ? { logo: pict } : {}), ...(k ? { src: k.id } : {}), ...(kind ? { cat: kind.cat } : {}) };
           if (k) ['wa', 'site', 'addr'].forEach(f => { if (x[f] === (k[f] || '')) x[f] = ''; });   // lo oficial no se copia: si cambia, se actualiza solo
           if (old && !k && !pl) S().mkts = (S().mkts || []).filter(y => y.id !== old.id);
-          save(pl ? places().map(p => p === pl ? x : p) : [...places(), x]);
+          save(pl ? places().map(p => p === pl ? x : p) : [...places(), x]); if (back) setTimeout(pick, 0);
         }
       }].filter(Boolean)
     });
@@ -425,6 +425,7 @@ export function initPrecios(ctx) {
   const prodPhoto = p => { for (const m of KNOWN) { const r = p.ean && rowOf(m, p.ean); if (r) return photo(pic(m, r), catOf(m, r)[0]); } return photo('', p.cat); };
   // Para Registrar compra: tiendas conocidas que todavía no son un lugar cargado, y cuál es la del ticket
   const known = () => provs().filter(m => m.like && !m.pid).map(m => ({ id: 'k:' + m.id, name: m.name, src: m.id }));
+  const storeAny = src => { const m = provs(true).find(x => x.id === src); return m ? { id: m.pid || 'k:' + m.id, name: m.name, src: m.id } : null; };
   const storeOf = src => { const m = provs().find(x => x.id === src); return m ? m.pid || 'k:' + m.id : ''; };
   const openList = pid => { const m = provs().find(x => x.pid === pid); keep(m ? { m: m.id, v: 'lista' } : { m: '', v: '' }); };
   // Para cargar el stock desde la lista de una tienda
@@ -458,5 +459,5 @@ export function initPrecios(ctx) {
     return [...out, ...L1.sort((p, q) => q.sure - p.sure).slice(0, 8)];
   };
   const placeOf = id => { const m = get(id); if (!m) return ''; if (m.pid) return m.pid; const p = { id: uid(), name: m.name, every: 0, ...(m.like ? { src: m.id } : {}) }; seal(); S().places = [...places(), p]; ctx.backend().saveSettings(); return p.id; };
-  return { seal, user: f => { user = f; }, myPlaces, pick, view, admin, edit, stores, ready, rest, guess, search, catsFor, placeOf, openList, known, storeOf, photo: prodPhoto, warm: () => { if ((store.prods || []).some(p => p.ean)) wantAll(); }, home: () => keep({ m: '', v: '' }) };
+  return { storeAny, isHome: () => !get(st().m), seal, user: f => { user = f; }, myPlaces, pick, view, admin, edit, stores, ready, rest, guess, search, catsFor, placeOf, openList, known, storeOf, photo: prodPhoto, warm: () => { if ((store.prods || []).some(p => p.ean)) wantAll(); }, home: () => keep({ m: '', v: '' }) };
 }
