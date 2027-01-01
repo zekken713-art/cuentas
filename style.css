@@ -426,3 +426,6 @@ details.svd{margin-top:10px;background:transparent}details.svd summary{font-size
 .sv2.picked{box-shadow:0 0 0 2px var(--accent,#0f766e)}
 .svbar{position:fixed;left:12px;right:12px;bottom:84px;z-index:30;display:flex;gap:6px;align-items:center;padding:8px 10px;border-radius:18px;background:var(--card);box-shadow:0 8px 28px rgba(30,30,70,.25)}.svbar b{flex:1;font-size:13px}.svbar button{border:0;border-radius:12px;padding:9px 10px;font:inherit;font-weight:700;font-size:13px;background:color-mix(in srgb,var(--accent,#0f766e) 14%,var(--card));color:var(--ink)}
 .sbtn.dng{color:var(--bad)}
+
+.pg{position:relative}.ntb{position:absolute;top:2px;right:8px;z-index:3;width:34px;height:34px;border-radius:50%;border:0;background:var(--card,#fff);box-shadow:0 1px 6px rgba(0,0,0,.18);font-size:16px;cursor:pointer}
+.ntc .nts{float:right;font-style:normal;font-size:12px;opacity:.6}
