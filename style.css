@@ -433,3 +433,27 @@ details.svd{margin-top:10px;background:transparent}details.svd summary{font-size
 .ptl button b{text-align:center}
 .ntov{margin:12px 0 2px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;opacity:.6}
 .sv2,.svsum{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+
+/* v37: vista en lista o en cuadrados (1 a 5 por fila) en Ingresos, Gastos, Servicios, Metas y Deudas. La grilla y las medidas (--pd --rd --fn --fp --fs --bt) son las de precios.css */
+.vwl.vw:not(.v0){margin-bottom:10px}
+.vwl.vw:not(.v0)>*{min-width:0;margin:0}
+.vwl.vw:not(.v0) .vc,.vwl.vw:not(.v0) .lw,.vwl.vw:not(.v0) .goal{display:flex;flex-direction:column;min-width:0}
+.vwl.vw:not(.v0) .vc>.li,.vwl.vw:not(.v0) .lw>.li,.vwl.vw:not(.v0) .goal>.li{flex:1}
+.vwl.vw:not(.v0) .li{flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:calc(var(--pd)*.5);padding:var(--pd);margin:0;border-radius:var(--rd);height:100%}
+.vwl.vw:not(.v0) .lw>.li{border-radius:var(--rd) var(--rd) 0 0}
+.vwl.vw:not(.v0) .lf{font-size:calc(var(--fn)*1.7);line-height:1}
+.vwl.vw:not(.v0) .lt{width:100%;min-width:0}
+.vwl.vw:not(.v0) .lt b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;font-size:var(--fn);line-height:1.2}
+.vwl.vw:not(.v0) .lt small{display:block;font-size:var(--fs);line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vwl.vw:not(.v0) .lr{align-self:flex-start;font-weight:800}
+.vwl.vw:not(.v0) .payrow,.vwl.vw:not(.v0) .vc>.lnk{width:100%;min-height:0;font-size:var(--fs);padding:.55em .4em;text-align:center;margin:0}
+.vwl.vw.v1:not(.v0) .li{flex-direction:row;align-items:center}.vwl.vw.v1:not(.v0) .lr{align-self:center;margin-left:auto}.vwl.vw.v1:not(.v0) .lt{flex:1;width:auto}.vwl.vw.v1:not(.v0) .lf{font-size:28px}
+.vwl.vw.v3:not(.v0) .lt small,.vwl.vw.v4:not(.v0) .lt small,.vwl.vw.v5:not(.v0) .lt small{white-space:normal;-webkit-line-clamp:2;display:-webkit-box;-webkit-box-orient:vertical}
+.vwl.vw.v4:not(.v0) .lt small,.vwl.vw.v5:not(.v0) .lt small{display:none}
+.vwl.vw.v5:not(.v0) .payrow,.vwl.vw.v5:not(.v0) .vc>.lnk{font-size:0;padding:.3em}.vwl.vw.v5:not(.v0) .payrow::before{content:'○';font-size:14px}.vwl.vw.v5:not(.v0) .payrow.done::before{content:'✓'}.vwl.vw.v5:not(.v0) .vc>.lnk::before{content:'○';font-size:14px}
+/* Servicios: una tarjeta abierta ocupa toda la fila */
+.vwl.vw:not(.v0) .sv2[open]{grid-column:1/-1}
+.vwl.vw:not(.v0) .sv2>summary{flex-direction:column;align-items:flex-start;gap:calc(var(--pd)*.7);padding:var(--pd)}
+.vwl.vw:not(.v0) .sv2[open]>summary,.vwl.vw.v1:not(.v0) .sv2>summary{flex-direction:row;align-items:center}
+.vwl.vw:not(.v0) .sv2 .svt{width:100%}.vwl.vw:not(.v0) .sv2 .svt b{font-size:var(--fn)!important}.vwl.vw:not(.v0) .sv2 .svt small{font-size:var(--fs)!important;white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}.vwl.vw:not(.v0) .sv2 .svp{align-self:flex-start;font-size:var(--fs)}
+.vwl.vw.v4:not(.v0) .sv2 .svt small,.vwl.vw.v5:not(.v0) .sv2 .svt small{display:none}.vwl.vw.v5:not(.v0) .sv2 .svi{width:26px!important;height:26px!important;font-size:14px!important}
