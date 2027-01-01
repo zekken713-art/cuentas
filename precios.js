@@ -1,5 +1,6 @@
 // Categoría "Precios" de Compras: proveedores, productos de cada tienda y la lista que pasa a "Registrar compra".
 import { norm, plata, need, missing as lacking, holdDrag } from './compras.js';
+import { openOffers, offerCard } from './ofertas.js';
 import { openDictado, fmtSize } from './dictado.js';
 
 const RAW = 'https://raw.githubusercontent.com/zekken713-art/cuentas/precios/';
@@ -281,9 +282,17 @@ export function initPrecios(ctx) {
   const head = (m, v) => { const l = L[m.id] || {}, n = canAdd() ? items(m).length : 0; return `<div class="mkhead"><button class="mkback" data-prc="home" aria-label="Volver a las tiendas">←</button><span class="mkhl">${logo(m)}</span>${pin(m)}${l.d ? `<button class="mkday" data-prc="live"${l.busy ? ' disabled' : ''}><span>🔄<em> ${l.busy ? 'Buscando…' : 'Actualizar'}</em></span><small>${l.now ? `Hoy ${when(l.now).slice(-5)}` : when(l.d)}</small></button>` : ''}</div>` +
     (canAdd() ? `<div class="mkseg" role="tablist"><button role="tab" aria-selected="${v !== 'lista'}" class="${v !== 'lista' ? 'on' : ''}" data-prc="prods" data-k="${esc(m.id)}">🏷️ Productos</button><button role="tab" aria-selected="${v === 'lista'}" class="${v === 'lista' ? 'on' : ''}" data-prc="list" data-k="${esc(m.id)}">📝 Mi lista<i data-mkn>${n || ''}</i></button></div>` : ''); };
   const hand = '<form class="cquick mkhand" data-prcf><input type="text" name="n" placeholder="Anotar algo más" aria-label="Producto" autocomplete="off"><input type="text" name="p" inputmode="decimal" placeholder="Precio" aria-label="Precio"><button type="button" class="btn sec" data-prc="say" aria-label="Dictar">🎤</button><button class="btn" aria-label="Sumar a mi lista">＋</button></form>';
+  const offersOf = m => (places().find(p => p.id === m.pid) || {}).offers || [];
+  const vOffers = m => { const O = offersOf(m); return O.length ? `<div class="ofb"><h4>🔥 Ofertas y combos <small>al ${esc((O[0].d || '').slice(8, 10) + '/' + (O[0].d || '').slice(5, 7))}</small></h4>${O.map(o => offerCard(o, { esc, fmt, add: canAdd() && !items(m).some(x => x.k === 'of' + o.id) })).join('')}</div>` : ''; };
+  // Lector de ofertas: el puente propio (settings.live) le pasa la foto a la IA; la clave vive allá
+  async function readOffers(file) {
+    const u = S().live; if (!u) throw new Error('puente'); const url = URL.createObjectURL(file); let img; try { const i = new Image(); i.src = url; await i.decode(); const k = Math.min(1, 1800 / Math.max(i.width, i.height)), c = document.createElement('canvas'); c.width = Math.round(i.width * k); c.height = Math.round(i.height * k); c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); img = c.toDataURL('image/jpeg', .88).split(',')[1]; } finally { URL.revokeObjectURL(url); }
+    const c = new AbortController(), t = setTimeout(() => c.abort(), 90000); try { const r = await fetch(`${u}${u.includes('?') ? '&' : '?'}s=ofertas`, { method: 'POST', body: img, signal: c.signal, credentials: 'omit' }), j = await r.json(); if (!j.ok) throw new Error(j.error); return j; } finally { clearTimeout(t); }
+  }
+  const loadOffers = () => openOffers({ openModal, toast, esc, fmt, uid, places, readOffers, saveOffers: (id, neu, offers) => { seal(); const p = id ? places().find(x => x.id === id) : { id: uid(), every: 0, name: neu.name, ...(neu.cat ? { cat: neu.cat } : {}) }; S().places = id ? places().map(x => x === p ? { ...x, offers } : x) : [...places(), { ...p, offers }]; choose(p.id, true); const m = provs().find(x => x.pid === p.id); if (m) keep({ m: m.id, v: '' }); ctx.backend().saveSettings(); render(); } });
   function vStore(m) {
     const pk = F.pick && items(m).find(x => x.k === F.pick);
-    return head(m, '') + (pk ? `<div class="mksave">Elegí cuál llevar: <b>${esc(pk.n)}</b></div>` : '') + (!m.file && canAdd() ? hand : '') +
+    return head(m, '') + (pk ? `<div class="mksave">Elegí cuál llevar: <b>${esc(pk.n)}</b></div>` : '') + (!m.file && canAdd() ? hand : '') + vOffers(m) +
       (m.file || paid(m).length ? `<input type="text" class="csearch" data-prcq value="${esc(F.q)}" placeholder="🔍 ¿Qué producto buscás?" aria-label="Buscar producto" autocomplete="off">` : '') + `<div data-mkf>${filters(m)}</div><div data-prcr>${results(m)}</div><div data-mkcart>${cartBar(m)}</div>`;
   }
   // Lo que se compró en esta tienda dos veces o más (o en la única compra) y todavía no está en la lista
@@ -388,7 +397,7 @@ export function initPrecios(ctx) {
     add: b => { const m = mk(), k = b.dataset.k, r = rowOf(m, k); if (!r) return; const pk = F.pick && items(m).find(x => x.k === F.pick);
       if (pk) { putCart(m, [...cart(m).filter(x => x.k !== pk.k && x.k !== k && (!pk.pid || x.pid !== pk.pid)), { ...item(r, pk.q), ...(pk.pid ? { pid: pk.pid } : {}) }]); reset({ pick: '' }); setSt({ v: 'lista' }); window.scrollTo(0, 0); return; }
       addItem(m, item(r, 1)); changed(k); },
-    less: b => change(b.dataset.k, -1), more: b => change(b.dataset.k, 1), 'new-m': () => edit(), 'edit-m': b => edit(b.dataset.k), 'pick-m': () => pick(),
+    less: b => change(b.dataset.k, -1), more: b => change(b.dataset.k, 1), 'new-m': () => edit(), 'edit-m': b => edit(b.dataset.k), 'pick-m': () => pick(), offers: () => loadOffers(), 'of-add': b => { const m = mk(), o = offersOf(m).find(x => x.id === b.dataset.k); if (o) { addItem(m, { k: 'of' + o.id, n: o.name + (o.items.length && !o.pick ? ` (${o.items.join(', ')})`.slice(0, 160) : ''), p: o.p, q: 1 }); toast('En tu lista'); render(); } },
     go: b => { reset({ m: b.dataset.k, q: b.dataset.n || F.q, pick: '' }); setSt({ m: b.dataset.k, v: '' }); window.scrollTo(0, 0); },
     swap: b => {
       const m = mk(), x = items(m).find(c => c.k === b.dataset.k), r0 = x && rowOf(m, x.k), ch = x && cheaper(m, r0 ? [r0[0], r0[1], now(m, x), 0, r0[4]] : [x.k, x.n, now(m, x), 0, x.kg ? 1 : 0], others(m)); if (!ch) return;
@@ -459,5 +468,5 @@ export function initPrecios(ctx) {
     return [...out, ...L1.sort((p, q) => q.sure - p.sure).slice(0, 8)];
   };
   const placeOf = id => { const m = get(id); if (!m) return ''; if (m.pid) return m.pid; const p = { id: uid(), name: m.name, every: 0, ...(m.like ? { src: m.id } : {}) }; seal(); S().places = [...places(), p]; ctx.backend().saveSettings(); return p.id; };
-  return { storeAny, isHome: () => !get(st().m), seal, user: f => { user = f; }, myPlaces, pick, view, admin, edit, stores, ready, rest, guess, search, catsFor, placeOf, openList, known, storeOf, photo: prodPhoto, warm: () => { if ((store.prods || []).some(p => p.ean)) wantAll(); }, home: () => keep({ m: '', v: '' }) };
+  return { aiOn: () => !!(S().live && S().ai), loadOffers, storeAny, isHome: () => !get(st().m), seal, user: f => { user = f; }, myPlaces, pick, view, admin, edit, stores, ready, rest, guess, search, catsFor, placeOf, openList, known, storeOf, photo: prodPhoto, warm: () => { if ((store.prods || []).some(p => p.ean)) wantAll(); }, home: () => keep({ m: '', v: '' }) };
 }

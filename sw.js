@@ -1,5 +1,5 @@
-const CACHE='cuentas-v29';
-const SHELL=['./','index.html','app.js','compras.js','precios.js','dictado.js','tickets.js','precios.css','style.css','compras.css','firebase-config.js','manifest.webmanifest'];
+const CACHE='cuentas-v30';
+const SHELL=['./','index.html','app.js','compras.js','precios.js','dictado.js','tickets.js','ofertas.js','precios.css','style.css','compras.css','firebase-config.js','manifest.webmanifest'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE&&k!=='cuentas-nt').map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
 self.addEventListener('fetch',e=>{
