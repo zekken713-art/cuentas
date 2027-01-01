@@ -2025,6 +2025,9 @@ async function firebaseBackend(cfg) {
     async pushReset(cat) {
       try { const ref = this.pushRef(); if (!ref) return; const s = await fsM.getDoc(ref); if (!s.exists()) return; let x = {}; try { x = JSON.parse(s.data().sent || '{}'); } catch (e) { } Object.keys(x).forEach(k => { if (!cat || k.startsWith(cat + '|')) delete x[k]; }); await fsM.setDoc(ref, { sent: JSON.stringify(x) }, { merge: true }); } catch (e) { console.error('push', e); }
     },
+    iaRef(b) { return session.email ? fsM.doc(db, 'users', session.email.toLowerCase(), 'ia', String(b)) : null; },
+    async iaQueue(b, ids, n) { try { const r = this.iaRef(b); if (r) await fsM.setDoc(r, { ids: (ids || []).map(String).slice(0, 50), n: +n || 1, at: Date.now() }); } catch (e) { console.error('ia', e); } },
+    async iaDone(b) { try { const r = this.iaRef(b); if (r) await fsM.deleteDoc(r); } catch (e) { console.error('ia', e); } },
     mineSet(it) { const { id, ...o } = it; Object.keys(o).forEach(k => o[k] === undefined && delete o[k]); return fsM.setDoc(fsM.doc(db, 'households', hid, 'mine', id), o); },
     mineDel(id) { store.mine = store.mine.filter(x => x.id !== id); render(); return fsM.deleteDoc(fsM.doc(db, 'households', hid, 'mine', id)).catch(err); },
     legajoStart() { if (unL || !session.email) return; unL = fsM.onSnapshot(fsM.collection(db, 'users', session.email.toLowerCase(), 'people'), snap => { store.legajo = snap.docs.map(d => ({ ...d.data(), id: d.id })); scheduleRender(); }, e => { console.error(e); unL = null; }); },
