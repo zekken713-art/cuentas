@@ -639,7 +639,7 @@ function render() {
   <header class="top"><button class="hbm" data-act="mods" aria-label="Módulos">☰</button>${avatarHTML()}<span class="hb"><span class="hola" data-act="me">Hola ${esc(userName())} ${esc(roleEmo())}</span>${activeProfs().length > 1 ? `<button class="pfs" data-act="pf-menu" aria-label="Cambiar de perfil">${esc(((store.profiles || []).find(p => p.id === store.activeId) || {}).name || ttl())} ▾</button>` : ''}</span><span class="sp"></span>
   <button class="calb" data-act="period" aria-label="Período" title="Elegir mes o período"><span>📅</span><small>${(ui.rng && (ui.rng.a || ui.rng.b)) ? 'rango' : esc(MONTHS_ES[+ui.month.split('-')[1] - 1].slice(0, 3).toLowerCase())}</small></button>
   <button class="curb" data-act="cur" aria-label="Moneda" title="Ver en dólares">${usdOn() ? 'US$' : '$'}</button>
-  <button class="curb" data-act="nt" aria-label="Avisos" title="Avisos">🔔</button><button class="wand" id="wand" data-act="tour" aria-label="Guía">🪄</button></header>
+  <button class="wand" id="wand" data-act="tour" aria-label="Guía">🪄</button></header>
   <main id="app" class="pg">${inMod ? compras.view(ui.mod) : view[tabNow]()}</main>
   ${fabOn ? '<button class="fab" data-act="fab" aria-label="Agregar">＋</button>' : ''}
   <nav class="tabbar">${inMod ? compras.nav(ui.mod) : tabs.map(([k, i]) => `<button class="tab ${tabNow === k ? 'on' : ''}" data-act="tab" data-k="${k}"><span class="ti">${i}</span><span class="tl">${esc(tabLabel(k))}</span></button>`).join('')}</nav>`;
@@ -1600,17 +1600,17 @@ function ntItems() {
   return o;
 }
 let ntT = 0;
-const NT_OF = { resumen: 'fijo', servicios: 'svc', gastos: 'fijo', ingresos: 'ing', compras: 'compras', menu: 'menu' };
-function ntDecor() { const m = document.getElementById('app'); if (!m || m.querySelector('.ntb')) return; const k = ['compras', 'menu'].includes(ui.mod) && canMod() ? ui.mod : ui._tab; if (!k || k === 'mas' || k === 'servicios') return; const b = document.createElement('button'); b.className = 'ntb'; b.dataset.act = 'nt'; b.dataset.cat = NT_OF[k] || ''; b.setAttribute('aria-label', 'Avisos de esta sección'); b.textContent = '🔔'; m.prepend(b); }
+const NT_OF = { servicios: 'svc', gastos: 'fijo', ingresos: 'ing', compras: 'compras', menu: 'menu' };
+function ntDecor() { const m = document.getElementById('app'); if (!m || m.querySelector('.ntb')) return; const k = ['compras', 'menu'].includes(ui.mod) && canMod() ? ui.mod : ui._tab; if (!NT_OF[k] || k === 'servicios') return; const b = document.createElement('button'); b.className = 'ntb'; b.dataset.act = 'nt'; b.dataset.cat = NT_OF[k] || ''; b.setAttribute('aria-label', 'Avisos de esta sección'); b.textContent = '🔔'; m.prepend(b); }
 function ntSoon() { clearTimeout(ntT); ntT = setTimeout(async () => { try { if (!('caches' in window) || !store.mine) return; const N = ui.nt || {}, ok = !!N.on && window.Notification && Notification.permission === 'granted', c = await caches.open('cuentas-nt'); await c.put('list', new Response(JSON.stringify({ on: ok, cfg: ntCfg(), items: ok ? ntItems() : [] }))); if (ok && navigator.serviceWorker) { const r = await navigator.serviceWorker.ready; if (r.active) r.active.postMessage({ t: 'check' }); } } catch (e) { } }, 2500); }
 function ntModal(cat) {
   const N = ui.nt || {}, perm = window.Notification ? Notification.permission : 'no', C = ntCfg(), DL = [[7, '7 días antes'], [3, '3 días antes'], [1, '1 día antes'], [0, 'El día']];
   openModal({
-    title: '🔔 Avisos',
-    body: `<p class="mut sm">Te aviso en este celu, sin servidor: nadie más ve tus vencimientos. Elegí qué y cuándo.</p>` + sw('on', !!N.on && perm === 'granted', 'Activar avisos') + NT_CATS.map(([k, ic, nm, ds, , ]) => `<details class="par ntc"${cat === k ? ' open' : ''}><summary>${ic} ${nm} <i class="nts">${C[k].on ? 'Activado' : 'Apagado'}</i></summary><p class="mut sm">${ds}</p>${sw('c_' + k, C[k].on, 'Avisarme')}${k === 'compras' || k === 'menu' ? '' : DL.map(([d, t]) => sw(`d_${k}_${d}`, C[k].d.includes(d), t)).join('')}</details>`).join('') + (perm === 'denied' ? '<p class="mut sm">Los avisos están bloqueados en este celu. Activalos en los ajustes del navegador para este sitio.</p>' : perm === 'no' ? '<p class="mut sm">Este navegador no permite avisos.</p>' : '') + `<p class="mut sm">En Android funciona mejor con la app instalada. Con la app cerrada el aviso puede llegar con demora; al abrirla siempre lo muestro.</p>`,
+    title: cat ? '🔔 Avisos · ' + (NT_CATS.find(c => c[0] === cat) || [, , ''])[2] : '🔔 Avisos',
+    body: `<p class="mut sm">Te aviso en este celu, sin servidor: nadie más ve tus vencimientos. Elegí qué y cuándo.</p>` + sw('on', !!N.on && perm === 'granted', 'Activar avisos') + NT_CATS.filter(c => !cat || c[0] === cat).map(([k, ic, nm, ds, , ]) =>  `<details class="par ntc"${cat ? ' open' : ''}><summary>${ic} ${nm} <i class="nts">${C[k].on ? 'Activado' : 'Apagado'}</i></summary><p class="mut sm">${ds}</p>${sw('c_' + k, C[k].on, 'Avisarme')}${k === 'compras' || k === 'menu' || k === 'deuda' ? '' : DL.map(([d, t]) => sw(`d_${k}_${d}`, C[k].d.includes(d), t)).join('')}</details>`).join('') + (perm === 'denied' ? '<p class="mut sm">Los avisos están bloqueados en este celu. Activalos en los ajustes del navegador para este sitio.</p>' : perm === 'no' ? '<p class="mut sm">Este navegador no permite avisos.</p>' : '') + `<p class="mut sm">En Android funciona mejor con la app instalada. Con la app cerrada el aviso puede llegar con demora; al abrirla siempre lo muestro.</p>`,
     actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, {
       label: 'Guardar', fn: async el => {
-        const on = gb(el, 'on'), cats = {}; NT_CATS.forEach(([k]) => { const d = [7, 3, 1, 0].filter(x => gb(el, `d_${k}_${x}`)); cats[k] = { on: gb(el, 'c_' + k), d: d.length ? d : [0] }; });
+        const on = gb(el, 'on'), cats = {}; NT_CATS.forEach(([k]) => { if (cat && k !== cat) { cats[k] = C[k]; return; } const d = [7, 3, 1, 0].filter(x => gb(el, `d_${k}_${x}`)); cats[k] = { on: gb(el, 'c_' + k), d: k === 'compras' || k === 'menu' || k === 'deuda' ? C[k].d : d.length ? d : [0] }; });
         if (on && window.Notification && Notification.permission !== 'granted') { const r = await Notification.requestPermission(); if (r !== 'granted') { toast('No diste permiso para avisos'); ui.nt = { on: false, cats }; setUI(); return; } }
         ui.nt = { on: on && !!window.Notification, cats }; setUI();
         try { const r = await navigator.serviceWorker.ready; if (on && r.periodicSync) { const st = await navigator.permissions.query({ name: 'periodic-background-sync' }).catch(() => null); if (!st || st.state === 'granted') await r.periodicSync.register('svc-due', { minInterval: 12 * 3600 * 1000 }).catch(() => { }); } else if (!on && r.periodicSync) await r.periodicSync.unregister('svc-due').catch(() => { }); } catch (e) { }
@@ -1631,7 +1631,7 @@ function svcDo(kind) {
   if (kind === 'paid') { const ym = todayStr().slice(0, 7); Promise.all(L.map(x => { const st = svcState(x), m = (st.key && /^\d{4}-\d\d/.test(st.key) ? st.key : todayStr()).slice(0, 7); return backend.mineSet({ ...x, pm: [...new Set([...(x.pm || []), m])], pf: x.pf || m }); })).then(() => { toast('Marcados como pagados'); done(); }).catch(() => toast('No se pudo guardar')); }
 }
 function svcClick(e) {
-  const sb = e.target.closest('[data-svb]'); if (sb) { const k = sb.dataset.svb; if (k === 'nt') { ntModal(); return true; } else if (k === 'pick') svSel = svSel ? null : new Set(); else if (k === 'off') svSel = null; else { svcDo(k); return true; } render(); return true; }
+  const sb = e.target.closest('[data-svb]'); if (sb) { const k = sb.dataset.svb; if (k === 'nt') { ntModal('svc'); return true; } else if (k === 'pick') svSel = svSel ? null : new Set(); else if (k === 'off') svSel = null; else { svcDo(k); return true; } render(); return true; }
   if (svSel) { const h = e.target.closest('.sv2h[data-svid]'); if (h) { e.preventDefault(); const i = h.dataset.svid; svSel.has(i) ? svSel.delete(i) : svSel.add(i); render(); return true; } }
   const tx = e.target.closest('[data-svx]'); if (tx) { const k = tx.dataset.svx, T = ui.svT || {}, h = T.h || []; ui.svT = { ...T, h: h.includes(k) ? h.filter(y => y !== k) : [...h, k] }; setUI(); render(); return true; }
   if (e.target.closest('[data-svte]')) { svTE = false; render(); return true; }
@@ -2129,7 +2129,7 @@ function lockModal() {
     }].filter(Boolean)
   });
 }
-function vServicios() { svcRefresh(); return `<div class="svtop"><h3 class="sub">Mis servicios</h3>${myRole() !== 'viewer' ? '<span class="svbtns"><button class="btn sm sec" data-svb="nt" aria-label="Avisos de vencimiento">🔔</button><button class="btn sm" data-act="svc-new">＋ Agregar</button></span>' : ''}</div>${svcsHTML()}`; }
+function vServicios() { svcRefresh(); return `<div class="svtop"><h3 class="sub">Mis servicios</h3>${myRole() !== 'viewer' ? '<span class="svbtns"><button class="btn sm sec" data-svb="nt" aria-label="Avisos de servicios">🔔</button><button class="btn sm" data-act="svc-new">＋ Agregar</button></span>' : ''}</div>${svcsHTML()}`; }
 function tabsModal() {
   const ev = store.type === 'event', all = tabsFor0(ev).filter(x => x[0] !== 'mas'), hid = ui.tabH || [];
   openModal({
