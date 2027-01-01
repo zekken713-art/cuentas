@@ -824,7 +824,8 @@ function vIngresos() {
   ${prevHas && !list.length ? `<button class="btn sec wide" data-act="inc-copy">Copiar los de ${esc(mesLargo(prevMonth(m)))}</button>` : ''}`;
 }
 // ===== Cargar ingresos desde un recibo de sueldo o un extracto del banco (todo se lee en el equipo, nada se sube) =====
-const AR = t => { const s = String(t).replace(/[^\d.,-]/g, ''), neg = /^-/.test(s) || /-$/.test(s); const n = /,\d{1,2}$/.test(s) ? parseFloat(s.replace(/[-.]/g, '').replace(',', '.')) : parseFloat(s.replace(/[-,]/g, '')); return isNaN(n) ? 0 : neg ? -n : n; };
+const AR = t => { let s = String(t).replace(/[\s$]/g, ''); const neg = /^-/.test(s) || /-$/.test(s); s = s.replace(/-/g, ''); let n; if (/^\d{1,3}(\.\d{3})+,\d{1,2}$/.test(s)) n = parseFloat(s.replace(/\./g, '').replace(',', '.')); else if (/^\d{1,3}(,\d{3})+\.\d{1,2}$/.test(s)) n = parseFloat(s.replace(/,/g, '')); else if (/^\d+,\d{1,2}$/.test(s)) n = parseFloat(s.replace(',', '.')); else if (/^\d+\.\d{1,2}$/.test(s)) n = parseFloat(s); else if (/^\d{1,3}(\.\d{3})+$/.test(s)) n = parseFloat(s.replace(/\./g, '')); else if (/^\d{1,3}(,\d{3})+$/.test(s)) n = parseFloat(s.replace(/,/g, '')); else n = parseFloat(s.replace(/[.,]/g, '')); return isNaN(n) ? 0 : neg ? -n : n; };
+const fm2 = n => '$' + (n || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const AMT = /-?\$?\s?\d{1,3}(?:\.\d{3})+,\d{2}-?|-?\$?\s?\d+,\d{2}-?|-?\d{1,3}(?:,\d{3})+\.\d{2}|-?\d+\.\d{2}(?!\d)/g;
 const MES_N = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const dateOf = l => { const a = l.match(/\b(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})\b/); if (a) { let y = +a[3]; if (y < 100) y += 2000; if (+a[2] <= 12 && +a[1] <= 31) return `${y}-${String(a[2]).padStart(2, '0')}-${String(a[1]).padStart(2, '0')}`; } const b = l.match(/\b(\d{4})-(\d{2})-(\d{2})\b/); return b ? b[0] : ''; };
@@ -841,15 +842,16 @@ function parseProof(L, low) {
 function parseIncome(text) {
   const L = String(text || '').split(/\r?\n/).map(x => x.trim()).filter(Boolean), low = L.map(x => x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
   if (low.some(x => /comprobante de (transferencia|pago|operacion)|transferencia (realizada|recibida|enviada|exitosa)|comprobante de/.test(x)) && !low.some(x => /recibo de (haberes|sueldo)/.test(x))) { const r = parseProof(L, low); if (r) return r; }
-  const rec = low.some(x => /recibo de (haberes|sueldo)|neto a cobrar|total neto|liquidacion de haberes|sueldo neto/.test(x));
+  const rec = low.some(x => /recibo de (haberes|sueldo)|neto a cobrar|total neto|liquidacion de haberes|sueldo neto|saldo neto|recibo oficial de haberes/.test(x));
   if (rec) {
-    let best = 0, ix = -1;
-    low.forEach((x, i) => { if (/neto a (cobrar|percibir)|total neto|importe neto|sueldo neto|liquido a cobrar|neto$/.test(x) || /^neto\b/.test(x)) { const a = [...L[i].matchAll(AMT), ...(L[i + 1] ? [...L[i + 1].matchAll(AMT)] : [])].map(m => AR(m[0])).filter(v => v > 0); if (a.length && (best === 0 || ix < 0)) { best = Math.max(...a); ix = i; } } });
-    if (!best) { const a = L.flatMap(x => [...x.matchAll(AMT)].map(m => AR(m[0]))).filter(v => v > 0); best = a.length ? Math.max(...a) : 0; }
+    const amts = l => [...l.matchAll(AMT)].map(m => AR(m[0])).filter(v => v > 0), NETL = /neto a (cobrar|percibir)|total neto|importe neto|sueldo neto|saldo neto|neto cobrado|neto final|liquido a (cobrar|percibir)|haberes netos|total a cobrar|^neto\b|\bneto\s*\$?$/, NO = /costo|empleador|contribucion|bruto|remuneracion|descuento|subtotal|aporte|retencion/;
+    let best = 0, calc = false;
+    low.forEach((x, i) => { if (!best && NETL.test(x) && !NO.test(x)) { const a = amts(L[i]).length ? amts(L[i]) : (L[i + 1] && !NO.test(low[i + 1]) ? amts(L[i + 1]) : []); if (a.length) best = a[a.length - 1]; } });
+    if (!best) { const g = re => { const i = low.findIndex((x, k) => re.test(x) && amts(L[k]).length); return i < 0 ? 0 : amts(L[i]).pop(); }, br = g(/total de remuneraci|sueldo bruto|total remunerativo|total haberes/), de = g(/total de descuentos|total descuentos/); if (br && de && br > de) { best = Math.round((br - de) * 100) / 100; calc = true; } }
     const AB = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'set', 'oct', 'nov', 'dic'], ab = low.map(x => x.replace('sep', 'set').match(/\b(ene|feb|mar|abr|may|jun|jul|ago|set|oct|nov|dic)[a-z]*\.?\s*[\/-]?\s*(20\d\d)\b/)).find(Boolean);
     const per = (low.find(x => /per[ií]odo|liquidaci[oó]n|mes de/.test(x) && (MES_N.some(n => x.includes(n)) || /(20\d\d)/.test(x)) || MES_N.some(n => x.includes(n))) || '').replace('setiembre', 'septiembre'), mi = MES_N.findIndex(n => per.includes(n)), yr = (per.match(/\b(20\d\d)\b/) || [])[1], dm = per.match(/\b(0?[1-9]|1[0-2])[\/-](20\d\d)\b/);
-    const pl = L.find((x, i) => /lugar y fecha|fecha de pago|^de pago\b|fecha de liquidaci/.test(low[i]) && dateOf(x)), d = (pl && dateOf(pl)) || (!ab && dateOf(L.join(' '))) || '', m = ab ? `${ab[2]}-${String(AB.indexOf(ab[1]) + 1).padStart(2, '0')}` : mi >= 0 && yr ? `${yr}-${String(mi + 1).padStart(2, '0')}` : dm ? `${dm[2]}-${dm[1].padStart(2, '0')}` : '';
-    return { kind: 'recibo', items: best ? [{ desc: 'Sueldo', amt: best, date: d && (!m || d.slice(0, 7) >= m) ? d : m ? m + '-01' : '', on: true }] : [] };
+    const pl = L.find((x, i) => /lugar y fecha|fecha de pago|^de pago\b|fecha (de )?liquidaci/.test(low[i]) && dateOf(x)), d = (pl && dateOf(pl)) || (!ab && dateOf(L.join(' '))) || '', m = ab ? `${ab[2]}-${String(AB.indexOf(ab[1]) + 1).padStart(2, '0')}` : mi >= 0 && yr ? `${yr}-${String(mi + 1).padStart(2, '0')}` : dm ? `${dm[2]}-${dm[1].padStart(2, '0')}` : '';
+    return { kind: 'recibo', ask: !best, date: (d && (!m || d.slice(0, 7) >= m) ? d : m ? m + '-01' : ''), items: best ? [{ desc: calc ? 'Sueldo (calculado: revisalo)' : 'Sueldo', amt: best, date: d && (!m || d.slice(0, 7) >= m) ? d : m ? m + '-01' : '', on: true }] : [] };
   }
   const out = [];
   L.forEach((l, i) => { const d = dateOf(l); if (!d) return; const a = [...l.matchAll(AMT)].map(m => AR(m[0])).filter(v => v); if (!a.length) return; const x = low[i];
@@ -868,7 +870,7 @@ async function fileText(f, pc) {
   if (f.type === 'application/pdf' || /\.pdf$/.test(n)) {
     const P = await import('https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs'); P.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
     const d = await P.getDocument({ data: await f.arrayBuffer() }).promise; let t = '';
-    for (let i = 1; i <= Math.min(d.numPages, 12); i++) { const c = await (await d.getPage(i)).getTextContent(); let y = null, line = ''; c.items.forEach(it => { const yy = Math.round(it.transform[5]); if (y !== null && Math.abs(yy - y) > 3) { t += line.trim() + '\n'; line = ''; } y = yy; line += it.str + ' '; }); t += line.trim() + '\n'; }
+    for (let i = 1; i <= Math.min(d.numPages, 12); i++) { t += rowsOf(await pageItems(P, await d.getPage(i))) + '\n'; }   // filas por posición: el orden interno del PDF no es el de lectura
     if (t.replace(/\s/g, '').length > 40) return t;
     const pg = await d.getPage(1), vp = pg.getViewport({ scale: 2 }), cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height; await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
     const blob = await new Promise(r => cv.toBlob(r, 'image/png')); return await ocrTicket(blob, pc);
@@ -886,18 +888,19 @@ function impModal() {
     body: `<p class="mut sm">Elegí una foto, un PDF, un CSV o un Excel (del celu o de la compu). Se lee en tu equipo, no se sube a ningún lado. Antes de guardar, ves lo que encontró.</p><label class="sbtn wide imp-pick">📎 Elegir archivo<input type="file" name="impf" accept="image/*,application/pdf,.pdf,.csv,.txt,.xls,.xlsx" hidden></label><div class="impst mut sm"></div><div class="impl"></div>`,
     onOpen: el => {
       const box = el.querySelector('.impst'), lst = el.querySelector('.impl'); let items = [], kind = '';
-      const draw = () => { lst.innerHTML = items.length ? `<div class="hnt">${kind === 'recibo' ? 'Recibo de sueldo' : kind === 'comprobante' ? 'Comprobante: revisá el monto y la fecha' : 'Movimientos que entraron'}: tildá lo que querés cargar.</div>` + items.map((x, i) => `<div class="impr ${x.dup ? 'dup' : ''}"><label class="sw"><input type="checkbox" data-i="${i}" ${x.on && !x.dup ? 'checked' : ''} ${x.dup ? 'disabled' : ''}><span class="knob"></span><span><b>${esc(x.desc)}</b><small class="mut"> ${esc(x.date || 'sin fecha')} · ${fmt(x.amt)}${x.dup ? ' · ya cargado' : ''}</small></span></label></div>`).join('') + (kind === 'recibo' ? sw('rep', true, 'Repetir todos los meses (fijo)') : '') + fld('¿De quién?', chips('p', pch(), 'A')) : ''; };
+      let askD = null;
+      const draw = () => { if (askD !== null && !items.length) { lst.innerHTML = '<div class="hnt">Leí el recibo pero no pude identificar con seguridad el sueldo neto. Escribí el monto que dice “neto” o “saldo neto”:</div>' + fld('Sueldo neto', numInp('manual', '', '0')) + (askD ? `<div class="hnt">Fecha encontrada: ${esc(askD)}</div>` : '') + sw('rep', true, 'Repetir todos los meses (fijo)') + fld('¿De quién?', chips('p', pch(), 'A')); return; } lst.innerHTML = items.length ? `<div class="hnt">${kind === 'recibo' ? 'Recibo de sueldo' : kind === 'comprobante' ? 'Comprobante: revisá el monto y la fecha' : 'Movimientos que entraron'}: tildá lo que querés cargar.</div>` + items.map((x, i) => `<div class="impr ${x.dup ? 'dup' : ''}"><label class="sw"><input type="checkbox" data-i="${i}" ${x.on && !x.dup ? 'checked' : ''} ${x.dup ? 'disabled' : ''}><span class="knob"></span><span><b>${esc(x.desc)}</b><small class="mut"> ${esc(x.date || 'sin fecha')} · ${fm2(x.amt)}${x.dup ? ' · ya cargado' : ''}</small></span></label></div>`).join('') + (kind === 'recibo' ? sw('rep', true, 'Repetir todos los meses (fijo)') : '') + fld('¿De quién?', chips('p', pch(), 'A')) : ''; };
       el.querySelector('[name=impf]').addEventListener('change', async e => {
         const f = e.target.files[0]; if (!f) return; box.textContent = 'Leyendo…'; lst.innerHTML = '';
-        try { const t = await fileText(f, p => { box.textContent = 'Leyendo… ' + p + '%'; }), r = parseIncome(t); kind = r.kind; items = r.items.map(x => ({ ...x, dup: store.incomes.concat(store.mine.filter(y => y.k === 'incomes')).some(y => Math.abs((y.amt || 0) - x.amt) < 1 && (x.date ? (y.md || y.m + '-01').slice(0, 7) === x.date.slice(0, 7) : y.m === ui.month)) }));
-          box.textContent = items.length ? `Encontré ${items.length} ${items.length === 1 ? 'movimiento' : 'movimientos'}.` : 'No encontré montos. Probá con otra foto más nítida, o cargalo a mano.'; draw(); } catch (err) { console.error(err); box.textContent = 'No pude leer el archivo. Cargalo a mano o probá con una foto.'; }
+        try { const t = await fileText(f, p => { box.textContent = 'Leyendo… ' + p + '%'; }), r = parseIncome(t); kind = r.kind; askD = r.kind === 'recibo' && r.ask ? (r.date || '') : null; items = r.items.map(x => ({ ...x, dup: store.incomes.concat(store.mine.filter(y => y.k === 'incomes')).some(y => Math.abs((y.amt || 0) - x.amt) < 1 && (x.date ? (y.md || y.m + '-01').slice(0, 7) === x.date.slice(0, 7) : y.m === ui.month)) }));
+          box.textContent = askD !== null && !items.length ? 'Leí el recibo, pero falta un dato.' : items.length ? `Encontré ${items.length} ${items.length === 1 ? 'movimiento' : 'movimientos'}.` : 'No encontré montos. Probá con otra foto más nítida, o cargalo a mano.'; draw(); } catch (err) { console.error(err); box.textContent = 'No pude leer el archivo. Cargalo a mano o probá con una foto.'; }
       });
       lst.addEventListener('change', e => { const c = e.target.closest('[data-i]'); if (c) items[+c.dataset.i].on = c.checked; });
-      el._imp = () => ({ items, kind });
+      el._imp = () => { el._askD = askD || ''; return { items, kind }; };
     },
     actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, {
       label: 'Cargar', fn: el => {
-        const { items, kind } = el._imp(), sel = items.filter(x => x.on && !x.dup); if (!sel.length) { toast('Tildá al menos uno'); return false; }
+        const { items, kind } = el._imp(); let sel = items.filter(x => x.on && !x.dup); const mn = el.querySelector('[name=manual]'); if (mn && !sel.length) { const v = AR(mn.value); if (!(v > 0)) { toast('Escribí el monto'); return false; } sel = [{ desc: 'Sueldo', amt: v, date: (el._askD || ''), on: true }]; } if (!sel.length) { toast('Tildá al menos uno'); return false; }
         const p = gc(el, 'p') || 'A', mo = kind === 'recibo' && gb(el, 'rep'); window.__pvEl = null;
         sel.forEach(x => { const md = x.date || ui.month + '-01'; saveItem('incomes', { id: uid(), p, desc: x.desc, amt: x.amt, counts: true, rep: mo ? 'monthly' : 'once', m: md.slice(0, 7), md }); });
         toast(sel.length + (sel.length === 1 ? ' ingreso cargado' : ' ingresos cargados'));
@@ -1432,9 +1435,10 @@ function parseBvc(t) {
 /* El PDF de BVC trae el texto desordenado: se ordena por posición (fila de arriba abajo, de izquierda a derecha) */
 async function pdfItems(bytes) {
   const P = await import('https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs'); P.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
-  const d = await P.getDocument({ data: bytes }).promise, c = await (await d.getPage(1)).getTextContent();
-  return c.items.filter(i => i.str.trim()).map(i => ({ s: i.str.trim(), x: i.transform[4], y: i.transform[5] }));
+  const d = await P.getDocument({ data: bytes }).promise; return pageItems(P, await d.getPage(1));
 }
+/* textos con su posición tal como se ve la hoja (respeta si está girada) */
+async function pageItems(P, pg) { const vp = pg.getViewport({ scale: 1 }), c = await pg.getTextContent(); return c.items.filter(i => i.str.trim()).map(i => { const t = P.Util.transform(vp.transform, i.transform); return { s: i.str.trim(), x: t[4], y: -t[5] }; }); }
 const rowsOf = items => { const it = [...items].sort((a, b) => b.y - a.y), rows = []; it.forEach(i => { const r = rows.find(r => Math.abs(r.y - i.y) <= 3); if (r) r.c.push(i); else rows.push({ y: i.y, c: [i] }); }); return rows.map(r => r.c.sort((a, b) => a.x - b.x).map(i => i.s).join(' ')).join('\n'); };
 const pdfRows = async bytes => rowsOf(await pdfItems(bytes));
 /* valor que está justo arriba de una etiqueta (facturas con el dato impreso encima de su rótulo) */
