@@ -1,4 +1,4 @@
-const CACHE='cuentas-v23';
+const CACHE='cuentas-v24';
 const SHELL=['./','index.html','app.js','compras.js','precios.js','dictado.js','precios.css','style.css','compras.css','firebase-config.js','manifest.webmanifest'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE&&k!=='cuentas-nt').map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
@@ -12,15 +12,19 @@ self.addEventListener('fetch',e=>{
 const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 async function ntJson(k){const c=await caches.open('cuentas-nt'),r=await c.match(k);return r?r.json():null}
 async function ntPut(k,v){const c=await caches.open('cuentas-nt');await c.put(k,new Response(JSON.stringify(v)))}
+const PH={svc:['vence hoy','vence mañana','vence en {n} días'],fijo:['vence hoy','vence mañana','vence en {n} días'],ing:['te toca cobrar hoy','te toca cobrar mañana','te toca cobrar en {n} días'],meta:['llega hoy a su fecha objetivo','llega mañana a su fecha objetivo','llega a su fecha objetivo en {n} días'],cump:['es hoy','es mañana','es en {n} días']};
 async function ntCheck(){
-  const L=await ntJson('list');if(!L||!L.on||!L.items||!L.items.length)return;
+  const L=await ntJson('list');if(!L||!L.on||!L.items||!L.items.length)return;const cfg=L.cfg||{};
   const now=new Date(),t0=new Date(now.getFullYear(),now.getMonth(),now.getDate()),sent=(await ntJson('sent'))||{},today=ymd(now);let ch=false;
-  for(const it of L.items){const [y,m,d]=it.due.split('-').map(Number),n=Math.round((new Date(y,m-1,d)-t0)/864e5);if(!(L.d||[3,0]).includes(n))continue;
-    const key=it.id+'|'+it.due+'|'+n;if(sent[key])continue;sent[key]=today;ch=true;
-    await self.registration.showNotification(it.name+(n===0?' vence hoy':n===1?' vence mañana':' vence en '+n+' días'),{body:(it.amt?'$'+Math.round(it.amt).toLocaleString('es-AR')+' · ':'')+'Vence el '+d+'/'+m,tag:key,icon:'icons/icon-192.png',badge:'icons/icon-192.png',data:{id:it.id},actions:[{action:'paid',title:'✓ Pagué'}]});}
+  for(const it of L.items){const c=cfg[it.cat]||{on:true,d:[3,0]};if(!c.on)continue;const [y,m,d]=it.due.split('-').map(Number),n=Math.round((new Date(y,m-1,d)-t0)/864e5);if(!(it.plain?n===0:(c.d||[3,0]).includes(n)))continue;
+    const key=it.cat+'|'+it.id+'|'+it.due+'|'+n;if(sent[key])continue;sent[key]=today;ch=true;
+    const ph=(PH[it.cat]||PH.svc)[n===0?0:n===1?1:2].replace('{n}',n),o={tag:key,icon:'icons/icon-192.png',badge:'badge-96.png',data:{id:it.id,cat:it.cat}};
+    if(it.cat==='svc')o.actions=[{action:'paid',title:'✓ Pagué'}];
+    o.body=it.plain?(it.body||''):((it.amt?'$'+Math.round(it.amt).toLocaleString('es-AR')+' · ':'')+'Día '+d+'/'+m);
+    await self.registration.showNotification(it.plain?it.name:it.name+' '+ph,o);}
   if(ch){for(const k of Object.keys(sent))if(sent[k]<ymd(new Date(now-3*864e5)))delete sent[k];await ntPut('sent',sent)}
 }
 self.addEventListener('periodicsync',e=>{if(e.tag==='svc-due')e.waitUntil(ntCheck())});
 self.addEventListener('message',e=>{if(e.data&&e.data.t==='check')e.waitUntil(ntCheck())});
-self.addEventListener('notificationclick',e=>{e.notification.close();const id=(e.notification.data||{}).id||'',u='./?'+(e.action==='paid'?'paid=':'svc=')+encodeURIComponent(id);
-  e.waitUntil(self.clients.matchAll({type:'window',includeUncontrolled:true}).then(cs=>{const c=cs[0];if(c){c.postMessage({t:e.action==='paid'?'paid':'svc',id});return c.focus()}return self.clients.openWindow(u)}))});
+self.addEventListener('notificationclick',e=>{e.notification.close();const dt=e.notification.data||{},id=dt.id||'',cat=dt.cat||'svc',t=e.action==='paid'?'paid':'go',u='./?'+(t==='paid'?'paid='+encodeURIComponent(id):'go='+cat);
+  e.waitUntil(self.clients.matchAll({type:'window',includeUncontrolled:true}).then(cs=>{const c=cs[0];if(c){c.postMessage({t,id,cat});return c.focus()}return self.clients.openWindow(u)}))});

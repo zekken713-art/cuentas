@@ -681,5 +681,5 @@ export function initCompras(ctx) {
     if (!e.target.matches('[data-cmpf=want]')) return; e.preventDefault(); const i = e.target.querySelector('input'), name = i.value.trim(); if (!name) return; i.blur();
     want(name);
   });
-  return { view, nav, buy: buyModal };
+  return { view, nav, buy: buyModal, toBuy: () => P().filter(missing).length };
 }
