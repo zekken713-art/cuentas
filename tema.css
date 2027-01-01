@@ -18,3 +18,12 @@
 :root:not([data-mode=dark]) :is(input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file]),select,textarea){background-color:#fff}
 :root:not([data-mode=dark]) .ctotal input[type=text]{background-color:rgba(255,255,255,.18)}
 :root:not([data-mode=dark]) .tabbar{background:color-mix(in srgb,var(--accent) 12%,#fff)}
+
+/* v39 monedas y color */
+.curs{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 8px;margin:0 -2px;scrollbar-width:none}.curs::-webkit-scrollbar{display:none}
+.cur{flex:0 0 auto;min-width:64px;display:grid;justify-items:center;gap:1px;border:0;border-radius:18px;padding:9px 10px;color:var(--ink);font:inherit;background:linear-gradient(145deg,color-mix(in srgb,var(--a,#2f6fed) 14%,#fff),color-mix(in srgb,var(--b,#d9468f) 12%,#fff));box-shadow:0 2px 8px rgba(30,30,70,.09);-webkit-tap-highlight-color:transparent}
+.cur b{font-size:19px;line-height:1.1}.cur small{font-size:10.5px;color:var(--mut);letter-spacing:.04em}
+.cur.on{color:#fff;background:var(--grad,linear-gradient(135deg,var(--accent),var(--b,#d9468f)));box-shadow:0 6px 16px color-mix(in srgb,var(--accent) 40%,transparent)}.cur.on small{color:#ffffffd9}
+:root:not([data-mode=dark]) .sheet{background:radial-gradient(130% 55% at 100% 0,color-mix(in srgb,var(--b,#d9468f) 15%,transparent),transparent 62%),radial-gradient(130% 55% at 0 0,color-mix(in srgb,var(--a,#2f6fed) 20%,transparent),transparent 62%),linear-gradient(180deg,#fff,color-mix(in srgb,var(--accent) 6%,#fff))}
+:root:not([data-mode=dark]) .chip:not(.on){background:linear-gradient(145deg,color-mix(in srgb,var(--a,#2f6fed) 10%,#fff),color-mix(in srgb,var(--b,#d9468f) 9%,#fff));border-color:color-mix(in srgb,var(--accent) 22%,transparent)}
+:root:not([data-mode=dark]) .sw .knob{background:color-mix(in srgb,var(--accent) 28%,#cfd6e4)}

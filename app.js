@@ -108,8 +108,8 @@ const curSym = c => CUR_SYM[c] || c;
 const curAmt = it => it.cur && it.cur !== 'ARS' && it.amt0 ? it.amt0 : it.amt;
 const nfmt = n => (+n || 0).toLocaleString('es-AR', { maximumFractionDigits: 2 });
 const curTag = it => it && it.cur && it.cur !== 'ARS' && it.amt0 ? ` · ${curSym(it.cur)} ${nfmt(it.amt0)}` : '';
-const curSel = (cur, rate) => { const c = cur || 'ARS', known = CUR_MAIN.includes(c); return `<div class="fld curf"><label>Moneda</label><select name="cur">${CUR_MAIN.map(k => `<option value="${k}" ${k === c ? 'selected' : ''}>${k} · ${CUR_NAME[k]}</option>`).join('')}<option value="OTRA" ${known ? '' : 'selected'}>✏️ Otra (escribir)</option></select></div><div data-sec="curx" class="${known ? 'hid' : ''}">${fld('Nombre de la moneda', inp('curx', known ? '' : c, 'placeholder="Ej: patacones"'))}</div><div data-sec="rt" class="${c === 'ARS' ? 'hid' : ''}">${fld('Cotización (pesos por 1 de esa moneda)', numInp('rate', rate || '', 'Ej: 1500'), 'Se completa sola con la cotización del día. Podés cambiarla.')}</div>`; };
-const curBind = el => { const sel = el.querySelector('[name=cur]'); if (!sel) return; const rt = el.querySelector('[name=rate]'); const upd = () => { const c = sel.value; el.querySelector('[data-sec=curx]').classList.toggle('hid', c !== 'OTRA'); el.querySelector('[data-sec=rt]').classList.toggle('hid', c === 'ARS'); }; const fill = () => { const c = sel.value; if (c !== 'ARS' && c !== 'OTRA' && !num(rt.value)) { const r = autoRate(c); if (r) rt.value = String(r).replace('.', ','); } }; sel.addEventListener('change', () => { const c = sel.value; if (c !== 'OTRA') rt.value = c === 'ARS' ? '' : (autoRate(c) ? String(autoRate(c)).replace('.', ',') : ''); upd(); fxLoad2().then(fill); }); upd(); fxLoad2().then(fill); };
+const curSel = (cur, rate) => { const c = cur || 'ARS', known = CUR_MAIN.includes(c); return `<div class="fld curf"><label>Moneda</label><input type="hidden" name="cur" value="${known ? c : 'OTRA'}"><div class="curs">${CUR_MAIN.map(k => `<button type="button" class="cur${k === c ? ' on' : ''}" data-cu="${k}" title="${esc(CUR_NAME[k])}" aria-label="${esc(CUR_NAME[k])}"><b>${esc(CUR_SYM[k] || k)}</b><small>${k}</small></button>`).join('')}<button type="button" class="cur${known ? '' : ' on'}" data-cu="OTRA" aria-label="Otra moneda"><b>＋</b><small>Otra</small></button></div></div><div data-sec="curx" class="${known ? 'hid' : ''}">${fld('Nombre de la moneda', inp('curx', known ? '' : c, 'placeholder="Ej: patacones"'))}</div><div data-sec="rt" class="${c === 'ARS' ? 'hid' : ''}">${fld('Cotización (pesos por 1 de esa moneda)', numInp('rate', rate || '', 'Ej: 1500'), 'Se completa sola con la cotización del día. Podés cambiarla.')}</div>`; };
+const curBind = el => { const sel = el.querySelector('[name=cur]'); if (!sel) return; el.addEventListener('click', e => { const b = e.target.closest('[data-cu]'); if (!b) return; sel.value = b.dataset.cu; el.querySelectorAll('[data-cu]').forEach(x => x.classList.toggle('on', x === b)); sel.dispatchEvent(new Event('change')); }); const rt = el.querySelector('[name=rate]'); const upd = () => { const c = sel.value; el.querySelector('[data-sec=curx]').classList.toggle('hid', c !== 'OTRA'); el.querySelector('[data-sec=rt]').classList.toggle('hid', c === 'ARS'); }; const fill = () => { const c = sel.value; if (c !== 'ARS' && c !== 'OTRA' && !num(rt.value)) { const r = autoRate(c); if (r) rt.value = String(r).replace('.', ','); } }; sel.addEventListener('change', () => { const c = sel.value; if (c !== 'OTRA') rt.value = c === 'ARS' ? '' : (autoRate(c) ? String(autoRate(c)).replace('.', ',') : ''); upd(); fxLoad2().then(fill); }); upd(); fxLoad2().then(fill); };
 const readCur = el => { const s = el.querySelector('[name=cur]'); if (!s) return { cur: 'ARS', rate: 1 }; let c = s.value; if (c === 'OTRA') c = (gv(el, 'curx') || '').trim() || 'OTRA'; if (c === 'ARS') return { cur: 'ARS', rate: 1 }; const r = num(gv(el, 'rate')) || autoRate(c); if (!r) { toast('Poné la cotización de ' + c); return null; } return { cur: c, rate: r }; };
 function fxModal() {
   const T = fxT(), hh = fxData.t ? new Date(fxData.t) : null;
@@ -824,7 +824,7 @@ function vIngresos() {
 }
 // ===== Cargar ingresos desde un recibo de sueldo o un extracto del banco (todo se lee en el equipo, nada se sube) =====
 const AR = t => { const s = String(t).replace(/[^\d.,-]/g, ''), neg = /^-/.test(s) || /-$/.test(s); const n = /,\d{1,2}$/.test(s) ? parseFloat(s.replace(/[-.]/g, '').replace(',', '.')) : parseFloat(s.replace(/[-,]/g, '')); return isNaN(n) ? 0 : neg ? -n : n; };
-const AMT = /-?\$?\s?\d{1,3}(?:\.\d{3})+,\d{2}-?|-?\$?\s?\d+,\d{2}-?|-?\d{1,3}(?:,\d{3})+\.\d{2}/g;
+const AMT = /-?\$?\s?\d{1,3}(?:\.\d{3})+,\d{2}-?|-?\$?\s?\d+,\d{2}-?|-?\d{1,3}(?:,\d{3})+\.\d{2}|-?\d+\.\d{2}(?!\d)/g;
 const MES_N = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const dateOf = l => { const a = l.match(/\b(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})\b/); if (a) { let y = +a[3]; if (y < 100) y += 2000; if (+a[2] <= 12 && +a[1] <= 31) return `${y}-${String(a[2]).padStart(2, '0')}-${String(a[1]).padStart(2, '0')}`; } const b = l.match(/\b(\d{4})-(\d{2})-(\d{2})\b/); return b ? b[0] : ''; };
 function parseIncome(text) {
@@ -834,8 +834,9 @@ function parseIncome(text) {
     let best = 0, ix = -1;
     low.forEach((x, i) => { if (/neto a (cobrar|percibir)|total neto|importe neto|sueldo neto|liquido a cobrar|neto$/.test(x) || /^neto\b/.test(x)) { const a = [...L[i].matchAll(AMT), ...(L[i + 1] ? [...L[i + 1].matchAll(AMT)] : [])].map(m => AR(m[0])).filter(v => v > 0); if (a.length && (best === 0 || ix < 0)) { best = Math.max(...a); ix = i; } } });
     if (!best) { const a = L.flatMap(x => [...x.matchAll(AMT)].map(m => AR(m[0]))).filter(v => v > 0); best = a.length ? Math.max(...a) : 0; }
-    const per = (low.find(x => /per[ií]odo|liquidaci[oó]n|mes de/.test(x) || MES_N.some(n => x.includes(n))) || '').replace('setiembre', 'septiembre'), mi = MES_N.findIndex(n => per.includes(n)), yr = (per.match(/\b(20\d\d)\b/) || [])[1], dm = per.match(/\b(0?[1-9]|1[0-2])[\/-](20\d\d)\b/);
-    const d = dateOf(L.join(' ')) || '', m = mi >= 0 && yr ? `${yr}-${String(mi + 1).padStart(2, '0')}` : dm ? `${dm[2]}-${dm[1].padStart(2, '0')}` : '';
+    const AB = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'set', 'oct', 'nov', 'dic'], ab = low.map(x => x.replace('sep', 'set').match(/\b(ene|feb|mar|abr|may|jun|jul|ago|set|oct|nov|dic)[a-z]*\.?\s*[\/-]?\s*(20\d\d)\b/)).find(Boolean);
+    const per = (low.find(x => /per[ií]odo|liquidaci[oó]n|mes de/.test(x) && (MES_N.some(n => x.includes(n)) || /(20\d\d)/.test(x)) || MES_N.some(n => x.includes(n))) || '').replace('setiembre', 'septiembre'), mi = MES_N.findIndex(n => per.includes(n)), yr = (per.match(/\b(20\d\d)\b/) || [])[1], dm = per.match(/\b(0?[1-9]|1[0-2])[\/-](20\d\d)\b/);
+    const pl = L.find((x, i) => /lugar y fecha|fecha de pago|^de pago\b|fecha de liquidaci/.test(low[i]) && dateOf(x)), d = (pl && dateOf(pl)) || (!ab && dateOf(L.join(' '))) || '', m = ab ? `${ab[2]}-${String(AB.indexOf(ab[1]) + 1).padStart(2, '0')}` : mi >= 0 && yr ? `${yr}-${String(mi + 1).padStart(2, '0')}` : dm ? `${dm[2]}-${dm[1].padStart(2, '0')}` : '';
     return { kind: 'recibo', items: best ? [{ desc: 'Sueldo', amt: best, date: d && (!m || d.slice(0, 7) >= m) ? d : m ? m + '-01' : '', on: true }] : [] };
   }
   const out = [];
@@ -859,7 +860,7 @@ async function fileText(f, pc) {
     const pg = await d.getPage(1), vp = pg.getViewport({ scale: 2 }), cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height; await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
     const blob = await new Promise(r => cv.toBlob(r, 'image/png')); return await ocrTicket(blob, pc);
   }
-  return await ocrTicket(f, pc);
+  return await ocrTicket(await smallImg(f, 2600).catch(() => f), pc);
 }
 function impModal() {
   openModal({
