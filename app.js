@@ -1439,7 +1439,9 @@ async function svcRefresh(force) {
     delete svBusy[x.id]; lsSet('cuentas-svclive', SV_LIVE); if (ui.tab === 'servicios' || modalEl) render();
   }
 }
-const svcBills = x => [...(store.pays || []), ...(x.feed && SV_BVC[x.id] && SV_BVC[x.id].feed === x.feed ? SV_BVC[x.id].bills : [])].filter(p => p.kind === 'bill' && (p.sid === x.id || new RegExp(x.prov === 'camuzzi' ? 'camuzzi' : x.prov === 'edes' ? 'edes' : x.prov === 'bvc' ? 'bvc|bvnet|bahia ?vision' : '^$', 'i').test(p.svc || ''))).sort((a, b) => a.due < b.due ? 1 : -1);
+const svcLegacy = x => isOwner() && !(backend && backend.demo) && store.mine.filter(m => m.k === 'svcs' && m.prov === x.prov).length === 1 ? new RegExp(x.prov === 'camuzzi' ? 'camuzzi' : x.prov === 'edes' ? 'edes' : x.prov === 'bvc' ? 'bvc|bvnet|bahia ?vision' : '^$', 'i') : null;
+/* Una factura es de un servicio solo si lo dice su sid (o viene del lector propio de ese servicio). Las viejas sin sid solo las ve el dueño y solo si tiene un único servicio de ese tipo: nunca se mezclan facturas de otra persona */
+const svcBills = x => { const lg = svcLegacy(x), fd = x.feed && SV_BVC[x.id] && SV_BVC[x.id].feed === x.feed ? SV_BVC[x.id].bills : []; return [...(store.pays || []).filter(p => p.sid === x.id || (!p.sid && lg && lg.test(p.svc || ''))), ...fd].filter(p => p.kind === 'bill').sort((a, b) => a.due < b.due ? 1 : -1); };
 /* Una factura suele llegar con dos vencimientos (1.º y 2.º): se agrupan en una sola */
 function svcGroups(x) { const G = []; for (const b of svcBills(x).slice().reverse()) { const g = G[G.length - 1]; if (g && (new Date(b.due) - new Date(g.due)) <= 12 * 864e5) { g.due2 = b.due; g.amt2 = b.amt; g.ids.push(b.id); } else G.push({ key: b.due, due: b.due, amt: b.amt, due2: '', amt2: 0, ids: [b.id] }); } return G.reverse(); }
 const evOf = (x, k) => (x.paid || []).find(e => typeof e === 'string' ? e === k : e.k === k);
