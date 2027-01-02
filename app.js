@@ -386,7 +386,7 @@ const isPast = p => !!p.closed || (!!p.end && p.end < todayStr());
 function daysFromRange(s, e) { const out = [], W = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb']; const d = new Date(s + 'T12:00:00'), end = new Date(e + 'T12:00:00'); for (let i = 0; i < 31 && d <= end; i++) { out.push(W[d.getDay()] + ' ' + d.getDate() + '/' + (d.getMonth() + 1)); d.setDate(d.getDate() + 1); } return out; }
 const readURL = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
 async function processFile(f) {
-  if (f.type === 'application/pdf') { if (f.size > 650000) throw new Error('El PDF pesa mucho (máx. 650 KB). Sacale una captura.'); return { name: f.name, type: f.type, data: await readURL(f) }; }
+  if (f.type === 'application/pdf') { if (f.size > 6e6) throw new Error('El PDF pesa mucho (máx. 6 MB). Sacale una captura.'); return { name: f.name, type: f.type, data: await readURL(f) }; }
   if (!f.type.startsWith('image/')) throw new Error('Solo fotos, capturas o PDF.');
   const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(f); });
   let max = 1400, q = .72, data;
@@ -974,7 +974,7 @@ function impModal() {
         if (sel.some(x => !String(x.desc || '').trim())) { toast('Escribí qué ingreso es (ej. Sueldo Redconar, Jake)'); return false; }
         { const im = { ...(ui.impc || {}) }; sel.forEach(x => { if (x.key) im[x.key] = x.desc.trim(); }); ui.impc = im; setUI(); }
         const p = gc(el, 'p') || 'A', mo = kind === 'recibo' && gb(el, 'rep'); window.__pvEl = null;
-        let fid = ''; try { fid = await saveFile(el, 'impf', '', true); } catch (e) { console.error(e); toast('El monto se cargó, pero el archivo no se pudo guardar: ' + (e.message || '')); }
+        let fid = ''; try { fid = await saveFile(el, 'impf', '', true); } catch (e) { console.error(e); toast('⚠️ El monto se cargó, pero el archivo NO se guardó: ' + (e.message || 'error') + '. Abrí el ingreso y adjuntalo.', 7000); }
         sel.forEach(x => { const md = x.date || ui.month + '-01'; saveItem('incomes', { id: uid(), p, desc: x.desc, amt: x.amt, counts: true, rep: mo ? 'monthly' : 'once', m: md.slice(0, 7), md, ...(fid ? { fid } : {}) }); });
         toast(sel.length + (sel.length === 1 ? ' ingreso cargado' : ' ingresos cargados'));
       }
@@ -2213,9 +2213,17 @@ async function firebaseBackend(cfg) {
     legajoStart() { if (unL || !session.email) return; unL = fsM.onSnapshot(fsM.collection(db, 'users', session.email.toLowerCase(), 'people'), snap => { store.legajo = snap.docs.map(d => ({ ...d.data(), id: d.id })); scheduleRender(); }, e => { console.error(e); unL = null; }); },
     legajoSet(o) { const em = session.email.toLowerCase(); store.legajo = [...(store.legajo || []).filter(x => x.id !== o.id), o]; render(); return fsM.setDoc(fsM.doc(db, 'users', em, 'people', o.id), clean(o)).catch(e => { console.error(e); toast('No se pudo guardar'); }); },
     legajoDel(id) { store.legajo = (store.legajo || []).filter(x => x.id !== id); render(); return fsM.deleteDoc(fsM.doc(db, 'users', session.email.toLowerCase(), 'people', id)).catch(e => console.error(e)); },
-    putFile(id, o, priv) { return fsM.setDoc(fsM.doc(db, 'households', hid, 'files', id), { ...o, cb: session.email, ...(priv ? { priv: true } : {}) }); },
-    async getFile(id) { const d = await fsM.getDoc(fsM.doc(db, 'households', hid, 'files', id)); return d.exists() ? d.data() : null; },
-    delFile(id) { fsM.deleteDoc(fsM.doc(db, 'households', hid, 'files', id)).catch(err); },
+    async putFile(id, o, priv) {   // un documento de Firestore admite ~1 MB: lo grande se parte en trozos (gratis, sin Storage)
+      const base = { cb: session.email, ...(priv ? { priv: true } : {}) }, D = k => fsM.doc(db, 'households', hid, 'files', k), CH = 700000;
+      if (o.data.length <= 900000) return fsM.setDoc(D(id), { ...o, ...base });
+      const n = Math.ceil(o.data.length / CH); for (let i = 0; i < n; i++) await fsM.setDoc(D(id + '~' + i), { part: 1, data: o.data.slice(i * CH, (i + 1) * CH), ...base });
+      return fsM.setDoc(D(id), { name: o.name, type: o.type, data: '', n, ...base });
+    },
+    async getFile(id) {
+      const D = k => fsM.doc(db, 'households', hid, 'files', k), d = await fsM.getDoc(D(id)); if (!d.exists()) return null; const o = d.data(); if (!o.n) return o;
+      let data = ''; for (let i = 0; i < o.n; i++) { const c = await fsM.getDoc(D(id + '~' + i)); if (!c.exists()) throw new Error('falta un trozo'); data += c.data().data; } return { ...o, data };
+    },
+    async delFile(id) { try { const D = k => fsM.doc(db, 'households', hid, 'files', k), d = await fsM.getDoc(D(id)), n = d.exists() ? d.data().n || 0 : 0; for (let i = 0; i < n; i++) await fsM.deleteDoc(D(id + '~' + i)); await fsM.deleteDoc(D(id)); } catch (e) { err(e); } },
     addMember(e, role) { store.roles = { ...store.roles, [e]: role || 'editor' }; fsM.updateDoc(hhRef(), { members: fsM.arrayUnion(e), roles: store.roles }).catch(err); },
     removeMember(e) { const r = { ...store.roles }; delete r[e]; store.roles = r; fsM.updateDoc(hhRef(), { members: fsM.arrayRemove(e), roles: r }).catch(err); },
     logAdd(e) { fsM.setDoc(fsM.doc(db, 'households', hid, 'log', uid()), { ...e, cb: session.email }).catch(() => { }); },
