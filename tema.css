@@ -60,3 +60,4 @@
 .cald button.td{box-shadow:inset 0 0 0 1.5px var(--accent)}
 .calm button.on,.cald button.on{background:var(--grad,var(--accent));color:#fff;box-shadow:0 3px 10px color-mix(in srgb,var(--accent) 35%,transparent)}.calm button.inr,.cald button.inr{background:color-mix(in srgb,var(--accent) 22%,#fff);border-radius:14px}.cald button.inr{border-radius:6px}
 .calf{display:flex;align-items:center;gap:8px;margin-top:14px}.calhint{flex:1;font-size:13px;color:var(--accent);font-weight:600}
+.impc{width:100%;margin:6px 0 2px;padding:9px 12px;border:1.5px solid color-mix(in srgb,var(--accent) 26%,transparent);border-radius:12px;font:inherit;background:color-mix(in srgb,var(--accent) 5%,#fff)}.impc.need{border-color:#e0a23a;background:#fff8ea}
