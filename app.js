@@ -871,11 +871,28 @@ function detailModal() {
 }
 
 /* ---------- Pareja: Ingresos ---------- */
+const amt2 = n => (n || 0) % 1 ? fm2(n) : fmt(n);
+/* Mes nuevo: trae los ingresos fijos del mes anterior y deja actualizar los montos en un solo paso */
+function carryBanner(m) {
+  const ids = carryList(m); if (!ids.length || (ui.incOk || {})[m] || myRole() === 'viewer') return '';
+  return `<button type="button" class="carry" data-act="inc-carry"><span>🔁</span><span class="lt"><b>${esc(mesLargo(m))}: ${ids.length === 1 ? 'tu ingreso fijo' : ids.length + ' ingresos fijos'} ya ${ids.length === 1 ? 'está' : 'están'}</b><small>Tocá para revisar y actualizar los montos</small></span><span>›</span></button>`;
+}
+const carryList = m => incomesOf(m).filter(i => i.rep === 'monthly' && i.m < m && !(i.ov && Object.keys(i.ov).some(k => k === m)));
+function carryModal() {
+  const m = ui.month, L = carryList(m);
+  openModal({
+    title: '🔁 ' + mesLargo(m), body: `<p class="mut sm">Estos ingresos se repiten todos los meses. Cambiá solo lo que varió.</p>` + L.map(i => fld(`${esc(i.desc)} · ${esc(personName(i.p))}`, numInp('c_' + i.id, i.amt, '0'))).join(''),
+    actions: [{ label: 'Más tarde', cls: 'sec', fn: () => { } }, { label: 'Listo', fn: el => {
+      L.forEach(i => { const v = num(gv(el, 'c_' + i.id)), base = findIt('incomes', i.id); if (base && v > 0) saveItem('incomes', { ...base, ov: { ...(base.ov || {}), [m]: v } }); });
+      ui.incOk = { ...(ui.incOk || {}), [m]: true }; setUI(); toast('Ingresos de ' + mesLargo(m) + ' al día');
+    } }]
+  });
+}
 function vIngresos() {
   const m = ui.month, list = ordRows('incomes', incomesOf(m)), c = compute(m);
   const prevHas = store.incomes.some(i => i.m === prevMonth(m) && i.rep !== 'monthly');
-  return `${list.length ? `<div class="segrow"><span class="sp"></span>${selBtn()}</div>` : ''}${list.length ? `<div class="card sum"><div class="duo">${PIDS().map(p => `<div>${dot(p)}<span class="who">${personName(p)}</span><div class="big">${fmt(c.tot[p])}</div></div>`).join('')}</div></div>` : ''}
-  ${VB(list.length, 'ingreso', ['ingreso', 'ingresos'])}${list.length ? `<div class="${VC('ingreso')}" ${VA('ingreso')}>` : ''}${list.map(i => `<div class="vc">${li('inc-edit', i.id, dot(i.p), esc(i.desc), `${personName(i.p)}${i.rep === 'monthly' ? ' · todos los meses' : ''}${i.counts ? '' : ' · no cuenta para repartir'}${curTag(i)}`, fmt(i.amt))}</div>`).join('')}${list.length ? '</div>' : ''}${list.length ? '' :
+  return `${list.length ? `<div class="segrow"><span class="sp"></span>${selBtn()}</div>` : ''}${list.length ? `<div class="card sum"><div class="duo">${PIDS().map(p => `<div>${dot(p)}<span class="who">${personName(p)}</span><div class="big">${amt2(c.tot[p])}</div></div>`).join('')}</div></div>` : ''}
+  ${carryBanner(m)}${VB(list.length, 'ingreso', ['ingreso', 'ingresos'])}${[...PIDS(), 'C'].map(p => ({ p, rows: list.filter(i => i.p === p) })).filter(g => g.rows.length).map(g => `<div class="igh">${g.p === 'C' ? bothC() : dot(g.p)}<b>${g.p === 'C' ? 'Ambos' : esc(personName(g.p))}</b><span class="sp"></span><span class="igt">${amt2(g.rows.reduce((a, i) => a + (i.amt || 0), 0))}</span></div><div class="${VC('ingreso')}" ${VA('ingreso')}>${g.rows.map(i => `<div class="vc">${li('inc-edit', i.id, '', esc(i.desc), `${i.rep === 'monthly' ? '🔁 todos los meses' : '1️⃣ una vez'}${i.counts ? '' : ' · no cuenta para repartir'}${curTag(i)}`, amt2(i.amt))}</div>`).join('')}</div>`).join('')}${list.length ? '' :
     empty('💵', 'Sin ingresos en ' + esc(mesLargo(m)), 'Cargá lo que cobra cada uno para calcular el reparto.', `<button class="btn" data-act="addinc">Agregar ingreso</button> <button class="btn sec" data-act="inc-imp" aria-label="Cargar recibo o comprobante" title="Cargar recibo o comprobante">📄</button>`)}
   ${(() => { const P = [...store.incomes, ...store.mine.filter(x => x.k === 'incomes' && !store.incomes.some(y => y.id === x.id))].filter(i => i.rep === 'monthly' && i.m <= m && (!i.to || i.to >= m) && (i.ps || []).includes(m)); return P.map(i => `<div class="mut sm incps">⏸ ${esc(i.desc)} en pausa este mes <button class="lnk" data-act="inc-resume" data-id="${esc(i.id)}">Reanudar</button></div>`).join(''); })()}
   ${myRole() !== 'viewer' ? '<button class="btn sec wide" data-act="inc-imp">📄 Cargar desde recibo o extracto</button>' : ''}
@@ -2120,6 +2137,7 @@ const ACT = {
   addinc: () => incomeModal(), addfix: () => fixedModal(), addvar: () => varModal(), addpe: () => personModal(), addit: () => itemModal(),
   'inc-edit': t => incomeModal(t.dataset.id), 'fx-edit': t => (isAdmin() || has('fijo')) ? fixedModal(t.dataset.id) : fxPayModal(t.dataset.id), 'vr-edit': t => varModal(t.dataset.id), 'pe-edit': t => personModal(t.dataset.id), 'it-edit': t => itemModal(t.dataset.id), 'pe-det': t => personDetail(t.dataset.id),
   'inc-imp': () => impModal(),
+  'inc-carry': () => carryModal(),
   'inc-resume': t => { const i = findIt('incomes', t.dataset.id); if (!i) return; const ps = (i.ps || []).filter(x => x !== ui.month), mn = store.mine.find(x => x.k === 'incomes' && x.id === i.id); if (mn) backend.mineSet({ ...mn, ps }); else backend.upsert('incomes', { ...i, ps }); },
   'inc-copy': () => store.incomes.filter(i => i.m === prevMonth(ui.month) && i.counts && i.rep !== 'monthly').forEach(i => backend.upsert('incomes', { ...i, id: uid(), m: ui.month })),
   help: t => help(t.dataset.k), detail: () => detailModal(),
