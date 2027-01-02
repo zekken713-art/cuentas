@@ -102,6 +102,13 @@ export function joinPages(pages) {
   return out;
 }
 
+// Fotos elegidas en cualquier orden: si alguna no engancha con la siguiente, se encadenan por lo que se repite entre el final de una y el comienzo de otra
+export function orderPages(P) {
+  const n = P.length, ov = (i, j) => P[i].length && P[j].length ? P[i].length + P[j].length - joinPages([P[i], P[j]]).length : 0; if (n < 3) return n === 2 && !ov(0, 1) && ov(1, 0) ? [P[1], P[0]] : P;
+  const M = P.map((_, i) => P.map((_, j) => i === j ? 0 : ov(i, j))); if (P.every((_, i) => i === n - 1 || M[i][i + 1])) return P;
+  const left = [...P.keys()], out = []; let c = -1; while (left.length) { let b = c < 0 ? -1 : left.reduce((a, j) => M[c][j] > (a < 0 ? 0 : M[c][a]) ? j : a, -1); if (b < 0) { b = left.find(j => !left.some(i => M[i][j])); if (b === undefined) b = left[0]; } out.push(P[b]); left.splice(left.indexOf(b), 1); c = b; } return out;
+}
+
 /* ---------- foto ---------- */
 const TESS = 'https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.esm.min.js';
 let worker = null, onPc = null;

@@ -172,7 +172,7 @@ export function initIA(ctx) {
   function add(files, o, svc) {
     const ai = aiOn(), t = svc ? 'factura' : (o && o.t) || '', all = inOrder([...files]), F = all.filter(f => isImg(f) || ((ai || (svc && ctx.billPdf)) && isPdf(f))); if (!F.length) { if (all.length) toast(all.some(isPdf) ? 'Para esto hace falta una foto' : 'Elegí fotos o un PDF'); return; }
     const big = F.filter(f => isPdf(f) && f.size > 15e6); if (big.length) { toast('Ese PDF pesa más de 15 MB. Partilo en dos.'); if (big.length === F.length) return; } const b = uid(), L = F.filter(f => !big.includes(f));
-    const N = L.map(f => ({ id: uid(), who: who(), b, file: f, o: o || {}, ...(ai ? { st: 'prep', rid: crypto.randomUUID(), ...(t ? { t } : {}) } : { st: 'wait', loc: 1, ...(svc ? { force: 'factura' } : {}) }) })); J.push(...N); paint(); if (panel && panel.isConnected) panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); else closeModal();
+    const now = Date.now(), N = L.map((f, i) => ({ id: uid(), k: now + i / 1000, who: who(), b, file: f, o: o || {}, ...(ai ? { st: 'prep', rid: crypto.randomUUID(), ...(t ? { t } : {}) } : { st: 'wait', loc: 1, ...(svc ? { force: 'factura' } : {}) }) })); J.push(...N); paint(); if (panel && panel.isConnected) panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); else closeModal();
     Promise.all(N.map(save)).then(() => { if (!ai) { run(); return; } flush(); ctx.queue(b, N.map(j => j.rid), N.length); }); if (!ai) toast('Leyendo. Podés seguir con otra cosa.'); tick();
   }
 
@@ -238,7 +238,7 @@ export function initIA(ctx) {
   // Al entrar o volver: retoma lo que quedó y retira lo que Google ya leyó
   async function resume() {
     const w = who(); if (!w || loaded === w) return; loaded = w; const L = await idb('readonly', s => s.getAll());
-    (L || []).filter(j => j.who === w && !J.some(x => x.id === j.id)).forEach(j => { if (j.st === 'run') j.st = 'wait'; J.push(j); }); paint(); tick(); run(); await poll(); next();
+    (L || []).sort((a, b) => (a.k || 0) - (b.k || 0)).filter(j => j.who === w && !J.some(x => x.id === j.id)).forEach(j => { if (j.st === 'run') j.st = 'wait'; J.push(j); }); paint(); tick(); run(); await poll(); next();
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { paint(); tick(); } if (!document.hidden && mine().some(j => j.st === 'read' || j.st === 'send')) poll().then(next); });
   return { open, resume };

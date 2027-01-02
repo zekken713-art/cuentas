@@ -2,7 +2,7 @@
    Datos: prods (productos), buys (compras), menu (platos y la semana), settings.places (lugares), vars[].buy (gasto → compra). */
 
 import { openDictado, fmtSize, readSize } from './dictado.js';
-import { CHANGOMAS, eanOk, joinPages, repairCodes, ocrTicket } from './tickets.js';
+import { CHANGOMAS, eanOk, joinPages, orderPages, repairCodes, ocrTicket } from './tickets.js';
 export { joinPages, ocrTicket };
 
 /* ================= funciones puras ================= */
@@ -537,7 +537,7 @@ export function initCompras(ctx) {
         const take = async R => {
             const dtk = R.map(r => r.date).find(Boolean); if (dtk && !tkDate) { tkDate = dtk; const di = el.querySelector('[name=date]'); if (di && !di.disabled) { di.value = dtk; toast('Fecha del ticket: ' + dtk.slice(8, 10) + '/' + dtk.slice(5, 7)); } }
             const sr = R.map(r => r.store).find(Boolean), so = sr && !plTouched && ctx.precios.storeAny(sr); if (so) { if (!PL.some(p => p.id === so.id)) PL.push(so); el.querySelector('[data-pl]').innerHTML = placeF(so.id); sync(); }
-            const pgs = R.map(r => r.lines), nw = pgs.flat(); if (nw.some(x => x.bc || x.bx)) await loadCat().catch(() => { }); const by = cat && cat.by, J = joinPages([seen, ...pgs.map(g => by ? repairCodes(g, by) : g)]), L = J.slice(seen.length), t = Math.max(0, ...R.map(r => r.total)); // Lo que se repite de la foto anterior no se suma dos veces; si ahora se lee mejor, se corrige
+            const pgs = orderPages(R.map(r => r.lines)), nw = pgs.flat(); if (nw.some(x => x.bc || x.bx)) await loadCat().catch(() => { }); const by = cat && cat.by, J = joinPages([seen, ...pgs.map(g => by ? repairCodes(g, by) : g)]), L = J.slice(seen.length), t = Math.max(0, ...R.map(r => r.total)); // Lo que se repite de la foto anterior no se suma dos veces; si ahora se lee mejor, se corrige
             seen.forEach((o, i) => { if (J[i] === o) return; const k = lines.findIndex(l => l.src === o), l = lines[k]; if (!l || l.q !== o.q || l.p !== o.p) return; lines.splice(k, 1); add(J[i].name, J[i].q, J[i].p, { ...J[i], src: J[i] }); lines.splice(k, 0, lines.pop()); });
             seen = J; L.forEach(x => add(x.name, x.q, x.p, { ...x, src: x })); if (t && !manual) { manual = true; tot.value = Math.round(t); }
             const sm = J.reduce((a, x) => a + (x.t || 0), 0), ck = t && J.some(x => x.t) ? (Math.abs(sm - t) <= 1 ? ' ✓ La suma coincide con el total del ticket.' : ` Ojo: los productos suman ${fmt(sm)} y el ticket dice ${fmt(t)}; falta leer alguna parte o algún renglón.`) : '';
