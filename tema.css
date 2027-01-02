@@ -111,3 +111,5 @@ header.top .ntb{position:static!important;width:38px!important;height:38px!impor
 
 .pals{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.pal{display:flex;flex-direction:column;align-items:center;gap:5px;padding:8px 2px;border-radius:14px;border:1.5px solid transparent;background:rgba(255,255,255,.6)}.pal.on{border-color:var(--accent)}.pal .pd{width:40px;height:40px;border-radius:50%;box-shadow:0 2px 8px rgba(0,0,0,.2)}.pal em{font-style:normal;font-size:11px;font-weight:600}
 .tonos{display:flex;gap:14px}.tono{display:flex;flex-direction:column;align-items:center;gap:4px;cursor:pointer}.tono span{width:44px;height:44px;border-radius:50%;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.25)}.tono small{font-size:11px;font-weight:600}
+.eyeb{border:0;background:rgba(255,255,255,.6);color:var(--accent);width:34px;height:34px;border-radius:50%;display:inline-grid;place-items:center;vertical-align:middle;margin-left:6px}.eyeb .si{width:19px;height:19px}
+body.hideamt .cjb,body.hideamt .cjt>b,body.hideamt .cjs span,body.hideamt .big,body.hideamt .igt,body.hideamt .li .lr,body.hideamt .cjn{filter:blur(9px);pointer-events:none;user-select:none}
