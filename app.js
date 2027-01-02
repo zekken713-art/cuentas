@@ -79,6 +79,7 @@ const cOf = p => { try { return (store.contacts || {})[emailOf(p)] || {}; } catc
 const nm = p => { if (p === 'C') return nm0(p); const c = cOf(p), b = nm0(p); return c.nm || (/^Persona \d+$/.test(b) && c.gn ? String(c.gn).split(' ')[0] : b); };
 const nm0 = p => p === 'A' ? S().nameA : p === 'B' ? S().nameB : ((EXTRA().find(e => e.id === p) || {}).name || (p === 'C' ? 'Cuenta común' : 'Cuenta común'));
 const bothL = () => PIDS().length > 2 ? 'Todos' : 'Ambos';
+const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const bothC = () => `<span class="cpics">${PIDS().slice(0, 3).map(i => { const c = cOf(i), u = c.pic || c.gp; return u ? `<img class="cpic" src="${esc(u)}" alt="" referrerpolicy="no-referrer">` : `<i class="cpic ini">${esc((nm(i) || '?')[0].toUpperCase())}</i>`; }).join('')}</span>${bothL()}`;
 const pch = () => PIDS().map(i => [i, ((cOf(i).pic || cOf(i).gp) ? `<img class="cpic" src="${esc(cOf(i).pic || cOf(i).gp)}" alt="" referrerpolicy="no-referrer">` : '') + esc(nm(i))]);
 const sumP = o => PIDS().reduce((q, i) => q + (o[i] || 0), 0);
@@ -646,7 +647,7 @@ function render() {
   <header class="top"><button class="hbm" data-act="mods" aria-label="Módulos">☰</button>${avatarHTML()}<span class="hb"><span class="hola" data-act="me">Hola ${esc(userName())} ${esc(roleEmo())}</span>${activeProfs().length > 1 ? `<button class="pfs" data-act="pf-menu" aria-label="Cambiar de perfil">${esc(((store.profiles || []).find(p => p.id === store.activeId) || {}).name || ttl())} ▾</button>` : ''}</span><span class="sp"></span>
   <button class="calb" data-act="period" aria-label="Período" title="Elegir mes o período"><span>📅</span><small>${(ui.rng && (ui.rng.a || ui.rng.b)) ? 'rango' : esc(MONTHS_ES[+ui.month.split('-')[1] - 1].slice(0, 3).toLowerCase())}</small></button>
   <button class="curb" data-act="cur" aria-label="Moneda" title="Ver en dólares">${usdOn() ? 'US$' : '$'}</button>
-  <button class="wand rld" data-act="reload" aria-label="Recargar" title="Recargar">🔄</button><button class="wand" id="wand" data-act="tour" aria-label="Guía">🪄</button></header>
+  ${isIOS ? '<button class="wand rld" data-act="reload" aria-label="Recargar" title="Recargar">🔄</button>' : ''}<button class="wand" id="wand" data-act="tour" aria-label="Guía">🪄</button></header>
   <main id="app" class="pg">${inMod ? compras.view(ui.mod) : view[tabNow]()}</main>
   ${fabOn ? '<button class="fab" data-act="fab" aria-label="Agregar">＋</button>' : ''}
   <nav class="tabbar">${inMod ? compras.nav(ui.mod) : tabs.map(([k, i]) => `<button class="tab ${tabNow === k ? 'on' : ''}" data-act="tab" data-k="${k}"><span class="ti">${i}</span><span class="tl">${esc(tabLabel(k))}</span></button>`).join('')}</nav>`;
