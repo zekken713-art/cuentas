@@ -49,3 +49,14 @@
 .impmini{float:right;width:34px;height:34px;margin:-2px 0 4px 8px;border:0;border-radius:50%;font-size:16px;background:linear-gradient(145deg,color-mix(in srgb,var(--accent) 16%,#fff),color-mix(in srgb,var(--b,#d9468f) 14%,#fff));box-shadow:0 2px 8px rgba(30,30,70,.14)}
 .chips[data-name=rep] .chip{font-size:21px;line-height:1;padding:7px 8px}.fq{display:inline-block}
 .frq .fld{margin-bottom:9px}
+/* calendario único */
+.datebtn{width:100%;display:flex;align-items:center;gap:10px;border:1.5px solid color-mix(in srgb,var(--accent) 26%,transparent);border-radius:12px;padding:10px 12px;font:inherit;color:var(--ink);text-align:left;background:color-mix(in srgb,var(--accent) 6%,#fff)}
+.datebtn b{flex:1;font-weight:600}.datebtn i{font-style:normal;opacity:.7}
+.calsh{max-width:420px}.calsh .sh-h{display:flex;align-items:center;gap:8px}.calsh .sh-h h2{flex:1;margin:0;font-size:17px}
+.calmode{border:0;border-radius:50%;width:34px;height:34px;font-size:16px;background:linear-gradient(145deg,color-mix(in srgb,var(--accent) 16%,#fff),color-mix(in srgb,var(--b,#d9468f) 14%,#fff))}
+.calh{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}.calh b{font-size:16px}.calh button{border:0;width:38px;height:38px;border-radius:50%;font-size:20px;background:color-mix(in srgb,var(--accent) 12%,#fff);color:var(--accent)}
+.calm{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.calm button{border:0;border-radius:14px;padding:14px 0;font:inherit;font-weight:600;background:color-mix(in srgb,var(--accent) 8%,#fff);color:var(--ink)}
+.cald{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}.cald .dw{font-style:normal;font-size:12px;color:var(--accent);font-weight:700;padding:4px 0}.cald button{border:0;border-radius:50%;aspect-ratio:1;font:inherit;background:transparent;color:var(--ink)}
+.cald button.td{box-shadow:inset 0 0 0 1.5px var(--accent)}
+.calm button.on,.cald button.on{background:var(--grad,var(--accent));color:#fff;box-shadow:0 3px 10px color-mix(in srgb,var(--accent) 35%,transparent)}.calm button.inr,.cald button.inr{background:color-mix(in srgb,var(--accent) 22%,#fff);border-radius:14px}.cald button.inr{border-radius:6px}
+.calf{display:flex;align-items:center;gap:8px;margin-top:14px}.calhint{flex:1;font-size:13px;color:var(--accent);font-weight:600}

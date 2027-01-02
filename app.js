@@ -79,6 +79,60 @@ const cOf = p => { try { return (store.contacts || {})[emailOf(p)] || {}; } catc
 const nm = p => { if (p === 'C') return nm0(p); const c = cOf(p), b = nm0(p); return c.nm || (/^Persona \d+$/.test(b) && c.gn ? String(c.gn).split(' ')[0] : b); };
 const nm0 = p => p === 'A' ? S().nameA : p === 'B' ? S().nameB : ((EXTRA().find(e => e.id === p) || {}).name || (p === 'C' ? 'Cuenta común' : 'Cuenta común'));
 const bothL = () => PIDS().length > 2 ? 'Todos' : 'Ambos';
+/* ---------- Calendario único (un solo pop-up): un día, o desde–hasta por meses o por días ---------- */
+const MESC = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'], MESL = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+const p2 = n => String(n).padStart(2, '0'), ymd = (y, m, d) => `${y}-${p2(m)}-${p2(d)}`, eom = ym => { const [y, m] = ym.split('-').map(Number); return ymd(y, m, new Date(y, m, 0).getDate()); };
+const dShort = d => d ? `${+d.slice(8, 10)} ${MESC[+d.slice(5, 7) - 1]} ${d.slice(0, 4)}` : '';
+const wholeMonths = (f, t) => f && f.slice(8) === '01' && (!t || t === eom(t.slice(0, 7)));
+function rangeTxt(f, t) {
+  if (!f) return 'Elegir fecha'; if (!t) return wholeMonths(f, '') ? 'Desde ' + MESC[+f.slice(5, 7) - 1] + ' ' + f.slice(0, 4) + ' · sin fin' : 'Desde ' + dShort(f) + ' · sin fin';
+  if (wholeMonths(f, t)) { const a = MESC[+f.slice(5, 7) - 1], b = MESC[+t.slice(5, 7) - 1], ya = f.slice(0, 4), yb = t.slice(0, 4); return f.slice(0, 7) === t.slice(0, 7) ? `${a} ${ya}` : ya === yb ? `${a} – ${b} ${ya}` : `${a} ${ya} – ${b} ${yb}`; }
+  return `${dShort(f)} – ${dShort(t)}`;
+}
+function calPop({ from, to, range, title }) {
+  return new Promise(res => {
+    let f = from || '', t = range ? (to || '') : '', mode = range && (!f || wholeMonths(f, t)) ? 'm' : 'd', ym = (f || todayStr()).slice(0, 7), yr = +ym.slice(0, 4), pk = 0;
+    const ov = document.createElement('div'); ov.className = 'ov top2 calov'; document.body.appendChild(ov);
+    const done = v => { ov.remove(); res(v); };
+    const draw = () => {
+      let body;
+      if (mode === 'm') {
+        const fm = f ? f.slice(0, 7) : '', tm = t ? t.slice(0, 7) : fm;
+        body = `<div class="calh"><button type="button" data-cn="-12">‹</button><b>${yr}</b><button type="button" data-cn="12">›</button></div><div class="calm">${MESL.map((n, i) => { const k = `${yr}-${p2(i + 1)}`, on = fm && (k === fm || k === tm), inr = fm && tm && k > fm && k < tm; return `<button type="button" class="${on ? 'on' : inr ? 'inr' : ''}" data-cm="${k}">${n.slice(0, 3)}</button>`; }).join('')}</div>`;
+      } else {
+        const [y, m] = ym.split('-').map(Number), off = (new Date(y, m - 1, 1).getDay() + 6) % 7, n = new Date(y, m, 0).getDate(), td = todayStr();
+        let g = ['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(x => `<i class="dw">${x}</i>`).join('') + '<i></i>'.repeat(off);
+        for (let d = 1; d <= n; d++) { const k = ymd(y, m, d), on = k === f || k === t, inr = f && t && k > f && k < t; g += `<button type="button" class="${on ? 'on' : inr ? 'inr' : ''}${k === td ? ' td' : ''}" data-cd="${k}">${d}</button>`; }
+        body = `<div class="calh"><button type="button" data-cn="-1">‹</button><b>${MESL[m - 1]} ${y}</b><button type="button" data-cn="1">›</button></div><div class="cald">${g}</div>`;
+      }
+      const hint = range ? (f && !t && pk === 1 ? `Tocá ${mode === 'm' ? 'el mes' : 'el día'} final` : f ? rangeTxt(f, t) : `Tocá ${mode === 'm' ? 'el mes' : 'el día'} de inicio`) : (f ? dShort(f) : 'Tocá un día');
+      ov.innerHTML = `<div class="sheet calsh"><div class="sh-h"><h2>${title || '📅'}</h2>${range ? `<button type="button" class="calmode" data-cmode aria-label="${mode === 'm' ? 'Elegir días exactos' : 'Elegir por meses'}" title="${mode === 'm' ? 'Elegir días exactos' : 'Elegir por meses'}">${mode === 'm' ? '✏️' : '🗓️'}</button>` : ''}<button class="x" data-cx>✕</button></div><div class="sh-b">${body}<div class="calf"><span class="calhint">${esc(hint)}</span>${range && f ? '<button type="button" class="chip" data-cnofin>∞ Sin fin</button>' : ''}<button type="button" class="btn" data-cok ${f ? '' : 'disabled'}>Listo</button></div></div></div>`;
+    };
+    ov.addEventListener('click', e => {
+      if (e.target === ov || e.target.closest('[data-cx]')) return done(null);
+      const nv = e.target.closest('[data-cn]'); if (nv) { const k = +nv.dataset.cn; if (mode === 'm') yr += k / 12; else { const [y, m] = ym.split('-').map(Number), d = new Date(y, m - 1 + k, 1); ym = ymd(d.getFullYear(), d.getMonth() + 1, 1).slice(0, 7); } return draw(); }
+      if (e.target.closest('[data-cmode]')) { mode = mode === 'm' ? 'd' : 'm'; if (f) { ym = f.slice(0, 7); yr = +ym.slice(0, 4); } return draw(); }
+      if (e.target.closest('[data-cnofin]')) { t = ''; return done({ from: f, to: '' }); }
+      if (e.target.closest('[data-cok]')) return done({ from: f, to: t });
+      const cm = e.target.closest('[data-cm]'); if (cm) { const k = cm.dataset.cm; if (pk === 1 && f) { const fm = f.slice(0, 7); if (k < fm) { t = eom(fm); f = k + '-01'; } else t = eom(k); pk = 0; } else { f = k + '-01'; t = ''; pk = 1; } return draw(); }
+      const cd = e.target.closest('[data-cd]'); if (cd) { const k = cd.dataset.cd; if (!range) { f = k; return done({ from: f, to: '' }); } if (pk === 1 && f) { if (k < f) { t = f; f = k; } else t = k; pk = 0; } else { f = k; t = ''; pk = 1; } return draw(); }
+    });
+    draw();
+  });
+}
+/* Reemplaza los <input type=date> de un formulario por un botón con el calendario de arriba */
+function modernDates(el) {
+  el.querySelectorAll('input[data-rangeto]').forEach(i => { const r = el.querySelector(`[name="${i.dataset.rangeto}"]`); if (r) { r.dataset.mod = '1'; r.type = 'hidden'; } });
+  el.querySelectorAll('input[type=date]').forEach(inp => {
+    if (inp.dataset.mod) return; inp.dataset.mod = '1'; const rt = inp.dataset.rangeto ? el.querySelector(`[name="${inp.dataset.rangeto}"]`) : null, hs = el.querySelector('[name=hasend]');
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'datebtn'; inp.type = 'hidden'; inp.after(b);
+    if (rt) { if (hs) { const w = hs.closest('.sw'); if (w) w.style.display = 'none'; const sc = el.querySelector('[data-sec=endd]'); if (sc) sc.style.display = 'none'; } }
+    const isR = () => !!rt && (gc(el, 'rep') || 'monthly') === 'monthly' && !el.querySelector('[data-sec=cu]:not(.hid)');
+    const paint = () => { b.innerHTML = `<span>📅</span><b>${esc(isR() ? rangeTxt(inp.value, hs && hs.checked ? rt.value : '') : inp.value ? dShort(inp.value) : 'Elegir fecha')}</b>${isR() ? '<i>✏️</i>' : ''}`; };
+    b.addEventListener('click', async () => { const lb = (inp.closest('.fld') || {}).querySelector ? inp.closest('.fld').querySelector('label') : null, r = await calPop({ from: inp.value, to: rt && hs && hs.checked ? rt.value : '', range: isR(), title: lb ? lb.textContent.replace(/\s*i$/, '').trim() : '📅' }); if (!r) return; inp.value = r.from; if (rt) { rt.value = r.to || ''; if (hs) { hs.checked = !!r.to; hs.dispatchEvent(new Event('change')); } } inp.dispatchEvent(new Event('change', { bubbles: true })); paint(); });
+    el.addEventListener('chip', paint); paint();
+  });
+}
 const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const bothC = () => `<span class="cpics">${PIDS().slice(0, 3).map(i => { const c = cOf(i), u = c.pic || c.gp; return u ? `<img class="cpic" src="${esc(u)}" alt="" referrerpolicy="no-referrer">` : `<i class="cpic ini">${esc((nm(i) || '?')[0].toUpperCase())}</i>`; }).join('')}</span>${bothL()}`;
 const pch = () => PIDS().map(i => [i, ((cOf(i).pic || cOf(i).gp) ? `<img class="cpic" src="${esc(cOf(i).pic || cOf(i).gp)}" alt="" referrerpolicy="no-referrer">` : '') + esc(nm(i))]);
@@ -369,7 +423,7 @@ function waModal(text) {
 }
 
 let modalEl = null;
-const PVL = '🔒 Privado: solo lo veo yo (ni el administrador)';
+const PVL = '🔒 Privado';
 let pvDef = false;
 const myMail = () => (backend && backend.demo) ? 'demo' : session.email;
 const emailOf = p => { if (backend && backend.demo) return 'demo'; const o = store.owner; if (p === 'A') return o; const x = EXTRA().find(e => e.id === p); if (x) return (x.mail || '').trim().toLowerCase() || undefined; const taken = EXTRA().map(e => (e.mail || '').trim().toLowerCase()); return (store.members || []).find(e => e !== o && !taken.includes(String(e).toLowerCase())); };
@@ -421,6 +475,7 @@ function openModal({ title, body, actions = [], onOpen }) {
   });
   document.body.appendChild(el); document.body.classList.add('noscroll'); modalEl = el; window.__pvEl = el;
   if (onOpen) onOpen(el);
+  try { modernDates(el); } catch (e) { console.error(e); }
   return el;
 }
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
@@ -920,7 +975,7 @@ function incomeModal(id) {
     title: old ? 'Editar ingreso' : 'Nuevo ingreso',
     body: (old ? '' : '<button type="button" class="impmini" aria-label="Cargar recibo o comprobante" title="Cargar recibo o comprobante">📄</button>') + fld('¿De quién?', chips('p', [...pch(), ['C', bothC()]], it.p)) + fld('Concepto', inp('desc', it.desc, 'placeholder="Sueldo, aguinaldo, bono…"')) + curSel(it.cur, it.rate, curAmt(it), 'Monto') +
       freqHTML(rep0, 0, old ? [fqO('once'), fqO('monthly')] : [fqO('once'), fqO('monthly'), fqO('cuotas')], `<div data-sec="mo" class="${rep0 === 'monthly' ? '' : 'hid'}">${endSw(!!it.to, eOf(it.td, it.to))}<div class="hnt">Cada mes repite el monto del anterior. Si lo cambiás, vale desde este mes en adelante.</div><details class="par"><summary>⏸ Pausar meses</summary><div class="hnt">Los meses tildados no aparecen (ej: enero sin cobrar).</div>${pmList.map(x => sw('ps_' + x, pm0.includes(x), esc(mesLargo(x)))).join('')}</details></div><div class="hnt" data-sec="ev" ${rep0 === 'once' ? '' : 'hidden'}>Eventual: entra cuando pasa (ventas, changas, tandas). Cargá uno cada vez que entre plata, sin repetir nada.</div>`) +
-      sw('pv', pvOn(old), PVL) + fld('Fecha (o a partir de cuándo)', `<input type="date" name="m" value="${esc(dOf(it.md, it.m))}">`) + fileFld('rfile', it0.fid, 'Recibo o comprobante (opcional)') + sw('counts', it.counts !== false, 'Cuenta para repartir los gastos') + `<div class="hnt">Apagalo en ingresos únicos (aguinaldo, bono) si no querés que cambien el reparto.</div>`,
+      sw('pv', pvOn(old), PVL) + fld('Fecha', `<input type="date" name="m" data-rangeto="to" value="${esc(dOf(it.md, it.m))}">`) + fileFld('rfile', it0.fid, 'Recibo o comprobante (opcional)') + sw('counts', it.counts !== false, 'Cuenta para repartir los gastos') + `<div class="hnt">Apagalo en ingresos únicos (aguinaldo, bono) si no querés que cambien el reparto.</div>`,
     onOpen: el => { freqBind(el); curBind(el); const im = el.querySelector('.impmini'); if (im) im.addEventListener('click', () => impModal()); },
     actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(it.desc, () => rmItem('incomes', it.id)) }, delGrp('incomes', it), {
       label: 'Guardar', fn: async el => {
@@ -969,7 +1024,7 @@ function fixedModal(id) {
       <div data-sec="per" class="${who0 === 'C' ? 'hid' : ''}">${sw('ded', it.ded !== false, 'Descontarlo de su ingreso antes de repartir')}<div class="hnt">Si es una deuda o gasto propio, se resta de lo que cobra antes de calcular cuánto aporta a lo común.</div></div>
       ${fld('Vence el día del mes (opcional)', numInp('due', it.due || '', 'Ej: 10'), 'Te marco en Inicio cuando falten 3 días o menos.')}
       <div data-sec="aum" class="${it.n ? 'hid' : ''}">${fld('Aumenta cada (meses)', numInp('aum', it.aum || '', 'Ej: 4'), 'Para contratos de alquiler. Vacío = no aumenta.')}<div class="two">${fld('Próximo aumento (fecha)', `<input type="date" name="next" value="${esc(dOf(it.nextd, it.next))}">`)}${fld('Aumento %', numInp('apct', it.apct || '', 'Ej: 12'))}</div><div class="hnt">Ponés el mes en que toca el PRÓXIMO aumento (aunque falten 2 meses) y de ahí se repite cada X meses. Antes de esa fecha rige el monto de arriba. Si el % cambia, editá el monto y la fecha.</div></div>
-      ${fileFld('inv', (invOf(it.id, ui.month) || {}).fid, 'Factura de ' + esc(mesLargo(ui.month)) + ' (foto, captura o PDF)')}${invHist(it.id)}${sw('pv', pvOn(old), PVL)}${fld('Desde (fecha de inicio)', `<input type="date" name="from" value="${esc(dOf(it.fd, it.from))}">`)}<div data-sec="fend" class="${it.n ? 'hid' : ''}">${endSw(!!it.to, eOf(it.td, it.to))}</div><div class="hnt">En cuotas el fin se calcula solo. Si el alquiler sube: ponele fin al viejo y creá uno nuevo.</div>`,
+      ${fileFld('inv', (invOf(it.id, ui.month) || {}).fid, 'Factura de ' + esc(mesLargo(ui.month)) + ' (foto, captura o PDF)')}${invHist(it.id)}${sw('pv', pvOn(old), PVL)}${fld('Fecha', `<input type="date" name="from" data-rangeto="to" value="${esc(dOf(it.fd, it.from))}">`)}<div data-sec="fend" class="${it.n ? 'hid' : ''}">${endSw(!!it.to, eOf(it.td, it.to))}</div><div class="hnt">En cuotas el fin se calcula solo. Si el alquiler sube: ponele fin al viejo y creá uno nuevo.</div>`,
     onOpen: el => { freqBind(el); curBind(el); el.addEventListener('chip', () => { const w = gc(el, 'who'), o = gc(el, 'ov'); el.querySelector('[data-sec=com]').classList.toggle('hid', w !== 'C'); el.querySelector('[data-sec=per]').classList.toggle('hid', w === 'C'); el.querySelector('[data-sec=pct]').classList.toggle('hid', o !== 'custom'); }); },
     actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(it.desc, () => rmItem('fixed', it.id)) }, {
       label: 'Guardar', fn: async el => {
