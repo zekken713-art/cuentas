@@ -1,5 +1,6 @@
 // Carga por voz: escucha, separa en productos y muestra un renglón editable por producto antes de guardar.
 // El reconocimiento es el del navegador (gratis). Si no lo tiene, se usa el micrófono del teclado sobre el mismo cuadro.
+import { Ic, money } from './iconos.js';
 import { norm, plata } from './compras.js';
 
 const r3 = n => Math.round(n * 1000) / 1000;
@@ -89,10 +90,10 @@ export function readSize(s) { const m = norm(s).match(/^(\d+(?:[.,]\d+)?)?\s*([a
 /* ventana: primero se dicta, después se revisa. ok(renglones) al confirmar */
 export function openDictado({ esc, fmt, toast, title = 'Dictar', label = 'Cargar', prices = true, match, loaded, ok }) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition, el = document.createElement('div'); let rows = [], rec = null, on = false, base = '', wake = 0;
-  el.className = 'ov cdict'; el.innerHTML = `<div class="sheet" role="dialog" aria-label="${esc(title)}"><div class="sh-h"><h2>${esc(title)}</h2><button type="button" class="x" data-x aria-label="Cerrar">✕</button></div><div class="sh-b"></div><div class="sh-f"></div></div>`;
+  el.className = 'ov cdict'; el.innerHTML = `<div class="sheet" role="dialog" aria-label="${esc(title)}"><div class="sh-h"><h2>${esc(title)}</h2><button type="button" class="x" data-x aria-label="Cerrar">${Ic.x}</button></div><div class="sh-b"></div><div class="sh-f"></div></div>`;
   const B = el.querySelector('.sh-b'), F = el.querySelector('.sh-f'), $ = s => el.querySelector(s);
   const stop = () => { on = false; if (rec) { try { rec.stop(); } catch (e) { } } }, close = () => { stop(); el.remove(); if (!document.querySelector('.ov')) document.body.classList.remove('noscroll'); };
-  const paintMic = () => { const b = $('[data-mic]'); if (b) { b.classList.toggle('on', on); b.innerHTML = on ? '⏹️ Listo' : '🎤 Hablar'; } };
+  const paintMic = () => { const b = $('[data-mic]'); if (b) { b.classList.toggle('on', on); b.innerHTML = on ? `${Ic.stop} Listo` : `${Ic.mic} Hablar`; } };
   // Algunos celulares repiten lo ya dicho en cada resultado: se queda solo el más largo
   const heard = R => { const a = []; for (const r of R) { const t = r[0].transcript.trim(); if (!t) continue; const l = a[a.length - 1]; if (l && norm(t).startsWith(norm(l))) a[a.length - 1] = t; else a.push(t); } return a.join(', '); };
   function listen() {
@@ -106,14 +107,14 @@ export function openDictado({ esc, fmt, toast, title = 'Dictar', label = 'Cargar
   const finish = () => { el.dataset.go = '1'; stop(); paintMic(); setTimeout(() => { if (el.isConnected && el.dataset.go) { delete el.dataset.go; review(); } }, 1500); };
   // Reconoce cada renglón contra el stock y las listas; se puede cambiar en la vista previa
   const spot = r => { if (!match || r.own) return; r.opts = r.name ? match(r) : []; r.pick = r.opts.findIndex(o => o.sure); };
-  const sel = r => !match || !r.opts || !r.opts.length ? '' : `<select class="csel cvm ${r.pick >= 0 ? 'on' : ''}" data-m aria-label="Qué producto es ${esc(r.name)}"><option value="-1">✍️ Como lo dije: ${esc(r.name)}</option>${r.opts.map((o, i) => `<option value="${i}"${i === r.pick ? ' selected' : ''}>${o.kind === 'stock' ? '📦 ' : '🏷️ '}${esc(o.name)}${o.store ? ` · ${esc(o.store)} ${fmt(o.p)}` : ''}</option>`).join('')}</select>`;
+  const sel = r => !match || !r.opts || !r.opts.length ? '' : `<select class="csel cvm ${r.pick >= 0 ? 'on' : ''}" data-m aria-label="Qué producto es ${esc(r.name)}"><option value="-1">Como lo dije: ${esc(r.name)}</option>${r.opts.map((o, i) => `<option value="${i}"${i === r.pick ? ' selected' : ''}>${o.kind === 'stock' ? 'En casa: ' : ''}${esc(o.name)}${o.store ? ` · ${esc(o.store)} ${fmt(o.p)}` : ''}</option>`).join('')}</select>`;
   const review = () => { const ta = $('textarea'), N = ta ? parseVoice(ta.value) : []; if (!N.length && !rows.length) { toast('No entendí ningún producto'); return; } N.forEach(spot); rows = [...rows, ...N]; list(); };
   function talk() {
     B.innerHTML = `${SR ? '<button type="button" class="btn wide cmic" data-mic></button>' : ''}<textarea rows="5" aria-label="Lo que dictaste" placeholder="Papas 1 kilo a 1500, 2 leches La Serenísima 1 litro a 2400"></textarea>${SR ? '' : '<p class="mut">Tocá el cuadro y usá el micrófono del teclado.</p>'}`;
     F.innerHTML = `${rows.length ? '<button type="button" class="btn sec" data-back>Volver</button>' : ''}<button type="button" class="btn" data-see>Ver la lista</button>`; paintMic();
   }
   function list() {
-    B.innerHTML = `<div class="cvh"><span>Producto</span><span>Cant.</span><span>Medida</span>${prices ? '<span>Precio</span>' : ''}<span></span></div><div data-rows>${rows.map((r, i) => `<div class="cvr" data-i="${i}"><input type="text" data-f="name" value="${esc(r.name)}" aria-label="Producto"><input type="text" data-f="q" inputmode="decimal" value="${String(r.q).replace('.', ',')}" aria-label="Cantidad"><input type="text" data-f="z" value="${esc(fmtSize(r))}" placeholder="u" aria-label="Medida">${prices ? `<input type="text" data-f="p" inputmode="decimal" value="${r.p ? r.p.toLocaleString('es-AR', { maximumFractionDigits: 2 }) : ''}" placeholder="$" aria-label="Precio">` : ''}<button type="button" data-del aria-label="Quitar ${esc(r.name)}">✕</button>${sel(r)}</div>`).join('')}</div><button type="button" class="btn sec sm" data-more>🎤 Seguir dictando</button>`;
+    B.innerHTML = `<div class="cvh"><span>Producto</span><span>Cant.</span><span>Medida</span>${prices ? '<span>Precio</span>' : ''}<span></span></div><div data-rows>${rows.map((r, i) => `<div class="cvr" data-i="${i}"><input type="text" data-f="name" value="${esc(r.name)}" aria-label="Producto"><input type="text" data-f="q" inputmode="decimal" value="${String(r.q).replace('.', ',')}" aria-label="Cantidad"><input type="text" data-f="z" value="${esc(fmtSize(r))}" placeholder="u" aria-label="Medida">${prices ? money(`<input type="text" data-f="p" inputmode="decimal" value="${r.p ? r.p.toLocaleString('es-AR', { maximumFractionDigits: 2 }) : ''}" placeholder="0" aria-label="Precio">`) : ''}<button type="button" data-del aria-label="Quitar ${esc(r.name)}">${Ic.x}</button>${sel(r)}</div>`).join('')}</div><button type="button" class="btn sec sm" data-more>${Ic.mic} Seguir dictando</button>`;
     foot();
   }
   const foot = () => { const s = rows.reduce((a, r) => a + r.q * r.p, 0); F.innerHTML = `${prices && s ? `<div class="cvt">Total <b>${fmt(s)}</b></div>` : ''}<button type="button" class="btn" data-ok${rows.length ? '' : ' disabled'}>${label} (${rows.length})</button>`; };

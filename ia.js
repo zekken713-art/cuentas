@@ -2,10 +2,11 @@
 // El archivo va al puente propio (Apps Script de la cuenta de Google del dueño + Gemini gratis), que lo lee y guarda el resultado aunque se cierre la app. Al volver se retira, se revisa y recién ahí se guarda.
 // Con la IA apagada, tickets y facturas de servicios se leen en el celular.
 // Lo pendiente vive en IndexedDB de este celular y se borra al guardar o descartar.
+import { Ic, tip } from './iconos.js';
 import { CHANGOMAS, alike, eanOk } from './tickets.js';
 import { clean, unite, shop } from './ofertas.js';
 import { readRow, joinRows } from './listas.js';
-const KINDS = { ticket: ['🧾', 'Ticket de compra'], ofertas: ['🔥', 'Ofertas o cartel'], lista: ['📄', 'Lista de precios'], stock: ['📦', 'Lista de stock'], factura: ['💡', 'Factura de servicio'], ingreso: ['💵', 'Ingreso'] };
+const KINDS = { ticket: [Ic.receipt, 'Ticket de compra'], ofertas: [Ic.flame, 'Ofertas o cartel'], lista: [Ic.file, 'Lista de precios'], stock: [Ic.box, 'Lista de stock'], factura: [Ic.bulb, 'Factura de servicio'], ingreso: [Ic.cash, 'Ingreso'] };
 const low = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(), r2 = n => Math.round(n * 100) / 100, wait = ms => new Promise(r => setTimeout(r, ms));
 const MARKS = [/c\.?\s?u\.?\s?i\.?\s?t/, /consumidor final/, /\b(tique|ticket)\b/, /factura\s*["']?[abc]\b/, /\bcajer[oa]\b|\bcaja\b/, /\bi\.?v\.?a\b/, /\bvuelto\b|\befectivo\b|\bsu pago\b/, /ing(resos)?\.? brutos|inicio de actividades|\bcae\b|p\.?v\.? ?n/, /\bsubtotal\b|cant\.? ?art/];
 const SERV = /camuzzi|\bedes\b|edenor|edesur|metrogas|naturgy|\babsa\b|\baysa\b|bvnet|bahia ?vision|liquidacion de servicio|codigo de pago electronico|proximo vencimiento|red link|banelco/;
@@ -141,7 +142,7 @@ export function initIA(ctx) {
     if (sending) return; sending = true; clearTimeout(timer);
     try {
       const up = []; for (let j; (j = mine().find(x => x.st === 'prep'));) { const nw = !j.rid; await prep(j); if (nw && j.st === 'send') ctx.queue(j.b, J.filter(x => x.b === j.b && x.rid).map(x => x.rid), J.filter(x => x.b === j.b).length); paint(); if (j.st === 'send') up.push(upload(j).then(paint)); } await Promise.all(up);
-      const L = mine().filter(x => x.st === 'send'); if (L.length) { let i = 0; await Promise.all([0, 1, 2].map(async () => { while (i < L.length) { await upload(L[i++]); paint(); } })); if (!mine().some(x => x.st === 'send' || x.st === 'prep') && mine().some(x => x.st === 'read')) toast('✓ Listo, ya podés cerrar la app'); }
+      const L = mine().filter(x => x.st === 'send'); if (L.length) { let i = 0; await Promise.all([0, 1, 2].map(async () => { while (i < L.length) { await upload(L[i++]); paint(); } })); if (!mine().some(x => x.st === 'send' || x.st === 'prep') && mine().some(x => x.st === 'read')) toast('Listo, ya podés cerrar la app'); }
     } finally { sending = false; paint(); next(); }
   }
   const next = () => { clearTimeout(timer); const M = mine(); if (M.some(j => j.st === 'prep')) flush(); else if (M.some(j => j.st === 'send' || j.st === 'read')) timer = setTimeout(async () => { await poll(); if (mine().some(j => j.st === 'send')) flush(); else next(); }, M.some(j => j.st === 'send') ? 12000 : 4000); };
@@ -166,7 +167,7 @@ export function initIA(ctx) {
   }
   // Aviso al terminar; si la app quedó atrás y los avisos están permitidos, también en el celular
   function told(j) {
-    const ok = J.some(x => x.b === j.b && x.st === 'ok'), t = ok ? '✓ Lectura lista para revisar' : 'No pude leer el archivo'; toast(t);
+    const ok = J.some(x => x.b === j.b && x.st === 'ok'), t = ok ? 'Lectura lista para revisar' : 'No pude leer el archivo'; toast(t);
     if (document.hidden && 'Notification' in window && Notification.permission === 'granted' && navigator.serviceWorker) navigator.serviceWorker.getRegistration().then(r => r && r.showNotification('Cargar con IA', { body: t, tag: 'ia', icon: 'icons/icon-192.png', badge: 'badge-96.png', data: { cat: 'ia' } })).catch(() => { });
   }
   function add(files, o, svc) {
@@ -189,7 +190,7 @@ export function initIA(ctx) {
     let p = document.getElementById('iap'); const M = mine(), P = prog(), G = groups(), bad = M.filter(j => j.st === 'err').length;
     if (!P && !G.length && !bad) { if (p) p.remove(); } else {
       if (!p) { p = document.createElement('button'); p.id = 'iap'; p.type = 'button'; p.innerHTML = '<u></u><span></span>'; p.onclick = () => { const g = groups(); if (g.length === 1 && !mine().some(j => j.st !== 'ok')) check(g[0]); else open(); }; document.body.appendChild(p); }
-      p.className = P ? '' : G.length ? 'ok' : 'bad'; p.firstChild.style.width = P ? P.p + '%' : '0'; p.lastChild.textContent = P ? `${P.up ? '⬆️' : '✨'} ${P.free ? `${P.done} de ${P.L.length} · ya podés cerrar` : P.t + (P.up ? '…' : '')}` : G.length ? `✓ ${G.length === 1 ? title(G[0])[0] : G.length + ' lecturas'} · Revisar` : '⚠️ No pude leer un archivo';
+      p.className = P ? '' : G.length ? 'ok' : 'bad'; p.firstChild.style.width = P ? P.p + '%' : '0'; p.lastChild.innerHTML = P ? `${P.up ? Ic.up : Ic.spark} ${P.free ? `${P.done} de ${P.L.length} · ya podés cerrar` : P.t + (P.up ? '…' : '')}` : G.length ? `${Ic.tick} ${G.length === 1 ? title(G[0])[0] : G.length + ' lecturas'} · Revisar` : `${Ic.warn} No pude leer un archivo`;
     }
     if (!panel || !panel.isConnected || (panel.contains(document.activeElement) && document.activeElement.tagName === 'SELECT')) return;
     let b = panel.querySelector('.iabox'), r = panel.querySelector('.iares'); if (!b) { panel.innerHTML = '<div class="iabox" role="status"></div><div class="iares"></div>'; b = panel.firstChild; r = panel.lastChild; }
@@ -197,14 +198,14 @@ export function initIA(ctx) {
     if (P) { b.querySelector('.iapb i').style.width = P.p + '%'; b.querySelector('.iapc').textContent = P.p + '%'; b.querySelectorAll('.iaf i').forEach((x, i) => { x.style.width = Math.round(100 * part(P.L[i])) + '%'; }); }
   }
   const SAY = { prep: 'en espera', send: 'enviando', read: 'leyendo', wait: 'en espera', run: 'leyendo', ok: 'lista', err: 'no se pudo' };
-  const bar = P => `<div class="iaph"><b>${P.t}</b><span class="iapc"></span></div><div class="iapb"><i></i></div><div class="iafs">${P.L.map((j, i) => `<span class="iaf ${j.st}" role="img" aria-label="Archivo ${i + 1}: ${SAY[j.st]}"><i></i><b>${j.st === 'ok' ? '✓' : j.st === 'err' ? '!' : i + 1}</b></span>`).join('')}</div>` +
-    (P.free ? `<div class="iafree">✓ Ya podés cerrar la app${ctx.notif && !ctx.notif.on() ? '' : '<small>Te aviso cuando estén todas</small>'}</div>` : `<div class="iahold">${P.up ? 'No cierres todavía: falta enviar ' + many(P.up, 'archivo', 'archivos') : 'Dejá la app abierta'}</div>`) +
-    (ctx.notif && !ctx.notif.on() ? '<button type="button" class="iabell" data-iant>🔔 Avisame cuando termine</button>' : '');
+  const bar = P => `<div class="iaph"><b>${P.t}</b><span class="iapc"></span></div><div class="iapb"><i></i></div><div class="iafs">${P.L.map((j, i) => `<span class="iaf ${j.st}" role="img" aria-label="Archivo ${i + 1}: ${SAY[j.st]}"><i></i><b>${j.st === 'ok' ? Ic.tick : j.st === 'err' ? '!' : i + 1}</b></span>`).join('')}</div>` +
+    (P.free ? `<div class="iafree">${Ic.tick} Ya podés cerrar la app${ctx.notif && !ctx.notif.on() ? '' : '<small>Te aviso cuando estén todas</small>'}</div>` : `<div class="iahold">${P.up ? 'No cierres todavía: falta enviar ' + many(P.up, 'archivo', 'archivos') : 'Dejá la app abierta'}</div>`) +
+    (ctx.notif && !ctx.notif.on() ? `<button type="button" class="iabell" data-iant>${Ic.bell} Avisame cuando termine</button>` : '');
   const kinds = g => { const j = J.find(x => x.id === g.ids[0]) || {}, pdf = j.file && isPdf(j.file); return Object.entries(KINDS).filter(([k]) => g.kind === 'ingreso' || k === 'ingreso' ? k === g.kind : k === g.kind || (k === 'factura' ? !pdf || ctx.billPdf : aiOn() || k === 'ticket')); };
   const list = () => {
     const G = groups(), E = mine().filter(j => j.st === 'err');
-    return G.map((g, i) => { const [t, s] = title(g); return `<div class="iar ok"><i>${KINDS[g.kind][0]}</i><span><b>${esc(t)}</b><small>${esc(s)}</small><select data-iak="${i}" aria-label="Qué es">${kinds(g).map(([k, v]) => `<option value="${k}"${k === g.kind ? ' selected' : ''}>${v[1]}</option>`).join('')}</select></span><button type="button" class="btn sm" data-iago="${i}">Revisar</button><button type="button" class="x" data-iarm="${i}" aria-label="Descartar ${esc(t)}">✕</button></div>`; }).join('') +
-      E.map(j => `<div class="iar bad"><i>⚠️</i><span><b>No se pudo leer</b><small>${esc(j.why)}</small></span><button type="button" class="btn sec sm" data-iare="${esc(j.id)}">Reintentar</button><button type="button" class="x" data-iaer="${esc(j.id)}" aria-label="Descartar">✕</button></div>`).join('');
+    return G.map((g, i) => { const [t, s] = title(g); return `<div class="iar ok"><i>${KINDS[g.kind][0]}</i><span><b>${esc(t)}</b><small>${esc(s)}</small><select data-iak="${i}" aria-label="Qué es">${kinds(g).map(([k, v]) => `<option value="${k}"${k === g.kind ? ' selected' : ''}>${v[1]}</option>`).join('')}</select></span><button type="button" class="btn sm" data-iago="${i}">Revisar</button><button type="button" class="x" data-iarm="${i}" aria-label="Descartar ${esc(t)}">${Ic.x}</button></div>`; }).join('') +
+      E.map(j => `<div class="iar bad"><i>${Ic.warn}</i><span><b>No se pudo leer</b><small>${esc(j.why)}</small></span><button type="button" class="btn sec sm" data-iare="${esc(j.id)}">Reintentar</button><button type="button" class="x" data-iaer="${esc(j.id)}" aria-label="Descartar">${Ic.x}</button></div>`).join('');
   };
   function check(g) {
     const of = g.kind === 'ofertas', li = g.kind === 'lista' || g.kind === 'stock'; closeModal();
@@ -221,13 +222,13 @@ export function initIA(ctx) {
   // Activar el aviso de un toque; si app.js no lo permite, abre sus opciones
   async function bell() {
     if (!ctx.notif.enable) { closeModal(); setTimeout(() => ctx.notif.ask(), 0); return; }
-    const ok = await ctx.notif.enable().catch(() => false); toast(ok ? '🔔 Te aviso cuando termine' : 'No se activó el aviso: el celu lo tiene bloqueado'); if (ok) document.querySelectorAll('.iasv[data-iant]').forEach(x => x.remove()); paint();
+    const ok = await ctx.notif.enable().catch(() => false); toast(ok ? 'Te aviso cuando termine' : 'No se activó el aviso: el celu lo tiene bloqueado'); if (ok) document.querySelectorAll('.iasv[data-iant]').forEach(x => x.remove()); paint();
   }
   // o: { stock: viene de Stock, pid/name: precios de un comercio puntual, t: 'ingreso' }
   function open(o = {}) {
     const ai = aiOn(), nt = ai && ctx.notif && !ctx.notif.on();
     openModal({
-      title: '✨ Cargar con IA', body: `<div data-ial></div><div class="ciabox"><b>${o.name ? esc(o.name) : o.svc ? 'Factura de servicio' : o.t === 'ingreso' ? 'Recibos y comprobantes' : ai ? 'Compras y precios' : 'Sacá o elegí fotos'}</b><p class="mut">${o.svc ? 'Luz, gas, agua, internet, impuestos o seguros.' : o.t === 'ingreso' ? 'Podés elegir varios juntos.' : !ai ? 'Tickets o facturas. Reconozco qué es cada una.' : o.name ? 'Ofertas, carteles, pizarras o su lista de precios.' : 'Tickets, ofertas, carteles y listas de precios o de stock. Podés elegir varias fotos juntas.'}</p><div class="cshot"><label class="btn">📷 Sacar foto<input type="file" accept="image/*" capture="environment" data-ia></label><label class="btn sec">${ai ? '📁 Fotos o PDF' : '🖼️ Elegir fotos'}<input type="file" accept="image/*${ai || (o.svc && ctx.billPdf) ? ',application/pdf' : ''}" multiple data-ia></label></div></div>${ai && !o.name && !o.svc && !o.t ? `<label class="iasv"><i>💡</i><span><b>Factura de servicio</b><small>Luz, gas, internet, impuestos…</small></span><input type="file" accept="image/*${ctx.billPdf ? ',application/pdf' : ''}" data-iasv></label>` : ''}${nt ? '<button type="button" class="iasv" data-iant><i>🔔</i><span><b>Avisarme al terminar</b><small>Activá los avisos en este celu</small></span></button>' : ''}`,
+      title: `${Ic.spark} Cargar con IA`, body: `<div data-ial></div><div class="ciabox">${tip(o.name ? esc(o.name) : o.svc ? 'Factura de servicio' : o.t === 'ingreso' ? 'Recibos y comprobantes' : ai ? 'Compras y precios' : 'Sacá o elegí fotos', o.svc ? 'Luz, gas, agua, internet, impuestos o seguros.' : o.t === 'ingreso' ? 'Podés elegir varios juntos.' : !ai ? 'Tickets o facturas. Reconozco qué es cada una.' : o.name ? 'Ofertas, carteles, pizarras o su lista de precios.' : 'Tickets, ofertas, carteles y listas de precios o de stock. Podés elegir varias fotos juntas.')}<div class="cshot"><label class="btn">${Ic.cam} Sacar foto<input type="file" accept="image/*" capture="environment" data-ia></label><label class="btn sec">${ai ? `${Ic.folder} Fotos o PDF` : `${Ic.img} Elegir fotos`}<input type="file" accept="image/*${ai || (o.svc && ctx.billPdf) ? ',application/pdf' : ''}" multiple data-ia></label></div></div>${ai && !o.name && !o.svc && !o.t ? `<label class="iasv"><i>${Ic.bulb}</i><span><b>Factura de servicio</b></span><input type="file" accept="image/*${ctx.billPdf ? ',application/pdf' : ''}" data-iasv></label>` : ''}${nt ? `<button type="button" class="iasv" data-iant><i>${Ic.bell}</i><span><b>Avisarme al terminar</b></span></button>` : ''}`,
       onOpen: el => {
         panel = el.querySelector('[data-ial]'); el.querySelectorAll('[data-ia]').forEach(i => i.addEventListener('change', () => add(i.files, o, !!o.svc))); const sv = el.querySelector('[data-iasv]'), nb = el.querySelector('[data-iant]'); if (sv) sv.addEventListener('change', () => add(sv.files, o, true)); if (nb) nb.onclick = bell; paint(); tick();
         panel.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const d = b.dataset, G = groups(); if ('iant' in d) { bell(); return; } if ('iago' in d) check(G[+d.iago]); else if ('iarm' in d) drop(G[+d.iarm].ids); else if ('iaer' in d) drop([d.iaer]); else if ('iare' in d) { const j = J.find(x => x.id === d.iare); if (j) { again(j); paint(); run(); next(); } } });
