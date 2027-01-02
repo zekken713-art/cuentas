@@ -429,6 +429,16 @@ function waModal(text) {
 let modalEl = null;
 const PVL = SI.lock + '<em>Privado</em>';
 let pvDef = false;
+const admOk = () => { const d = (store.mine || []).find(x => x.k === 'admok' && x.own === myMail()); return d ? d.ok === true : null; };
+let admBusy = false;
+function admAsk() {
+  if (admBusy || admOk() !== null || !backend || backend.demo) return; admBusy = true;
+  const el = document.createElement('div'); el.className = 'ov'; el.style.zIndex = 99;
+  el.innerHTML = `<div class="sheet admq"><div class="admi">${SI.lock}</div><h3>Tu espacio privado</h3><p>Lo que marques como privado no lo ve nadie más. Si querés, el administrador puede verlo también, a la vista tuya y con tu permiso. Te lo preguntamos una sola vez.</p><div class="admb"><button type="button" class="btn sec" data-r="0">No, solo yo</button><button type="button" class="btn" data-r="1">Sí, que lo vea</button></div></div>`;
+  document.body.appendChild(el);
+  el.addEventListener('click', e => { const b = e.target.closest('[data-r]'); if (!b) return; const id = 'admok_' + myMail().replace(/[^a-z0-9]/g, '_'); backend.mineSet({ id, k: 'admok', own: myMail(), pv: false, ok: b.dataset.r === '1' }); el.remove(); admBusy = false; toast(b.dataset.r === '1' ? 'El administrador podrá ver lo nuevo que marques privado' : 'Lo privado queda solo para vos'); });
+}
+document.addEventListener('change', e => { const t = e.target; if (t && t.name === 'pv' && t.type === 'checkbox' && t.checked) admAsk(); });
 const myMail = () => (backend && backend.demo) ? 'demo' : session.email;
 const emailOf = p => { if (backend && backend.demo) return 'demo'; const o = store.owner; if (p === 'A') return o; const x = EXTRA().find(e => e.id === p); if (x) return (x.mail || '').trim().toLowerCase() || undefined; const taken = EXTRA().map(e => (e.mail || '').trim().toLowerCase()); return (store.members || []).find(e => e !== o && !taken.includes(String(e).toLowerCase())); };
 const mineOf = k => store.mine.filter(x => x.k === k && x.own === myMail());
@@ -790,7 +800,7 @@ function privPanel(m) {
   const ti = sm(inc), tg = sm(fx) + sm(vs), ac = mineOf('accts').reduce((s, x) => s + (x.bal || 0), 0), dl = mineOf('debts'), gl = mineOf('goals');
   const rows = [...inc.map(i => li('mine-edit', 'incomes:' + i.id, '💵', esc(i.desc), 'ingreso', fmt(i.amt))), ...fx.map(f => li('mine-edit', 'fixed:' + f.id, '📌', esc(f.desc), 'fijo', fmt(f.amt))), ...vs.map(v => li('mine-edit', 'vars:' + v.id, '🧾', esc(v.desc), esc(dm(v.date)), fmt(v.amt))), ...dl.map(d => li('mine-edit', 'debts:' + d.id, '🤝', esc(d.desc || 'Deuda'), 'deuda', fmt(Math.max(0, d.amt - (d.paid || 0))))), ...gl.map(g => li('mine-edit', 'goals:' + g.id, g.emoji || '🎯', esc(g.name), pc((g.saved || 0) / (g.target || 1)), gFmt(g.saved || 0, g)))].join('');
   const btn = myRole() === 'viewer' ? '' : `<div class="pvb">${[['incomes', '＋ Ingreso'], ['vars', '＋ Gasto'], ['fixed', '＋ Fijo'], ['accts', '＋ Cuenta'], ['debts', '＋ Deuda'], ['goals', '＋ Meta']].map(([k, t]) => `<button class="chp" data-act="priv-new" data-k="${k}">${t}</button>`).join('')}</div>`;
-  return `<div class="card priv"><div class="ch"><h2>🔒 Mi espacio privado</h2></div><div class="mut sm">${S().privOn ? 'Solo lo ves vos, ni el administrador.' : 'Lo ve su dueño y, por ahora, el administrador.'} No suma a lo común.</div><div class="trio t3"><div><span class="mut">Ingresos</span><b>${fmt(ti)}</b></div><div><span class="mut">Gastos</span><b>${fmt(tg)}</b></div><div><span class="mut">Queda</span><b class="${ti - tg < 0 ? 'bad' : 'ok'}">${fmt(ti - tg)}</b></div></div>${li('m-accts', '', '🏦', 'Cuentas y ahorros', 'Tus saldos anotados', fmt(ac))}${rows}${btn}</div>`;
+  return `<div class="card priv"><div class="ch"><h2>🔒 Mi espacio privado</h2></div><div class="mut sm">${'Solo lo ves vos; el administrador solo si vos lo permitís.'} No suma a lo común.</div><div class="trio t3"><div><span class="mut">Ingresos</span><b>${fmt(ti)}</b></div><div><span class="mut">Gastos</span><b>${fmt(tg)}</b></div><div><span class="mut">Queda</span><b class="${ti - tg < 0 ? 'bad' : 'ok'}">${fmt(ti - tg)}</b></div></div>${li('m-accts', '', '🏦', 'Cuentas y ahorros', 'Tus saldos anotados', fmt(ac))}${rows}${btn}</div>`;
 }
 function rangeBlock(m) {
   const rg = ui.rng || {}, on = rg.a || rg.b;
@@ -2277,7 +2287,7 @@ async function firebaseBackend(cfg) {
     iaRef(b) { return session.email ? fsM.doc(db, 'users', session.email.toLowerCase(), 'ia', String(b)) : null; },
     async iaQueue(b, ids, n) { try { const r = this.iaRef(b); if (r) await fsM.setDoc(r, { ids: (ids || []).map(String).slice(0, 50), n: +n || 1, at: Date.now() }); } catch (e) { console.error('ia', e); } },
     async iaDone(b) { try { const r = this.iaRef(b); if (r) await fsM.deleteDoc(r); } catch (e) { console.error('ia', e); } },
-    mineSet(it) { const { id, ...o } = it; Object.keys(o).forEach(k => o[k] === undefined && delete o[k]); return fsM.setDoc(fsM.doc(db, 'households', hid, 'mine', id), o); },
+    mineSet(it) { if (it.pv === true && it.k !== 'admok') { const a0 = admOk(); it = { ...it, adm: a0 === true }; if (a0 === null) admAsk(); } const { id, ...o } = it; Object.keys(o).forEach(k => o[k] === undefined && delete o[k]); return fsM.setDoc(fsM.doc(db, 'households', hid, 'mine', id), o); },
     mineDel(id) { store.mine = store.mine.filter(x => x.id !== id); render(); return fsM.deleteDoc(fsM.doc(db, 'households', hid, 'mine', id)).catch(err); },
     legajoStart() { if (unL || !session.email) return; unL = fsM.onSnapshot(fsM.collection(db, 'users', session.email.toLowerCase(), 'people'), snap => { store.legajo = snap.docs.map(d => ({ ...d.data(), id: d.id })); scheduleRender(); }, e => { console.error(e); unL = null; }); },
     legajoSet(o) { const em = session.email.toLowerCase(); store.legajo = [...(store.legajo || []).filter(x => x.id !== o.id), o]; render(); return fsM.setDoc(fsM.doc(db, 'users', em, 'people', o.id), clean(o)).catch(e => { console.error(e); toast('No se pudo guardar'); }); },
@@ -2331,8 +2341,9 @@ async function firebaseBackend(cfg) {
     if (id === hid) return;
     unsubs.forEach(u => u()); unsubs = []; hid = id; store.activeId = id; session.creating = false;
     COLS.forEach(c => store[c] = []); store.mine = [];
-    let m1 = [], m2 = [], m3 = []; const upM3 = () => upM(); const upM = () => { const seen = new Set(); store.mine = [...m1, ...m2].filter(x => (x.own === session.email || x.pv === false) && !seen.has(x.id) && seen.add(x.id)); scheduleRender(); };
+    let m1 = [], m2 = [], m3 = []; const upM3 = () => upM(); const upM = () => { const seen = new Set(); store.mine = [...m1, ...m2, ...m3].filter(x => (x.own === session.email || x.pv === false || x.adm === true) && !seen.has(x.id) && seen.add(x.id)); scheduleRender(); };
     unsubs.push(fsM.onSnapshot(fsM.query(fsM.collection(db, 'households', id, 'mine'), fsM.where('own', '==', session.email)), snap => { m1 = snap.docs.map(d => ({ ...d.data(), id: d.id })); upM(); }, e => console.error(e)));
+    unsubs.push(fsM.onSnapshot(fsM.query(fsM.collection(db, 'households', id, 'mine'), fsM.where('adm', '==', true)), snap => { m3 = snap.docs.map(d => ({ ...d.data(), id: d.id })); upM(); }, () => { }));
     unsubs.push(fsM.onSnapshot(fsM.query(fsM.collection(db, 'households', id, 'mine'), fsM.where('pv', '==', false)), snap => { m2 = snap.docs.map(d => ({ ...d.data(), id: d.id })); upM(); }, e => console.error(e)));
     unsubs.push(fsM.onSnapshot(hhRef(), snap => {
       if (!snap.exists()) return;
