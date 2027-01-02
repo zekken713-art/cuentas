@@ -47,3 +47,5 @@
 :root:not([data-mode=dark]) .sw .knob{background:color-mix(in srgb,var(--accent) 34%,#fff)}
 .qt{position:relative}.qimp{position:absolute;top:4px;right:5px;width:22px;height:22px;display:grid;place-items:center;font-style:normal;font-size:12px;border-radius:50%;background:#ffffffc0;box-shadow:0 1px 4px rgba(0,0,0,.18)}
 .impmini{float:right;width:34px;height:34px;margin:-2px 0 4px 8px;border:0;border-radius:50%;font-size:16px;background:linear-gradient(145deg,color-mix(in srgb,var(--accent) 16%,#fff),color-mix(in srgb,var(--b,#d9468f) 14%,#fff));box-shadow:0 2px 8px rgba(30,30,70,.14)}
+.chips[data-name=rep] .chip{font-size:21px;line-height:1;padding:7px 8px}.fq{display:inline-block}
+.frq .fld{margin-bottom:9px}
