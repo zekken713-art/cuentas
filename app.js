@@ -1,6 +1,6 @@
 import { FIREBASE_CONFIG } from './firebase-config.js';
 import { initCompras, localBatch, fireBatch, ocrTicket, norm, parseTicket, findStore } from './compras.js';
-import { initIA } from './ia.js';
+import { initIA, readWithAI } from './ia.js';
 import { initPrecios } from './precios.js';
 
 /* ================= utilidades ================= */
@@ -130,7 +130,7 @@ function modernDates(el) {
     const isR = () => !!rt && (gc(el, 'rep') || 'monthly') === 'monthly' && !el.querySelector('[data-sec=cu]:not(.hid)');
     const paint = () => { b.innerHTML = `<span>📅</span><b>${esc(isR() ? rangeTxt(inp.value, hs && hs.checked ? rt.value : '') : inp.value ? dShort(inp.value) : 'Elegir fecha')}</b>${isR() ? '<i>✏️</i>' : ''}`; };
     b.addEventListener('click', async () => { const lb = (inp.closest('.fld') || {}).querySelector ? inp.closest('.fld').querySelector('label') : null, r = await calPop({ from: inp.value, to: rt && hs && hs.checked ? rt.value : '', range: isR(), title: lb ? lb.textContent.replace(/\s*i$/, '').trim() : '📅' }); if (!r) return; inp.value = r.from; if (rt) { rt.value = r.to || ''; if (hs) { hs.checked = !!r.to; hs.dispatchEvent(new Event('change')); } } inp.dispatchEvent(new Event('change', { bubbles: true })); paint(); });
-    el.addEventListener('chip', paint); paint();
+    el.addEventListener('chip', paint); inp.addEventListener('change', paint); paint();
   });
 }
 const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -325,7 +325,7 @@ const gb = (el, n) => !!(el.querySelector(`[name="${n}"]`) || {}).checked;
 const gc = (el, n) => { const g = el.querySelector(`.chips[data-name="${n}"]`); if (!g) return ''; const on = [...g.querySelectorAll('.chip.on')].map(c => c.dataset.v); return g.dataset.multi ? on : (on[0] ?? ''); };
 const nA = () => esc(S().nameA), nB = () => esc(S().nameB);
 const personName = p => esc(nm(p));
-function toast(msg) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2200); }
+function toast(msg, ms) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), ms || 2200); }
 
 const addM = (m, k) => { let [y, mo] = m.split('-').map(Number); mo += k; y += Math.floor((mo - 1) / 12); mo = (((mo - 1) % 12) + 12) % 12 + 1; return y + '-' + String(mo).padStart(2, '0'); };
 const ROLES = { owner: 'Dueño', admin: 'Administrador', editor: 'Colaborador', viewer: 'Solo ver' };
@@ -943,13 +943,22 @@ async function hardReload() {
 function impModal() {
   openModal({
     title: '📄 Cargar desde recibo o extracto',
-    body: `<p class="mut sm">Elegí una foto, un PDF, un CSV o un Excel (del celu o de la compu). Se lee en tu equipo, no se sube a ningún lado. Antes de guardar, ves lo que encontró.</p><label class="sbtn wide imp-pick">📎 Elegir archivo<input type="file" name="impf" accept="image/*,application/pdf,.pdf,.csv,.txt,.xls,.xlsx" hidden></label><div class="impst mut sm"></div><div class="impl"></div>`,
+    body: `<p class="mut sm">Elegí una foto, un PDF, un CSV o un Excel (del celu o de la compu). Si la IA está activada la lee Google; si no, se lee en tu celu. Antes de guardar, ves lo que encontró.</p><label class="sbtn wide imp-pick">📎 Elegir archivo<input type="file" name="impf" accept="image/*,application/pdf,.pdf,.csv,.txt,.xls,.xlsx" hidden></label><div class="impst mut sm"></div><div class="impl"></div>`,
     onOpen: el => {
       const box = el.querySelector('.impst'), lst = el.querySelector('.impl'); let items = [], kind = '';
       let askD = null;
       const draw = () => { if (askD !== null && !items.length) { lst.innerHTML = '<div class="hnt">Leí el recibo pero no pude identificar con seguridad el sueldo neto. Escribí el monto que dice “neto” o “saldo neto”:</div>' + fld('Sueldo neto', numInp('manual', '', '0')) + (askD ? `<div class="hnt">Fecha encontrada: ${esc(askD)}</div>` : '') + sw('rep', true, 'Repetir todos los meses (fijo)') + fld('¿De quién?', chips('p', pch(), 'A')); return; } lst.innerHTML = items.length ? `<div class="hnt">${kind === 'recibo' ? 'Recibo de sueldo' : kind === 'comprobante' ? 'Comprobante: revisá el monto y la fecha' : 'Movimientos que entraron'}: tildá lo que querés cargar.</div>` + items.map((x, i) => `<div class="impr ${x.dup ? 'dup' : ''}"><label class="sw"><input type="checkbox" data-i="${i}" ${x.on && !x.dup ? 'checked' : ''} ${x.dup ? 'disabled' : ''}><span class="knob"></span><span><b>${esc(x.desc)}</b><small class="mut"> ${esc(x.date || 'sin fecha')} · ${fm2(x.amt)}${x.dup ? ' · ya cargado' : ''}</small></span></label></div>`).join('') + (kind === 'recibo' ? sw('rep', true, 'Repetir todos los meses (fijo)') : '') + fld('¿De quién?', chips('p', pch(), 'A')) : ''; };
       el.querySelector('[name=impf]').addEventListener('change', async e => {
         const f = e.target.files[0]; if (!f) return; box.textContent = 'Leyendo…'; lst.innerHTML = '';
+        const dupOf = x => store.incomes.concat(store.mine.filter(y => y.k === 'incomes')).some(y => Math.abs((y.amt || 0) - x.amt) < 1 && (x.date ? (y.md || y.m + '-01').slice(0, 7) === x.date.slice(0, 7) : y.m === ui.month));
+        if (aiReady()) {
+          let a = null; box.textContent = '🤖 Leyendo… (puede tardar hasta 1 minuto)'; try { a = await readWithAI(f, 'ingreso'); } catch (err) { console.error(err); }
+          if (a && a.ok && (a.items || []).some(x => x.amt > 0)) {
+            kind = a.kind; askD = null; items = a.items.filter(x => x.amt > 0).map(x => ({ desc: x.desc || (kind === 'recibo' ? 'Sueldo' : 'Ingreso'), amt: x.amt, date: x.date || '', on: true })).map(x => ({ ...x, dup: dupOf(x) }));
+            let chk = ''; if (isPdfF(f) || /\.(csv|txt)$/i.test(f.name || '')) { try { const l = parseIncome(await fileText(f)); const la = (l.items[0] || {}).amt; if (la && items[0] && Math.abs(la - items[0].amt) > 0.5) chk = ` Mi otra lectura dio ${fm2(la)}: revisalo.`; } catch (err) { } }
+            box.textContent = `Leído con IA: ${items.length} ${items.length === 1 ? 'movimiento' : 'movimientos'}.` + chk; draw(); return;
+          }
+        }
         try { const t = await fileText(f, p => { box.textContent = 'Leyendo… ' + p + '%'; }), r = parseIncome(t); kind = r.kind; askD = r.kind === 'recibo' && r.ask ? (r.date || '') : null; items = r.items.map(x => ({ ...x, dup: store.incomes.concat(store.mine.filter(y => y.k === 'incomes')).some(y => Math.abs((y.amt || 0) - x.amt) < 1 && (x.date ? (y.md || y.m + '-01').slice(0, 7) === x.date.slice(0, 7) : y.m === ui.month)) }));
           box.textContent = askD !== null && !items.length ? 'Leí el recibo, pero falta un dato.' : items.length ? `Encontré ${items.length} ${items.length === 1 ? 'movimiento' : 'movimientos'}.` : 'No encontré montos. Probá con otra foto más nítida, o cargalo a mano.'; draw(); } catch (err) { console.error(err); box.textContent = 'No pude leer el archivo. Cargalo a mano o probá con una foto.'; }
       });
@@ -1049,7 +1058,7 @@ function varModal(id) {
       fld('Fecha', `<input type="date" name="date" value="${esc(it.date)}">`) + fileFld('file', it.fid, 'Factura o ticket (foto, captura o PDF)') + fileFld('file2', it.fid2, 'Cupón de pago (opcional)') +
       sw('pv', pvOn(old), PVL) + `<div class="${S().ownSel === false ? 'hid' : ''}">${fld('¿De quién es?', chips('kind', [['comun', bothC()], ['personal', '👤 De una persona']], S().ownSel === false ? 'comun' : it.kind))}</div>` +
       fld('¿Quién lo pagó?', chips('who', [...pch(), ['C', '🏦 Cuenta común']], who0)) + sw('paid', it.pd !== false, 'Ya está pagado') + `<div class="hnt" data-h="c">Si lo pagó uno con su plata, queda “a devolver” desde la cuenta común.</div>`,
-    onOpen: el => { const sync = () => { const per = gc(el, 'kind') === 'personal'; const c = el.querySelector('.chips[data-name=who] .chip[data-v=C]'); c.classList.toggle('hid', per); if (per && c.classList.contains('on')) { c.classList.remove('on'); el.querySelector('.chips[data-name=who] .chip[data-v=A]').classList.add('on'); } el.querySelector('[data-h=c]').classList.toggle('hid', per); }; sync(); freqBind(el); curBind(el); el.addEventListener('chip', sync); },
+    onOpen: el => { const fi = el.querySelector('[name=file]'); if (fi && !old) fi.addEventListener('change', async () => { const f = fi.files[0]; if (!f || !aiReady()) return; toast('🤖 Leyendo…', 4000); let a = null; try { a = await readWithAI(f, 'gasto'); } catch (err) { console.error(err); } if (!a || !a.ok) { toast('No pude leerlo con la IA: completalo a mano'); return; } const put = (n, v) => { const i = el.querySelector(`[name=${n}]`); if (i && v && !i.value) { i.value = v; i.dispatchEvent(new Event('change', { bubbles: true })); } }; put('amt', a.amt ? String(a.amt).replace('.', ',') : ''); put('date', a.date); put('desc', a.shop || a.desc); put('cat', a.rubro); toast(a.amt ? `Leído: ${fm2(a.amt)}. Revisalo.` : 'No encontré el monto: escribilo'); }); const sync = () => { const per = gc(el, 'kind') === 'personal'; const c = el.querySelector('.chips[data-name=who] .chip[data-v=C]'); c.classList.toggle('hid', per); if (per && c.classList.contains('on')) { c.classList.remove('on'); el.querySelector('.chips[data-name=who] .chip[data-v=A]').classList.add('on'); } el.querySelector('[data-h=c]').classList.toggle('hid', per); }; sync(); freqBind(el); curBind(el); el.addEventListener('chip', sync); },
     actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(it.desc, () => rmItem('vars', it.id)) }, delGrp('vars', it), {
       label: 'Guardar', fn: async el => {
         const amt0 = num(gv(el, 'amt')); if (!amt0) { toast('Poné un monto'); return false; } const cx = readCur(el); if (!cx) return false; const amt = Math.round(amt0 * cx.rate * 100) / 100, CP = { cur: cx.cur, rate: cx.rate, amt0 };
@@ -1624,9 +1633,18 @@ async function smallImg(f, max = 2000) {
   } finally { URL.revokeObjectURL(u); }
 }
 const isPdfF = f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name || '');
-/* Lee una factura (foto o PDF) en este celular: nada va a Google */
+/* Lee una factura (foto o PDF): con la IA si está activada, si no en este celular */
+const aiReady = () => { try { return !!(precios.aiOn() && precios.bridge()); } catch (e) { return false; } };
 async function billRead(f) {
   if (isPdfF(f) && f.size > 15e6) throw new Error('pesa');
+  if (aiReady()) {   // primero la IA de Google (si Facu/el dueño la activó); el lector del celu queda de respaldo y de control
+    let a = null; try { a = await readWithAI(f, 'factura'); } catch (e) { console.error(e); }
+    if (a && a.ok && (a.importe || a.vence || a.ref)) {
+      const o = { prov: a.prov || '', ref: a.ref || '', cpe: a.cpe || '', tit: a.titular || '', addr: a.direccion || '', amt: a.importe || 0, due: a.vence || '', amt2: a.importe2 || 0, due2: a.vence2 || '' };
+      if (isPdfF(f)) { try { const l = await svcScan(f); if (l.amt && o.amt && Math.abs(l.amt - o.amt) > 0.5) toast(`⚠️ Revisá el monto: la IA leyó ${fm2(o.amt)} y el celu ${fm2(l.amt)}`, 6000); for (const k of ['prov', 'ref', 'cpe', 'tit', 'addr', 'amt', 'due', 'amt2', 'due2']) if (!o[k] && l[k]) o[k] = l[k]; } catch (e) { } }
+      Object.keys(o).forEach(k => { if (!o[k]) delete o[k]; }); return o;
+    }
+  }
   const r = await svcScan(f); if (isPdfF(f) && !r.prov && !r.amt && !r.due && !r.ref) throw new Error('vacio'); return r;
 }
 const scanBtns = cls => `<div class="scanrow ${cls || ''}"><label class="scanb" title="Sacar foto" aria-label="Sacar foto"><i>📷</i><input type="file" accept="image/*" capture="environment" data-bf></label><label class="scanb" title="Foto o PDF del celular" aria-label="Elegir foto o PDF"><i>📄</i><input type="file" accept="image/*,application/pdf" data-bf></label></div>`;
@@ -2285,6 +2303,7 @@ const compras = initCompras({ ia: o => ia.open(o), store, ui, setUI, render, toa
 /* Una sola carga con IA: reconoce qué es cada foto y abre la revisión que corresponde */
 const svcOf = r => store.mine.filter(x => x.k === 'svcs' && r.prov && x.prov === r.prov), svcHit = r => { const L = svcOf(r), ks = [r.ref, r.cpe].filter(Boolean); return L.find(x => ks.includes(x.ref) || (x.cpe && ks.includes(x.cpe))) || (L.length === 1 && !(r.ref && L[0].ref) ? L[0] : null); };
 const ia = initIA({
+  provId: n => { const k = String(n || '').toLowerCase().trim(); if (!k) return null; const p = SVC_PROV.find(q => !/^otr/i.test(q[2]) && (k.includes(q[2].toLowerCase()) || q[2].toLowerCase().includes(k))); return p ? p[0] : null; },
   openModal, closeModal, toast, esc, uid, fmt, ocr: async (f, pc) => ocrTicket(isPdfF(f) ? f : await smallImg(f, 2600).catch(() => f), pc), parseTicket, aiOn: () => precios.aiOn(), bridge: () => precios.bridge(), storeId: n => (n && findStore(n)) || precios.storeLike(n), queue: (b, ids, n) => backend && backend.iaQueue && backend.iaQueue(b, ids, n), queueDone: b => backend && backend.iaDone && backend.iaDone(b),
   notif: { on: () => !window.Notification || (!!(ui.nt || {}).on && Notification.permission === 'granted'), ask: () => ntModal('') },
   who: () => session.mode === 'app' || (backend && backend.demo) ? myMail() + ':' + (store.activeId || store.type) : '', storeName: s => (precios.storeAny(s) || {}).name || 'Ticket', readBill: svcScan, billPdf: true,

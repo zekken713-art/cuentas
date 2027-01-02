@@ -1,4 +1,4 @@
-const CACHE='cuentas-v39';
+const CACHE='cuentas-v40';
 const SHELL=['./','index.html','app.js','compras.js','precios.js','dictado.js','tickets.js','ofertas.js','listas.js','ia.js','precios.css','style.css','compras.css','tema.css','firebase-config.js','manifest.webmanifest'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE&&k!=='cuentas-nt').map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
@@ -42,6 +42,6 @@ self.addEventListener('push',e=>{let j={};try{j=e.data.json()}catch(x){}const d=
 /* Cargar con IA: si la app se cerró antes de terminar de enviar, el envío se completa acá. El candado evita mandarlo dos veces (ver ia.js) */
 const iaDb=(m,fn)=>new Promise((ok,no)=>{const r=indexedDB.open('cuentas-ia',1);r.onupgradeneeded=()=>r.result.createObjectStore('f',{keyPath:'id'});r.onerror=()=>no(r.error);r.onsuccess=()=>{const d=r.result,t=d.transaction('f',m),q=fn(t.objectStore('f'));t.oncomplete=()=>{d.close();ok(q.result)};t.onerror=()=>{d.close();no(t.error)}}});
 const iaUp=id=>navigator.locks.request('ia-'+id,async()=>{const j=await iaDb('readonly',s=>s.get(id));if(!j||j.st!=='send'||!j.body||j.loc)return;
-  const r=await fetch(j.url+(j.url.includes('?')?'&':'?')+'s=leer&m='+(j.body.startsWith('JVBER')?'pdf':'jpg')+'&id='+j.rid,{method:'POST',body:j.body,credentials:'omit'}).then(x=>x.json());
+  const r=await fetch(j.url+(j.url.includes('?')?'&':'?')+'s=leer'+(j.t?'&t='+j.t:'')+'&m='+(j.body.startsWith('JVBER')?'pdf':'jpg')+'&id='+j.rid,{method:'POST',body:j.body,credentials:'omit'}).then(x=>x.json());
   if(r.ok)await iaDb('readwrite',s=>s.put({...j,st:'read',body:null,at:Date.now()}));else throw new Error(r.error)});
 self.addEventListener('sync',e=>{if(e.tag==='ia')e.waitUntil(iaDb('readonly',s=>s.getAll()).then(L=>Promise.all(L.filter(j=>j.st==='send').map(j=>iaUp(j.id)))))});
