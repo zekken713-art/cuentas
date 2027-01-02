@@ -899,10 +899,11 @@ function impModal() {
       el._imp = () => { el._askD = askD || ''; return { items, kind }; };
     },
     actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, {
-      label: 'Cargar', fn: el => {
+      label: 'Cargar', fn: async el => {
         const { items, kind } = el._imp(); let sel = items.filter(x => x.on && !x.dup); const mn = el.querySelector('[name=manual]'); if (mn && !sel.length) { const v = AR(mn.value); if (!(v > 0)) { toast('Escribí el monto'); return false; } sel = [{ desc: 'Sueldo', amt: v, date: (el._askD || ''), on: true }]; } if (!sel.length) { toast('Tildá al menos uno'); return false; }
         const p = gc(el, 'p') || 'A', mo = kind === 'recibo' && gb(el, 'rep'); window.__pvEl = null;
-        sel.forEach(x => { const md = x.date || ui.month + '-01'; saveItem('incomes', { id: uid(), p, desc: x.desc, amt: x.amt, counts: true, rep: mo ? 'monthly' : 'once', m: md.slice(0, 7), md }); });
+        let fid = ''; try { fid = await saveFile(el, 'impf', '', true); } catch (e) { console.error(e); toast('El monto se cargó, pero el archivo no se pudo guardar: ' + (e.message || '')); }
+        sel.forEach(x => { const md = x.date || ui.month + '-01'; saveItem('incomes', { id: uid(), p, desc: x.desc, amt: x.amt, counts: true, rep: mo ? 'monthly' : 'once', m: md.slice(0, 7), md, ...(fid ? { fid } : {}) }); });
         toast(sel.length + (sel.length === 1 ? ' ingreso cargado' : ' ingresos cargados'));
       }
     }]
@@ -916,11 +917,12 @@ function incomeModal(id) {
     title: old ? 'Editar ingreso' : 'Nuevo ingreso',
     body: (old ? '' : '<button type="button" class="impmini" aria-label="Cargar recibo o comprobante" title="Cargar recibo o comprobante">📄</button>') + fld('¿De quién?', chips('p', [...pch(), ['C', bothC()]], it.p)) + fld('Concepto', inp('desc', it.desc, 'placeholder="Sueldo, aguinaldo, bono…"')) + curSel(it.cur, it.rate, curAmt(it), 'Monto') +
       freqHTML(rep0, 0, old ? [['once', '🍪 Eventual'], ['monthly', '🔁 Fijo mensual']] : [['once', '🍪 Eventual'], ['monthly', '🔁 Fijo mensual'], ['cuotas', '🧩 En cuotas']], `<div data-sec="mo" class="${rep0 === 'monthly' ? '' : 'hid'}">${endSw(!!it.to, eOf(it.td, it.to))}<div class="hnt">Cada mes repite el monto del anterior. Si lo cambiás, vale desde este mes en adelante.</div><details class="par"><summary>⏸ Pausar meses</summary><div class="hnt">Los meses tildados no aparecen (ej: enero sin cobrar).</div>${pmList.map(x => sw('ps_' + x, pm0.includes(x), esc(mesLargo(x)))).join('')}</details></div><div class="hnt" data-sec="ev" ${rep0 === 'once' ? '' : 'hidden'}>Eventual: entra cuando pasa (ventas, changas, tandas). Cargá uno cada vez que entre plata, sin repetir nada.</div>`) +
-      sw('pv', pvOn(old), PVL) + fld('Fecha (o a partir de cuándo)', `<input type="date" name="m" value="${esc(dOf(it.md, it.m))}">`) + sw('counts', it.counts !== false, 'Cuenta para repartir los gastos') + `<div class="hnt">Apagalo en ingresos únicos (aguinaldo, bono) si no querés que cambien el reparto.</div>`,
+      sw('pv', pvOn(old), PVL) + fld('Fecha (o a partir de cuándo)', `<input type="date" name="m" value="${esc(dOf(it.md, it.m))}">`) + fileFld('rfile', it0.fid, 'Recibo o comprobante (queda guardado, solo lo ves vos)') + sw('counts', it.counts !== false, 'Cuenta para repartir los gastos') + `<div class="hnt">Apagalo en ingresos únicos (aguinaldo, bono) si no querés que cambien el reparto.</div>`,
     onOpen: el => { freqBind(el); curBind(el); const im = el.querySelector('.impmini'); if (im) im.addEventListener('click', () => impModal()); },
     actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(it.desc, () => rmItem('incomes', it.id)) }, delGrp('incomes', it), {
-      label: 'Guardar', fn: el => {
+      label: 'Guardar', fn: async el => {
         const amt0 = num(gv(el, 'amt')); if (!amt0) { toast('Poné un monto'); return false; } const cx = readCur(el); if (!cx) return false; const amt = Math.round(amt0 * cx.rate * 100) / 100, CP = { cur: cx.cur, rate: cx.rate, amt0 };
+        if (el.querySelector('[name=rfile]') && el.querySelector('[name=rfile]').files[0]) { try { it0.fid = await saveFile(el, 'rfile', it0.fid || '', true); } catch (e) { toast(e.message || 'No se pudo guardar el archivo'); return false; } }
         const rep = gc(el, 'rep') || 'once', desc = gv(el, 'desc').trim() || 'Ingreso', md0 = gv(el, 'm') || dOf(it.md, it.m), m0 = md0.slice(0, 7), base = { ...it0, p: gc(el, 'p') || 'A', counts: gb(el, 'counts') };
         if (rep === 'cuotas' && !old) { const q = readCuotas(el, amt), g = uid(); for (let k = 0; k < q.n; k++) saveItem('incomes', { ...base, id: uid(), grp: g, rep: 'once', desc: `${desc} (${k + 1}/${q.n})`, amt: q.per, ...CP, amt0: Math.round(q.per / cx.rate * 100) / 100, m: addM(m0, k), md: k ? '' : md0 }); return; }
         const td0 = rep === 'monthly' && gb(el, 'hasend') ? gv(el, 'to') : '';
