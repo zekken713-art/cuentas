@@ -26,7 +26,7 @@ const METHODS = {
   eq: 'Igualar el % que le sobra a cada uno'
 };
 const TAB_KEYS = ['resumen', 'ingresos', 'gastos', 'reportes', 'mas'];
-const DEF_LABELS = { resumen: 'Inicio', ingresos: 'Ingresos', gastos: 'Gastos', servicios: 'Servicios', reportes: 'Reportes', compras: 'Compras', mas: 'Más' };
+const DEF_LABELS = { resumen: 'Inicio', ingresos: 'Ingresos', gastos: 'Gastos', servicios: 'Servicios', cajas: 'Cajas', reportes: 'Reportes', compras: 'Compras', mas: 'Más' };
 const DEFAULT_SETTINGS = {
   title: 'Cuentas', emoji: '💸',
   labels: { ...DEF_LABELS },
@@ -493,8 +493,8 @@ function help(k) { const h = HELP[k]; openModal({ title: h[0], body: `<div class
 
 /* ================= UI: pantallas ================= */
 const tabsFor = ev => { const t0 = tabsFor0(ev), hid = ui.tabH || [], ord = ui.tabO || [], r = t0.filter(x => x[0] === 'mas' || !hid.includes(x[0])).map((x, i) => [x, i]); r.sort((a, b) => (a[0][0] === 'mas') - (b[0][0] === 'mas') || (ord.indexOf(a[0][0]) < 0 ? 99 + a[1] : ord.indexOf(a[0][0])) - (ord.indexOf(b[0][0]) < 0 ? 99 + b[1] : ord.indexOf(b[0][0]))); return r.map(x => x[0]); };
-const tabsFor0 = ev => { const t = ev ? EVENT_TABS : COUPLE_TABS.filter(x => x[0] !== 'compras'); return (!ev && myRole() === 'editor') ? t.filter(x => x[0] === 'mas' || (x[0] === 'gastos' && (hasAny('gasto') || hasAny('fijo') || hasAny('pagar'))) || (x[0] === 'ingresos' && hasAny('ingreso')) || (['resumen', 'reportes'].includes(x[0]) && has('rep')) || (x[0] === 'servicios' && hasAny('fijo'))) : t; };
-const COUPLE_TABS = [['resumen', '🏠'], ['ingresos', '💵'], ['gastos', '🧾'], ['servicios', '💡'], ['reportes', '📊'], ['mas', '⚙️']];
+const tabsFor0 = ev => { const t = ev ? EVENT_TABS : COUPLE_TABS.filter(x => x[0] !== 'compras'); return (!ev && myRole() === 'editor') ? t.filter(x => x[0] === 'mas' || (x[0] === 'gastos' && (hasAny('gasto') || hasAny('fijo') || hasAny('pagar'))) || ((x[0] === 'ingresos' || x[0] === 'cajas') && hasAny('ingreso')) || (['resumen', 'reportes'].includes(x[0]) && has('rep')) || (x[0] === 'servicios' && hasAny('fijo'))) : t; };
+const COUPLE_TABS = [['resumen', '🏠'], ['ingresos', '💵'], ['cajas', '🏦'], ['gastos', '🧾'], ['servicios', '💡'], ['reportes', '📊'], ['mas', '⚙️']];
 const EVENT_TABS = [['personas', '👥'], ['gastos', '🧾'], ['saldos', '⚖️'], ['mas', '⚙️']];
 const OLD_TAB = { fijos: 'gastos', variables: 'gastos', comparar: 'resumen', ajustes: 'mas' };
 const ttl = () => (S().title === 'Cuentas de a dos' ? 'Cuentas' : S().title);
@@ -693,7 +693,7 @@ function render() {
   if (ev && cur0 === 'ajustes') cur0 = 'mas';
   const tabNow = tabs.some(t => t[0] === cur0) ? cur0 : tabs[0][0];
   setTimeout(() => ia.resume(), 0);
-  const view = ev ? { personas: vPersonas, gastos: vGastosEv, saldos: vSaldos, mas: vMas } : { resumen: vResumen, ingresos: vIngresos, gastos: vGastos, compras: compras.view, servicios: vServicios, reportes: vReportes, mas: vMas };
+  const view = ev ? { personas: vPersonas, gastos: vGastosEv, saldos: vSaldos, mas: vMas } : { resumen: vResumen, ingresos: vIngresos, cajas: vCajas, gastos: vGastos, compras: compras.view, servicios: vServicios, reportes: vReportes, mas: vMas };
   const ro = myRole(), inMod = ['compras', 'precios', 'menu'].includes(ui.mod) && canMod(); if (inMod && ui.mod === 'precios') { ui.mod = 'compras'; ui.cmp = { ...(ui.cmp || {}), t: 'precios' }; }
   const fabOn = inMod ? false : ro === 'viewer' ? false : ro === 'editor' ? (ev ? tabNow === 'gastos' && store.people.length > 0 : (tabNow === 'gastos' && (ui.gtab === 'vars' ? has('gasto') : has('fijo'))) || (tabNow === 'ingresos' && has('ingreso'))) : ev ? ['personas', 'gastos'].includes(tabNow) && (tabNow === 'personas' || store.people.length) : ['ingresos', 'gastos'].includes(tabNow);
   const stB = (() => { const st = ev ? S().start : S().begin; if (typeof st !== 'string' || !st || st <= todayStr()) return ''; const n = Math.ceil((new Date(st) - new Date(todayStr())) / 864e5); if (ev === false && !(ui.sj || {})[store.activeId]) { ui.sj = { ...(ui.sj || {}), [store.activeId]: 1 }; if (ui.month < st.slice(0, 7)) ui.month = st.slice(0, 7); } return `<div class="banner start"><span>🚀 Arranca el ${st.slice(8, 10)}/${st.slice(5, 7)}/${st.slice(0, 4)} (${n === 1 ? 'mañana' : 'en ' + n + ' días'}). Ya podés ir cargando.</span>${ev ? '' : '<button data-act="go-start">Ir a ese mes</button>'}</div>`; })();
@@ -872,6 +872,14 @@ function detailModal() {
 
 /* ---------- Pareja: Ingresos ---------- */
 const amt2 = n => (n || 0) % 1 ? fm2(n) : fmt(n);
+const incIcon = i => i.logo ? `<img class="ilogo" src="${esc(i.logo)}" alt="">` : `<i class="icb" style="background:${esc(i.col || pColor(i.p))}">${esc(((i.desc || '?').trim()[0] || '?').toUpperCase())}</i>`;
+const iconFld = it => fld('Color y logo', `<div class="colrow"><input type="color" name="icol" value="${esc(it.col || pColor(it.p || 'A'))}" aria-label="Color"><label class="btn sec sm">🖼️ Logo<input type="file" name="ilogo" accept="image/*" hidden></label><span class="ilp">${it.logo ? `<img class="ilogo" src="${esc(it.logo)}" alt="">` : ''}</span><button type="button" class="lnk" data-nologo ${it.logo ? '' : 'hidden'}>Quitar logo</button></div>`);
+async function iconRead(el, it) {
+  const col = (el.querySelector('[name=icol]') || {}).value || '', o = { col };
+  if (el._nologo) o.logo = ''; else { const f = (el.querySelector('[name=ilogo]') || {}).files?.[0]; if (f) o.logo = await logoOf(f); else o.logo = it.logo || ''; }
+  if (!o.logo && !it.logo) delete o.logo; return o;
+}
+async function logoOf(f) { const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(f); }), k = Math.min(1, 96 / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k)); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); return c.toDataURL('image/png'); }
 /* Mes nuevo: trae los ingresos fijos del mes anterior y deja actualizar los montos en un solo paso */
 function carryBanner(m) {
   const ids = carryList(m); if (!ids.length || (ui.incOk || {})[m] || myRole() === 'viewer') return '';
@@ -892,7 +900,7 @@ function vIngresos() {
   const m = ui.month, list = ordRows('incomes', incomesOf(m)), c = compute(m);
   const prevHas = store.incomes.some(i => i.m === prevMonth(m) && i.rep !== 'monthly');
   return `${list.length ? `<div class="segrow"><span class="sp"></span>${selBtn()}</div>` : ''}${list.length ? `<div class="card sum"><div class="duo">${PIDS().map(p => `<div>${dot(p)}<span class="who">${personName(p)}</span><div class="big">${amt2(c.tot[p])}</div></div>`).join('')}</div></div>` : ''}
-  ${carryBanner(m)}${VB(list.length, 'ingreso', ['ingreso', 'ingresos'])}${[...PIDS(), 'C'].map(p => ({ p, rows: list.filter(i => i.p === p) })).filter(g => g.rows.length).map(g => `<div class="igh">${g.p === 'C' ? bothC() : dot(g.p)}<b>${g.p === 'C' ? 'Ambos' : esc(personName(g.p))}</b><span class="sp"></span><span class="igt">${amt2(g.rows.reduce((a, i) => a + (i.amt || 0), 0))}</span></div><div class="${VC('ingreso')}" ${VA('ingreso')}>${g.rows.map(i => `<div class="vc">${li('inc-edit', i.id, '', esc(i.desc), `${i.rep === 'monthly' ? '🔁 todos los meses' : '1️⃣ una vez'}${i.counts ? '' : ' · no cuenta para repartir'}${curTag(i)}`, amt2(i.amt))}</div>`).join('')}</div>`).join('')}${list.length ? '' :
+  ${carryBanner(m)}${VB(list.length, 'ingreso', ['ingreso', 'ingresos'])}${[...PIDS(), 'C'].map(p => ({ p, rows: list.filter(i => i.p === p) })).filter(g => g.rows.length).map(g => `<div class="igh">${g.p === 'C' ? bothC() : dot(g.p)}<b>${g.p === 'C' ? 'Ambos' : esc(personName(g.p))}</b><span class="sp"></span><span class="igt">${amt2(g.rows.reduce((a, i) => a + (i.amt || 0), 0))}</span></div><div class="${VC('ingreso')}" ${VA('ingreso')}>${g.rows.map(i => `<div class="vc">${li('inc-edit', i.id, incIcon(i), esc(i.desc), `${i.rep === 'monthly' ? '🔁 todos los meses' : '1️⃣ una vez'}${i.counts ? '' : ' · no cuenta para repartir'}${curTag(i)}`, amt2(i.amt))}</div>`).join('')}</div>`).join('')}${list.length ? '' :
     empty('💵', 'Sin ingresos en ' + esc(mesLargo(m)), 'Cargá lo que cobra cada uno para calcular el reparto.', `<button class="btn" data-act="addinc">Agregar ingreso</button> <button class="btn sec" data-act="inc-imp" aria-label="Cargar recibo o comprobante" title="Cargar recibo o comprobante">📄</button>`)}
   ${(() => { const P = [...store.incomes, ...store.mine.filter(x => x.k === 'incomes' && !store.incomes.some(y => y.id === x.id))].filter(i => i.rep === 'monthly' && i.m <= m && (!i.to || i.to >= m) && (i.ps || []).includes(m)); return P.map(i => `<div class="mut sm incps">⏸ ${esc(i.desc)} en pausa este mes <button class="lnk" data-act="inc-resume" data-id="${esc(i.id)}">Reanudar</button></div>`).join(''); })()}
   ${myRole() !== 'viewer' ? '<button class="btn sec wide" data-act="inc-imp">📄 Cargar desde recibo o extracto</button>' : ''}
@@ -1039,13 +1047,13 @@ function incomeModal(id) {
     title: old ? 'Editar ingreso' : 'Nuevo ingreso',
     body: (old ? '' : '<button type="button" class="impmini" aria-label="Cargar recibo o comprobante" title="Cargar recibo o comprobante">📄</button>') + fld('¿De quién?', chips('p', [...pch(), ['C', bothC()]], it.p)) + fld('Concepto', inp('desc', it.desc, 'placeholder="Sueldo, aguinaldo, bono…"')) + curSel(it.cur, it.rate, curAmt(it), 'Monto') +
       freqHTML(rep0, 0, old ? [fqO('once'), fqO('monthly')] : [fqO('once'), fqO('monthly'), fqO('cuotas')], `<div data-sec="mo" class="${rep0 === 'monthly' ? '' : 'hid'}">${endSw(!!it.to, eOf(it.td, it.to))}<div class="hnt">Cada mes repite el monto del anterior. Si lo cambiás, vale desde este mes en adelante.</div><details class="par"><summary>⏸ Pausar meses</summary><div class="hnt">Los meses tildados no aparecen (ej: enero sin cobrar).</div>${pmList.map(x => sw('ps_' + x, pm0.includes(x), esc(mesLargo(x)))).join('')}</details></div><div class="hnt" data-sec="ev" ${rep0 === 'once' ? '' : 'hidden'}>Eventual: entra cuando pasa (ventas, changas, tandas). Cargá uno cada vez que entre plata, sin repetir nada.</div>`) +
-      sw('pv', pvOn(old), PVL) + fld('Fecha', `<input type="date" name="m" data-rangeto="to" value="${esc(dOf(it.md, it.m))}">`) + fileFld('rfile', it0.fid, 'Recibo o comprobante (opcional)') + incHist(it0) + sw('counts', it.counts !== false, 'Cuenta para repartir los gastos') + `<div class="hnt">Apagalo en ingresos únicos (aguinaldo, bono) si no querés que cambien el reparto.</div>`,
-    onOpen: el => { freqBind(el); curBind(el); const im = el.querySelector('.impmini'); if (im) im.addEventListener('click', () => impModal()); },
+      sw('pv', pvOn(old), PVL) + iconFld(it0) + fld('Fecha', `<input type="date" name="m" data-rangeto="to" value="${esc(dOf(it.md, it.m))}">`) + fileFld('rfile', it0.fid, 'Recibo o comprobante (opcional)') + incHist(it0) + sw('counts', it.counts !== false, 'Cuenta para repartir los gastos') + `<div class="hnt">Apagalo en ingresos únicos (aguinaldo, bono) si no querés que cambien el reparto.</div>`,
+    onOpen: el => { freqBind(el); curBind(el); const lg = el.querySelector('[name=ilogo]'); if (lg) { lg.addEventListener('change', async () => { const f = lg.files[0]; if (!f) return; el._nologo = false; el.querySelector('.ilp').innerHTML = `<img class="ilogo" src="${await logoOf(f)}" alt="">`; el.querySelector('[data-nologo]').hidden = false; }); el.querySelector('[data-nologo]').addEventListener('click', e => { el._nologo = true; el.querySelector('.ilp').innerHTML = ''; e.target.hidden = true; if (lg) lg.value = ''; }); } const im = el.querySelector('.impmini'); if (im) im.addEventListener('click', () => impModal()); },
     actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(it.desc, () => rmItem('incomes', it.id)) }, delGrp('incomes', it), {
       label: 'Guardar', fn: async el => {
         const amt0 = num(gv(el, 'amt')); if (!amt0) { toast('Poné un monto'); return false; } const cx = readCur(el); if (!cx) return false; const amt = Math.round(amt0 * cx.rate * 100) / 100, CP = { cur: cx.cur, rate: cx.rate, amt0 };
         if (el.querySelector('[name=rfile]') && el.querySelector('[name=rfile]').files[0]) { try { it0.fid = await saveFile(el, 'rfile', it0.fid || '', true); } catch (e) { toast(e.message || 'No se pudo guardar el archivo'); return false; } }
-        const rep = gc(el, 'rep') || 'once', desc = gv(el, 'desc').trim() || 'Ingreso', md0 = gv(el, 'm') || dOf(it.md, it.m), m0 = md0.slice(0, 7), base = { ...it0, p: gc(el, 'p') || 'A', counts: gb(el, 'counts') };
+        const rep = gc(el, 'rep') || 'once', desc = gv(el, 'desc').trim() || 'Ingreso', md0 = gv(el, 'm') || dOf(it.md, it.m), m0 = md0.slice(0, 7), base = { ...it0, p: gc(el, 'p') || 'A', counts: gb(el, 'counts'), ...(await iconRead(el, it0)) };
         if (rep === 'cuotas' && !old) { const q = readCuotas(el, amt), g = uid(); for (let k = 0; k < q.n; k++) saveItem('incomes', { ...base, id: uid(), grp: g, rep: 'once', desc: `${desc} (${k + 1}/${q.n})`, amt: q.per, ...CP, amt0: Math.round(q.per / cx.rate * 100) / 100, m: addM(m0, k), md: k ? '' : md0 }); return; }
         const td0 = rep === 'monthly' && gb(el, 'hasend') ? gv(el, 'to') : '';
         const ps = rep === 'monthly' ? pmList.filter(x => gb(el, 'ps_' + x)) : [];
@@ -2170,7 +2178,7 @@ const ACT = {
   addinc: () => incomeModal(), addfix: () => fixedModal(), addvar: () => varModal(), addpe: () => personModal(), addit: () => itemModal(),
   'inc-edit': t => incomeModal(t.dataset.id), 'fx-edit': t => (isAdmin() || has('fijo')) ? fixedModal(t.dataset.id) : fxPayModal(t.dataset.id), 'vr-edit': t => varModal(t.dataset.id), 'pe-edit': t => personModal(t.dataset.id), 'it-edit': t => itemModal(t.dataset.id), 'pe-det': t => personDetail(t.dataset.id),
   'inc-imp': () => impModal(),
-  'inc-carry': () => carryModal(),
+  'inc-carry': () => carryModal(), 'caja-c0': () => cajaC0(), 'caja-start': () => startModal(),
   'inc-resume': t => { const i = findIt('incomes', t.dataset.id); if (!i) return; const ps = (i.ps || []).filter(x => x !== ui.month), mn = store.mine.find(x => x.k === 'incomes' && x.id === i.id); if (mn) backend.mineSet({ ...mn, ps }); else backend.upsert('incomes', { ...i, ps }); },
   'inc-copy': () => store.incomes.filter(i => i.m === prevMonth(ui.month) && i.counts && i.rep !== 'monthly').forEach(i => backend.upsert('incomes', { ...i, id: uid(), m: ui.month })),
   help: t => help(t.dataset.k), detail: () => detailModal(),
@@ -2414,6 +2422,23 @@ function lockModal() {
     }].filter(Boolean)
   });
 }
+/* ===== Cajas: una por persona y una común. Saldo inicial + lo que sobra de cada mes (ingresos − fijos propios − aporte a lo común − gastos personales); la común suma los aportes y resta lo común gastado ===== */
+function cajaCalc(upTo) {
+  const st = S().start, ids = PIDS(); let m0 = st && st.m;
+  if (!m0) { const ms = [...incAll().map(i => i.m), ...store.vars.map(v => (v.date || '').slice(0, 7))].filter(x => /^\d{4}-\d\d$/.test(x)).sort(); m0 = ms[0]; }
+  if (!m0 || m0 > upTo) return { m0: m0 || upTo, rows: [], bal: Object.fromEntries([...ids, 'C'].map(i => [i, 0])), init: Object.fromEntries([...ids, 'C'].map(i => [i, 0])), mov: Object.fromEntries([...ids, 'C'].map(i => [i, 0])), set: !!(st && st.m) };
+  const init = Object.fromEntries(ids.map(i => [i, cOf(i).sb != null && cOf(i).sb !== '' ? +cOf(i).sb || 0 : (st && +st[i]) || 0])); init.C = +S().cajaC || 0;
+  const bal = { ...init }, rows = []; let x = m0, n = 0, mov = null;
+  while (x <= upTo && n++ < 120) { const k = compute(x); mov = Object.fromEntries(ids.map(i => [i, k.left[i]])); mov.C = ids.reduce((q, i) => q + k.ap[i], 0) + k.jointIn - k.Cfixed - k.spentCommonTot; [...ids, 'C'].forEach(i => { bal[i] += mov[i]; }); rows.push({ m: x, mov, bal: { ...bal } }); x = addM(x, 1); }
+  return { m0, rows, bal, init, mov: mov || {}, set: !!(st && st.m) };
+}
+function vCajas() {
+  const ids = PIDS(), K = cajaCalc(ui.month), ro = myRole() === 'viewer', all = [...ids, 'C'], tot = all.reduce((q, i) => q + (K.bal[i] || 0), 0);
+  const card = p => `<div class="cj"><div class="cjh">${p === 'C' ? '🤝' : dot(p)}<b>${p === 'C' ? 'Caja común' : esc(personName(p))}</b><span class="sp"></span>${p === 'C' && !ro ? '<button type="button" class="lnk" data-act="caja-c0" aria-label="Saldo inicial de la caja común">✏️</button>' : ''}</div><div class="cjb">${amt2(K.bal[p] || 0)}</div><div class="cjs mut"><span>Saldo inicial ${amt2(K.init[p] || 0)}</span><span>${(K.mov[p] || 0) >= 0 ? '＋' : '−'} ${amt2(Math.abs(K.mov[p] || 0))} en ${esc(mesLargo(ui.month))}</span></div></div>`;
+  const hist = K.rows.slice(-12).reverse().map(r => `<div class="ih"><span>${esc(mesTxt(r.m))}</span>${all.map(i => `<b class="cjn ${r.mov[i] < 0 ? 'neg' : ''}">${(r.mov[i] >= 0 ? '+' : '−') + amt2(Math.abs(r.mov[i]))}</b>`).join('')}</div>`).join('');
+  return `<div class="cjt">Saldo total <b>${amt2(tot)}</b></div>${K.set ? '' : `<div class="note">Contamos desde ${esc(mesTxt(K.m0))}, el primer mes con datos. ${ro ? '' : '<button type="button" class="lnk" data-act="caja-start">Poner saldo inicial de cada uno</button>'}</div>`}<div class="cjg">${all.map(card).join('')}</div>${K.rows.length ? `<details class="mini"><summary>Mes a mes</summary><div class="ihist"><div class="ih cjhd"><span></span>${all.map(i => `<b>${i === 'C' ? 'Común' : esc(personName(i))}</b>`).join('')}</div>${hist}</div></details>` : ''}<p class="mut sm">Cada caja = saldo inicial + lo que sobra cada mes. Los ingresos "no cuenta para repartir" no entran.</p>${ro ? '' : '<button type="button" class="btn sec wide" data-act="caja-start">🏁 Saldo inicial y cuentas</button>'}`;
+}
+function cajaC0() { openModal({ title: '✏️ Saldo inicial de la caja común', body: fld('Monto', numInp('c0', S().cajaC || '', '0'), 'Lo que ya había en la caja común antes de empezar a contar.'), actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, { label: 'Guardar', fn: el => { S().cajaC = num(gv(el, 'c0')) || 0; backend.saveSettings(); render(); } }] }); }
 function vServicios() { svcRefresh(); return `<div class="svtop"><h3 class="sub">Mis servicios</h3>${myRole() !== 'viewer' ? '<span class="svbtns"><button class="btn sm sec" data-svia aria-label="Cargar factura">🧾</button><button class="btn sm sec" data-svb="nt" aria-label="Avisos de servicios">🔔</button><button class="btn sm" data-act="svc-new">＋ Agregar</button></span>' : ''}</div>${svcsHTML()}`; }
 function tabsModal() {
   const ev = store.type === 'event', all = tabsFor0(ev).filter(x => x[0] !== 'mas'), hid = ui.tabH || [];
