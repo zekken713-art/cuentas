@@ -89,9 +89,9 @@ function rangeTxt(f, t) {
   if (wholeMonths(f, t)) { const a = MESC[+f.slice(5, 7) - 1], b = MESC[+t.slice(5, 7) - 1], ya = f.slice(0, 4), yb = t.slice(0, 4); return f.slice(0, 7) === t.slice(0, 7) ? `${a} ${ya}` : ya === yb ? `${a} – ${b} ${ya}` : `${a} ${ya} – ${b} ${yb}`; }
   return `${dShort(f)} – ${dShort(t)}`;
 }
-function calPop({ from, to, range, title }) {
+function calPop({ from, to, range, title, month }) {
   return new Promise(res => {
-    let f = from || '', t = range ? (to || '') : '', mode = range && (!f || wholeMonths(f, t)) ? 'm' : 'd', ym = (f || todayStr()).slice(0, 7), yr = +ym.slice(0, 4), pk = 0;
+    let f = from || '', t = range ? (to || '') : '', mode = month || (range && (!f || wholeMonths(f, t))) ? 'm' : 'd', ym = (f || todayStr()).slice(0, 7), yr = +ym.slice(0, 4), pk = 0;
     const ov = document.createElement('div'); ov.className = 'ov top2 calov'; document.body.appendChild(ov);
     const done = v => { ov.remove(); res(v); };
     const draw = () => {
@@ -105,7 +105,7 @@ function calPop({ from, to, range, title }) {
         for (let d = 1; d <= n; d++) { const k = ymd(y, m, d), on = k === f || k === t, inr = f && t && k > f && k < t; g += `<button type="button" class="${on ? 'on' : inr ? 'inr' : ''}${k === td ? ' td' : ''}" data-cd="${k}">${d}</button>`; }
         body = `<div class="calh"><button type="button" data-cn="-1">‹</button><b>${MESL[m - 1]} ${y}</b><button type="button" data-cn="1">›</button></div><div class="cald">${g}</div>`;
       }
-      const hint = range ? (f && !t && pk === 1 ? `Tocá ${mode === 'm' ? 'el mes' : 'el día'} final` : f ? rangeTxt(f, t) : `Tocá ${mode === 'm' ? 'el mes' : 'el día'} de inicio`) : (f ? dShort(f) : 'Tocá un día');
+      const hint = month ? 'Tocá el mes' : range ? (f && !t && pk === 1 ? `Tocá ${mode === 'm' ? 'el mes' : 'el día'} final` : f ? rangeTxt(f, t) : `Tocá ${mode === 'm' ? 'el mes' : 'el día'} de inicio`) : (f ? dShort(f) : 'Tocá un día');
       ov.innerHTML = `<div class="sheet calsh"><div class="sh-h"><h2>${title || '📅'}</h2>${range ? `<button type="button" class="calmode" data-cmode aria-label="${mode === 'm' ? 'Elegir días exactos' : 'Elegir por meses'}" title="${mode === 'm' ? 'Elegir días exactos' : 'Elegir por meses'}">${mode === 'm' ? '✏️' : '🗓️'}</button>` : ''}<button class="x" data-cx>✕</button></div><div class="sh-b">${body}<div class="calf"><span class="calhint">${esc(hint)}</span>${range && f ? '<button type="button" class="chip" data-cnofin>∞ Sin fin</button>' : ''}<button type="button" class="btn" data-cok ${f ? '' : 'disabled'}>Listo</button></div></div></div>`;
     };
     ov.addEventListener('click', e => {
@@ -114,7 +114,7 @@ function calPop({ from, to, range, title }) {
       if (e.target.closest('[data-cmode]')) { mode = mode === 'm' ? 'd' : 'm'; if (f) { ym = f.slice(0, 7); yr = +ym.slice(0, 4); } return draw(); }
       if (e.target.closest('[data-cnofin]')) { t = ''; return done({ from: f, to: '' }); }
       if (e.target.closest('[data-cok]')) return done({ from: f, to: t });
-      const cm = e.target.closest('[data-cm]'); if (cm) { const k = cm.dataset.cm; if (pk === 1 && f) { const fm = f.slice(0, 7); if (k < fm) { t = eom(fm); f = k + '-01'; } else t = eom(k); pk = 0; } else { f = k + '-01'; t = ''; pk = 1; } return draw(); }
+      const cm = e.target.closest('[data-cm]'); if (cm) { const k = cm.dataset.cm; if (month) return done({ from: k + '-01', to: '' }); if (pk === 1 && f) { const fm = f.slice(0, 7); if (k < fm) { t = eom(fm); f = k + '-01'; } else t = eom(k); pk = 0; } else { f = k + '-01'; t = ''; pk = 1; } return draw(); }
       const cd = e.target.closest('[data-cd]'); if (cd) { const k = cd.dataset.cd; if (!range) { f = k; return done({ from: f, to: '' }); } if (pk === 1 && f) { if (k < f) { t = f; f = k; } else t = k; pk = 0; } else { f = k; t = ''; pk = 1; } return draw(); }
     });
     draw();
@@ -957,47 +957,80 @@ async function hardReload() {
   try { const rs = (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) ? await navigator.serviceWorker.getRegistrations() : []; await Promise.all(rs.map(r => r.update().catch(() => { }))); if (window.caches) for (const k of await caches.keys()) await caches.delete(k); } catch (e) { console.error(e); }
   location.reload();
 }
-function impModal() {
+const nkey = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const incAll = () => store.incomes.concat((store.mine || []).filter(y => y.k === 'incomes' && !store.incomes.some(z => z.id === y.id)));
+const mesTxt = m => m && /^\d{4}-\d\d$/.test(m) ? MESC[+m.slice(5) - 1] + ' ' + m.slice(0, 4) : 'Elegir mes';
+async function saveFileObj(f) { const o = await processFile(f), id = uid(); await backend.putFile(id, o, true); return id; }
+/* Cada recibo queda como el cobro de ese mes de su concepto (un "hilo" por concepto): si el mes ya estaba, se actualiza; los otros meses no se tocan */
+async function impApply(sel) {
+  const fids = new Map(), streams = new Map(), once = [];
+  for (const x of [...sel].sort((a, b) => (a.per || '').localeCompare(b.per || ''))) {
+    let fid = ''; if (x.file) { if (!fids.has(x.file)) { try { fids.set(x.file, await saveFileObj(x.file)); } catch (e) { console.error(e); fids.set(x.file, ''); toast('⚠️ Un archivo NO se guardó: ' + (e.message || 'error') + '. Abrí el ingreso y adjuntalo.', 7000); } } fid = fids.get(x.file); }
+    const p = x.p || 'A', M = x.per || (x.date || '').slice(0, 7) || ui.month, md = x.date || M + '-01';
+    if (x.kind !== 'recibo') { once.push({ id: uid(), p, desc: x.desc, amt: x.amt, counts: true, rep: 'once', m: M, md, ...(fid ? { fid } : {}) }); continue; }
+    const k = p + '|' + nkey(x.desc); let S = streams.get(k);
+    if (!S) { const ex = incAll().find(i => i.rep === 'monthly' && i.p === p && nkey(i.desc) === nkey(x.desc)); S = ex ? { ...ex, ov: { ...(ex.ov || {}) }, cob: { ...(ex.cob || {}) } } : { id: uid(), p, desc: x.desc, amt: x.amt, counts: true, rep: 'monthly', m: M, md: M + '-01', ov: {}, cob: {} }; streams.set(k, S); }
+    S.ov[M] = x.amt; S.cob[M] = { amt: x.amt, md, ...(fid ? { fid } : {}) }; if (M < S.m) { S.m = M; S.md = M + '-01'; }
+  }
+  const cut = addM(todayStr().slice(0, 7), -2);
+  streams.forEach(S => { const ks = Object.keys(S.cob).sort(), last = ks[ks.length - 1], lf = (S.cob[last] || {}).fid; if (lf) S.fid = lf; if (last < cut && !(S.to && S.to > last)) { S.to = last; S.td = eom(last); } else if (last >= cut) { delete S.to; delete S.td; } saveItem('incomes', S); });
+  once.forEach(o => saveItem('incomes', o));
+  return streams.size + once.length;
+}
+/* pre: { items:[{desc,amt,date,from,period,kind,file}], done } cuando ya vienen leídos (varios recibos juntos); sin pre: se elige el archivo acá */
+function impModal(pre) {
+  const ai = aiReady(), acc = ai ? '.csv,.txt,.xls,.xlsx' : 'image/*,application/pdf,.pdf,.csv,.txt,.xls,.xlsx';
   openModal({
     title: '📄 Cargar desde recibo o extracto',
-    body: `<p class="mut sm">Elegí una foto, un PDF, un CSV o un Excel (del celu o de la compu). Si la IA está activada la lee Google; si no, se lee en tu celu. Antes de guardar, ves lo que encontró.</p><label class="sbtn wide imp-pick">📎 Elegir archivo<input type="file" name="impf" accept="image/*,application/pdf,.pdf,.csv,.txt,.xls,.xlsx" hidden></label><div class="impst mut sm"></div><div class="impl"></div>`,
+    body: pre ? `<div class="impst mut sm"></div><div class="impl"></div>` : `<p class="mut sm">Elegí fotos, PDF, CSV o Excel. Antes de guardar ves lo que encontró: concepto, mes y monto.</p>${ai ? '<button type="button" class="sbtn wide" data-impai>🤖 Recibos y comprobantes: foto o PDF, varios juntos</button>' : ''}<label class="sbtn wide imp-pick">${ai ? '📊 CSV o Excel del banco' : '📎 Elegir archivos'}<input type="file" name="impf" accept="${acc}" multiple hidden></label><div class="impst mut sm"></div><div class="impl"></div>`,
     onOpen: el => {
-      const box = el.querySelector('.impst'), lst = el.querySelector('.impl'); let items = [], kind = '';
-      let askD = null;
-      const nk = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(), mem = () => (ui.impc || {});
-      const prep = () => items.forEach(x => { if (x._p) return; x._p = 1; const fr = String(x.from || '').trim(); x.key = nk(kind === 'recibo' ? fr : (fr || x.desc)); const m = x.key && mem()[x.key]; x.desc = m || (kind === 'recibo' ? (fr ? 'Sueldo ' + fr : '') : (fr || x.desc || '')); });
-      const draw = () => { prep(); if (askD !== null && !items.length) { lst.innerHTML = '<div class="hnt">Leí el recibo pero no pude identificar con seguridad el sueldo neto. Escribí el monto que dice “neto” o “saldo neto”:</div>' + fld('Sueldo neto', numInp('manual', '', '0')) + (askD ? `<div class="hnt">Fecha encontrada: ${esc(askD)}</div>` : '') + sw('rep', true, 'Repetir todos los meses (fijo)') + fld('¿De quién?', chips('p', pch(), 'A')); return; } lst.innerHTML = items.length ? `<div class="hnt">${kind === 'recibo' ? 'Recibo de sueldo' : kind === 'comprobante' ? 'Comprobante: revisá el monto y la fecha' : 'Movimientos que entraron'}: tildá lo que querés cargar.</div>` + items.map((x, i) => `<div class="impr ${x.dup ? 'dup' : ''}"><label class="sw"><input type="checkbox" data-i="${i}" ${x.on && !x.dup ? 'checked' : ''} ${x.dup ? 'disabled' : ''}><span class="knob"></span><span><b>${fm2(x.amt)}</b><small class="mut"> ${esc(x.date || 'sin fecha')}${x.dup ? ' · ya cargado' : ''}</small></span></label><input type="text" class="impc ${x.desc ? '' : 'need'}" data-ic="${i}" value="${esc(x.desc)}" placeholder="¿Qué ingreso es? Ej: Sueldo Redconar, Jake" autocomplete="off"></div>`).join('') + (kind === 'recibo' ? sw('rep', true, 'Repetir todos los meses (fijo)') : '') + fld('¿De quién?', chips('p', pch(), 'A')) : ''; };
-      el.querySelector('[name=impf]').addEventListener('change', async e => {
-        const f = e.target.files[0]; if (!f) return; box.textContent = 'Leyendo…'; lst.innerHTML = '';
-        const dupOf = x => store.incomes.concat(store.mine.filter(y => y.k === 'incomes')).some(y => Math.abs((y.amt || 0) - x.amt) < 1 && (x.date ? (y.md || y.m + '-01').slice(0, 7) === x.date.slice(0, 7) : y.m === ui.month));
-        if (aiReady()) {
-          let a = null; box.textContent = '🤖 Leyendo… (puede tardar hasta 1 minuto)'; try { a = await readWithAI(f, 'ingreso'); } catch (err) { console.error(err); }
-          if (a && a.ok && (a.items || []).some(x => x.amt > 0)) {
-            kind = a.kind; askD = null; items = a.items.filter(x => x.amt > 0).map(x => ({ desc: x.desc || (kind === 'recibo' ? 'Sueldo' : 'Ingreso'), amt: x.amt, date: x.date || '', from: x.from || '', on: true })).map(x => ({ ...x, dup: dupOf(x) }));
-            let chk = ''; if (isPdfF(f) || /\.(csv|txt)$/i.test(f.name || '')) { try { const l = parseIncome(await fileText(f)); const la = (l.items[0] || {}).amt; if (la && items[0] && Math.abs(la - items[0].amt) > 0.5) chk = ` Mi otra lectura dio ${fm2(la)}: revisalo.`; } catch (err) { } }
-            box.textContent = `Leído con IA: ${items.length} ${items.length === 1 ? 'movimiento' : 'movimientos'}.` + chk; draw(); return;
-          }
-        }
-        try { const t = await fileText(f, p => { box.textContent = 'Leyendo… ' + p + '%'; }), r = parseIncome(t); kind = r.kind; askD = r.kind === 'recibo' && r.ask ? (r.date || '') : null; items = r.items.map(x => ({ ...x, dup: store.incomes.concat(store.mine.filter(y => y.k === 'incomes')).some(y => Math.abs((y.amt || 0) - x.amt) < 1 && (x.date ? (y.md || y.m + '-01').slice(0, 7) === x.date.slice(0, 7) : y.m === ui.month)) }));
-          box.textContent = askD !== null && !items.length ? 'Leí el recibo, pero falta un dato.' : items.length ? `Encontré ${items.length} ${items.length === 1 ? 'movimiento' : 'movimientos'}.` : 'No encontré montos. Probá con otra foto más nítida, o cargalo a mano.'; draw(); } catch (err) { console.error(err); box.textContent = 'No pude leer el archivo. Cargalo a mano o probá con una foto.'; }
+      const box = el.querySelector('.impst'), lst = el.querySelector('.impl'); let items = [], askD = null, tot = 0;
+      const mem = () => (ui.impc || {}), ppl = PIDS();
+      const prep = () => items.forEach(x => {
+        if (x._p) return; x._p = 1; const fr = String(x.from || '').trim(), rec = x.kind === 'recibo'; x.key = nkey(rec ? fr : (fr || x.desc)); const m = x.key && mem()[x.key], md = m && (m.d || m);
+        x.desc = md || (rec ? (fr ? 'Sueldo ' + fr : '') : (fr || x.desc || '')); x.p = (m && m.p) || x.p || 'A'; x.per = x.per || (x.period && /^\d{4}-\d\d$/.test(x.period) ? x.period : '') || (x.date || '').slice(0, 7) || ui.month; x.on = x.on !== false;
+        flag(x);
       });
+      const flag = x => { const rec = x.kind === 'recibo', S = rec && incAll().find(i => i.rep === 'monthly' && i.p === x.p && nkey(i.desc) === nkey(x.desc)), c = S && (S.cob || {})[x.per];
+        if (rec) { x.upd = !!c; x.dup = !!(c && Math.abs(c.amt - x.amt) < .5 && c.fid); } else x.dup = incAll().some(y => Math.abs((y.amt || 0) - x.amt) < 1 && (y.md || y.m + '-01').slice(0, 7) === x.per); };
+      const draw = () => {
+        prep();
+        if (askD !== null && !items.length) { lst.innerHTML = '<div class="hnt">Leí el recibo pero no pude identificar con seguridad el sueldo neto. Escribí el monto que dice “neto” o “saldo neto”:</div>' + fld('Concepto', inp('mdesc', '', 'placeholder="Ej: Sueldo Redconar, Jake"')) + fld('Sueldo neto', numInp('manual', '', '0')) + (askD ? `<div class="hnt">Fecha encontrada: ${esc(askD)}</div>` : ''); return; }
+        lst.innerHTML = items.length ? `<div class="hnt">${items.length} para revisar: tildá lo que querés cargar.</div>` + items.map((x, i) => `<div class="impr ${x.dup ? 'dup' : ''}"><label class="sw"><input type="checkbox" data-i="${i}" ${x.on && !x.dup ? 'checked' : ''} ${x.dup ? 'disabled' : ''}><span class="knob"></span><span><b>${fm2(x.amt)}</b><small class="mut"> ${x.dup ? 'ya cargado' : x.upd ? 'actualiza ese mes' : esc(x.date || '')}</small></span></label><input type="text" class="impc ${x.desc ? '' : 'need'}" data-ic="${i}" value="${esc(x.desc)}" placeholder="¿Qué ingreso es? Ej: Sueldo Redconar, Jake" autocomplete="off"><div class="improw"><button type="button" class="datebtn impm" data-im="${i}"><span>📅</span><b>${esc(mesTxt(x.per))}</b></button>${ppl.length > 1 ? `<select class="impp" data-ip="${i}" aria-label="De quién">${ppl.map(q => `<option value="${q}" ${q === x.p ? 'selected' : ''}>${esc(personName(q))}</option>`).join('')}</select>` : ''}</div></div>`).join('') : '';
+      };
+      const addAll = async files => {
+        box.textContent = 'Leyendo…'; lst.innerHTML = ''; items = []; askD = null; tot = files.length; let sinMonto = 0, n = 0;
+        for (const f of files) {
+          n++; box.textContent = `Leyendo ${n} de ${tot}…` + (aiReady() && !/\.(csv|txt|xlsx?)$/i.test(f.name || '') ? ' (la IA puede tardar)' : '');
+          let got = null;
+          if (aiReady() && !/\.(csv|txt|xlsx?)$/i.test(f.name || '')) { let a = null; try { a = await readWithAI(f, 'ingreso'); } catch (err) { console.error(err); } if (a && a.ok && (a.items || []).some(x => x.amt > 0)) got = a.items.filter(x => x.amt > 0).map(x => ({ desc: x.desc || '', amt: x.amt, date: x.date || '', from: x.from || '', period: x.periodo || '', kind: a.kind, file: f })); }
+          if (!got) { try { const t = await fileText(f), r = parseIncome(t); if (r.kind === 'recibo' && r.ask && !r.items.length) { sinMonto++; if (files.length === 1) askD = r.date || ''; } else got = r.items.map(x => ({ ...x, kind: r.kind, file: f })); } catch (err) { console.error(err); sinMonto++; } }
+          if (got) items.push(...got);
+        }
+        box.textContent = items.length ? `Encontré ${items.length} ${items.length === 1 ? 'movimiento' : 'movimientos'}.` + (sinMonto ? ` ${sinMonto} archivo(s) sin monto claro: cargalos aparte.` : '') : askD !== null ? 'Leí el recibo, pero falta un dato.' : 'No encontré montos. Probá con otra foto más nítida, o cargalo a mano.'; draw();
+      };
+      if (pre) { items = pre.items.map(x => ({ ...x })); box.textContent = `${items.length} para revisar.`; draw(); }
+      const fi = el.querySelector('[name=impf]'); if (fi) fi.addEventListener('change', e => { const F = [...e.target.files]; if (F.length) addAll(F); });
+      const ab = el.querySelector('[data-impai]'); if (ab) ab.addEventListener('click', () => { closeModal(); setTimeout(() => ia.open({ t: 'ingreso' }), 0); });
       lst.addEventListener('input', e => { const c = e.target.closest('[data-ic]'); if (c) { items[+c.dataset.ic].desc = c.value; c.classList.toggle('need', !c.value.trim()); } });
-      lst.addEventListener('change', e => { const c = e.target.closest('[data-i]'); if (c) items[+c.dataset.i].on = c.checked; });
-      el._imp = () => { el._askD = askD || ''; return { items, kind }; };
+      lst.addEventListener('change', e => { const c = e.target.closest('[data-i]'); if (c) items[+c.dataset.i].on = c.checked; const q = e.target.closest('[data-ip]'); if (q) items[+q.dataset.ip].p = q.value; });
+      lst.addEventListener('click', async e => { const b = e.target.closest('[data-im]'); if (!b) return; const x = items[+b.dataset.im], r = await calPop({ from: x.per + '-01', month: true, title: 'Mes que se paga' }); if (r) { x.per = r.from.slice(0, 7); flag(x); draw(); } });
+      el._imp = () => ({ items, askD: askD || '' });
     },
     actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, {
       label: 'Cargar', fn: async el => {
-        const { items, kind } = el._imp(); let sel = items.filter(x => x.on && !x.dup); const mn = el.querySelector('[name=manual]'); if (mn && !sel.length) { const v = AR(mn.value); if (!(v > 0)) { toast('Escribí el monto'); return false; } sel = [{ desc: 'Sueldo', amt: v, date: (el._askD || ''), on: true }]; } if (!sel.length) { toast('Tildá al menos uno'); return false; }
+        const { items, askD } = el._imp(); let sel = items.filter(x => x.on && !x.dup); const mn = el.querySelector('[name=manual]');
+        if (mn && !sel.length) { const v = AR(mn.value), d = gv(el, 'mdesc').trim(); if (!(v > 0)) { toast('Escribí el monto'); return false; } if (!d) { toast('Escribí qué ingreso es'); return false; } sel = [{ desc: d, amt: v, date: askD, per: (askD || ui.month + '-01').slice(0, 7), kind: 'recibo', p: 'A', file: (el.querySelector('[name=impf]').files || [])[0] }]; }
+        if (!sel.length) { toast('Tildá al menos uno'); return false; }
         if (sel.some(x => !String(x.desc || '').trim())) { toast('Escribí qué ingreso es (ej. Sueldo Redconar, Jake)'); return false; }
-        { const im = { ...(ui.impc || {}) }; sel.forEach(x => { if (x.key) im[x.key] = x.desc.trim(); }); ui.impc = im; setUI(); }
-        const p = gc(el, 'p') || 'A', mo = kind === 'recibo' && gb(el, 'rep'); window.__pvEl = null;
-        let fid = ''; try { fid = await saveFile(el, 'impf', '', true); } catch (e) { console.error(e); toast('⚠️ El monto se cargó, pero el archivo NO se guardó: ' + (e.message || 'error') + '. Abrí el ingreso y adjuntalo.', 7000); }
-        sel.forEach(x => { const md = x.date || ui.month + '-01'; saveItem('incomes', { id: uid(), p, desc: x.desc, amt: x.amt, counts: true, rep: mo ? 'monthly' : 'once', m: md.slice(0, 7), md, ...(fid ? { fid } : {}) }); });
-        toast(sel.length + (sel.length === 1 ? ' ingreso cargado' : ' ingresos cargados'));
+        { const im = { ...(ui.impc || {}) }; sel.forEach(x => { if (x.key) im[x.key] = { d: x.desc.trim(), p: x.p || 'A' }; }); ui.impc = im; setUI(); }
+        window.__pvEl = null; toast('Guardando…', 4000); const n = await impApply(sel);
+        toast(n + (n === 1 ? ' ingreso cargado' : ' ingresos cargados')); if (pre && pre.done) pre.done();
       }
     }]
   });
 }
+const incHist = it => { const K = Object.keys(it.cob || {}).sort().reverse(); return K.length ? `<div class="fld"><label>Historial de cobros</label><div class="ihist">${K.map(k => { const c = it.cob[k]; return `<div class="ih"><span>${esc(mesTxt(k))}</span><b>${amt2(c.amt)}</b>${c.fid ? `<button type="button" class="lnk" data-view="${esc(c.fid)}">📄</button>` : '<span></span>'}</div>`; }).join('')}</div></div>` : ''; };
 function incomeModal(id) {
   const old = findIt('incomes', id), it0 = old || { id: uid(), m: ui.month, p: 'A', desc: '', amt: '', counts: true, rep: 'once' };
   const it = old && old.rep === 'monthly' && old.ov ? { ...it0, amt: ovAmt(it0, ui.month), amt0: undefined } : it0, shown = it.amt, pm0 = it0.ps || [];
@@ -1006,7 +1039,7 @@ function incomeModal(id) {
     title: old ? 'Editar ingreso' : 'Nuevo ingreso',
     body: (old ? '' : '<button type="button" class="impmini" aria-label="Cargar recibo o comprobante" title="Cargar recibo o comprobante">📄</button>') + fld('¿De quién?', chips('p', [...pch(), ['C', bothC()]], it.p)) + fld('Concepto', inp('desc', it.desc, 'placeholder="Sueldo, aguinaldo, bono…"')) + curSel(it.cur, it.rate, curAmt(it), 'Monto') +
       freqHTML(rep0, 0, old ? [fqO('once'), fqO('monthly')] : [fqO('once'), fqO('monthly'), fqO('cuotas')], `<div data-sec="mo" class="${rep0 === 'monthly' ? '' : 'hid'}">${endSw(!!it.to, eOf(it.td, it.to))}<div class="hnt">Cada mes repite el monto del anterior. Si lo cambiás, vale desde este mes en adelante.</div><details class="par"><summary>⏸ Pausar meses</summary><div class="hnt">Los meses tildados no aparecen (ej: enero sin cobrar).</div>${pmList.map(x => sw('ps_' + x, pm0.includes(x), esc(mesLargo(x)))).join('')}</details></div><div class="hnt" data-sec="ev" ${rep0 === 'once' ? '' : 'hidden'}>Eventual: entra cuando pasa (ventas, changas, tandas). Cargá uno cada vez que entre plata, sin repetir nada.</div>`) +
-      sw('pv', pvOn(old), PVL) + fld('Fecha', `<input type="date" name="m" data-rangeto="to" value="${esc(dOf(it.md, it.m))}">`) + fileFld('rfile', it0.fid, 'Recibo o comprobante (opcional)') + sw('counts', it.counts !== false, 'Cuenta para repartir los gastos') + `<div class="hnt">Apagalo en ingresos únicos (aguinaldo, bono) si no querés que cambien el reparto.</div>`,
+      sw('pv', pvOn(old), PVL) + fld('Fecha', `<input type="date" name="m" data-rangeto="to" value="${esc(dOf(it.md, it.m))}">`) + fileFld('rfile', it0.fid, 'Recibo o comprobante (opcional)') + incHist(it0) + sw('counts', it.counts !== false, 'Cuenta para repartir los gastos') + `<div class="hnt">Apagalo en ingresos únicos (aguinaldo, bono) si no querés que cambien el reparto.</div>`,
     onOpen: el => { freqBind(el); curBind(el); const im = el.querySelector('.impmini'); if (im) im.addEventListener('click', () => impModal()); },
     actions: [old && { label: 'Borrar', cls: 'danger', fn: () => askDel(it.desc, () => rmItem('incomes', it.id)) }, delGrp('incomes', it), {
       label: 'Guardar', fn: async el => {
@@ -2336,10 +2369,11 @@ const svcOf = r => store.mine.filter(x => x.k === 'svcs' && r.prov && x.prov ===
 const ia = initIA({
   provId: n => { const k = String(n || '').toLowerCase().trim(); if (!k) return null; const p = SVC_PROV.find(q => !/^otr/i.test(q[2]) && (k.includes(q[2].toLowerCase()) || q[2].toLowerCase().includes(k))); return p ? p[0] : null; },
   openModal, closeModal, toast, esc, uid, fmt, ocr: async (f, pc) => ocrTicket(isPdfF(f) ? f : await smallImg(f, 2600).catch(() => f), pc), parseTicket, aiOn: () => precios.aiOn(), bridge: () => precios.bridge(), storeId: n => (n && findStore(n)) || precios.storeLike(n), queue: (b, ids, n) => backend && backend.iaQueue && backend.iaQueue(b, ids, n), queueDone: b => backend && backend.iaDone && backend.iaDone(b),
-  notif: { on: () => !window.Notification || (!!(ui.nt || {}).on && Notification.permission === 'granted'), ask: () => ntModal('') },
+  notif: { on: () => !window.Notification || (!!(ui.nt || {}).on && Notification.permission === 'granted'), ask: () => ntModal(''), enable: async () => { try { if (!window.Notification) return false; let pm = Notification.permission; if (pm !== 'granted') pm = await Notification.requestPermission(); if (pm !== 'granted') return false; const N = ui.nt || {}, cats = { ...(N.cats || {}) }; cats.ia = { ...(cats.ia || {}), on: true }; ui.nt = { ...N, on: true, cats }; setUI(); ntSoon(200); return true; } catch (e) { return false; } } },
   who: () => session.mode === 'app' || (backend && backend.demo) ? myMail() + ':' + (store.activeId || store.type) : '', storeName: s => (precios.storeAny(s) || {}).name || 'Ticket', readBill: svcScan, billPdf: true,
   svcName: r => { const x = svcHit(r), p = SVC_PROV.find(q => q[0] === r.prov); return [p && p[2], x && x.label].filter(Boolean).join(' · '); },
   review: {
+    ingreso: g => impModal({ items: g.res.flatMap((r, k) => (r.items || []).filter(x => x.amt > 0).map(x => ({ desc: '', amt: x.amt, date: x.date || '', from: x.from || '', period: x.periodo || '', kind: r.kind, file: (g.files || [])[k] }))), done: g.done }),
     ticket: g => compras.buy('', null, !!g.o.stock, g), ofertas: g => precios.loadOffers(null, g), lista: g => precios.loadList(null, g), stock: g => precios.loadList(null, g),
     factura: g => { const r = g.res[0], x = svcHit(r), bill = id => svcBillModal(id, '', { ...r, done: g.done }); if (x) bill(x.id); else { toast('Ese servicio no está cargado: revisalo y guardalo'); svcModal('', { ...r, done: bill }); } }
   }

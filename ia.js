@@ -27,8 +27,8 @@ export function inOrder(F) {
 }
 // Archivos de la misma tanda: los del mismo ticket y los del mismo comercio van juntos
 export function group(R) {
-  const near = (a, b) => !a || !b || alike(a, b) > .6, out = []; for (const r of R) {
-    const g = out.find(x => x.kind === r.kind && (r.kind === 'stock' || (r.kind === 'ticket' ? x.res.every(y => (!y.store || !r.res.store || y.store === r.res.store) && near(y.shop, r.res.shop) && (!y.date || !r.res.date || y.date === r.res.date) && !(y.total > 0 && r.res.total > 0 && Math.abs(y.total - r.res.total) > 1)) : r.kind === 'ofertas' || r.kind === 'lista' ? x.res.every(y => near(y.store, r.res.store)) : r.kind === 'ingreso')));
+  const near = (a, b) => !a || !b || alike(a, b) > .6, out = []; for (const r of R) {   // un tramo de ticket sin comercio sigue al ticket anterior: su "total" puede ser el de un renglón
+    const g = [...out].reverse().find(x => x.kind === r.kind && (r.kind === 'stock' || (r.kind === 'ticket' ? x.res.every(y => (!y.store || !r.res.store || y.store === r.res.store) && near(y.shop, r.res.shop) && (!y.date || !r.res.date || y.date === r.res.date) && !(y.shop && r.res.shop && y.total > 0 && r.res.total > 0 && Math.abs(y.total - r.res.total) > 1)) : r.kind === 'ofertas' || r.kind === 'lista' ? x.res.every(y => near(y.store, r.res.store)) : r.kind === 'ingreso')));
     if (g) { g.res.push(r.res); g.ids.push(r.id); } else out.push({ kind: r.kind, res: [r.res], ids: [r.id] });
   } return out;
 }
@@ -47,10 +47,10 @@ export function billOf(b, provId) {
   const a = exact(t('importe2')), d = ymd(t('vence2')); if (a && d && d > o.due) Object.assign(o, { amt2: a, due2: d }); Object.keys(o).forEach(k => { if (!o[k]) delete o[k]; }); return o;
 }
 let CTX = null;
-const val = x => String(x == null ? '' : x).trim() || null, incomeOf = o => ({ ok: true, kind: o.kind, items: (o.items || []).map(x => ({ desc: val(x.desc), amt: exact(x.amt), date: day(x.date) || null, from: val(x.from) })), neto_texto: val(o.neto), nota: val(o.nota) });
+const val = x => String(x == null ? '' : x).trim() || null, incomeOf = o => ({ ok: true, kind: o.kind, items: (o.items || []).map(x => ({ desc: val(x.desc), amt: exact(x.amt), date: day(x.date) || null, periodo: /^20\d\d-(0[1-9]|1[0-2])$/.test(x.periodo || '') ? x.periodo : null, from: val(x.from) })), neto_texto: val(o.neto), nota: val(o.nota) });
 // Lee un archivo suelto por Google, con la app abierta. Lo usan los formularios de app.js.
 // kind 'factura' → { ok, kind, prov (id de la app o ''), prov_nombre, ref, cpe, titular, direccion, importe, vence, importe2, vence2, nota }
-//      'ingreso' → { ok, kind: 'recibo'|'comprobante', items: [{ desc, amt, date, from }], neto_texto, nota }
+//      'ingreso' → { ok, kind: 'recibo'|'comprobante', items: [{ desc, amt, date, periodo ('AAAA-MM'), from }], neto_texto, nota }
 //      'gasto'   → { ok, kind: 'ticket'|'comprobante', amt, date, shop, desc, rubro, monto_texto, nota }
 //      'ticket'  → { ok, kind: 'ticket', store, shop, date, total, lines }
 // Lo que no figura o no es seguro viene en null. Si no se pudo: { ok: false, why: 'off'|'otro' (no es lo que se pidió)|'archivo'|'limite'|'tiempo'|'red' }
