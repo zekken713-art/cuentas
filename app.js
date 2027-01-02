@@ -633,8 +633,8 @@ const myDefCol = () => { const p = PIDS().find(i => emailOf(i) && String(emailOf
 function meModal() {
   let pic = lsGet('cuentas-avatar', '');
   const el = openModal({
-    title: 'Mi perfil', body: `<div class="mepic" data-pv></div><div class="cshot"><label class="btn sec">📷 Subir foto<input type="file" accept="image/*" data-pic></label><button type="button" class="btn sec" data-nopic>Usar la de Google</button></div>` + fld('¿Cómo querés que te diga?', inp('myname', lsGet('cuentas-myname', ''), `placeholder="${esc(userName())}"`), 'Es el nombre que ves en “Hola …”. Se guarda en tu cuenta.') + `<div class="two">${fld('Teléfono', `<input type="tel" inputmode="tel" name="mytel" value="${esc(((lsGet('cuentas-contact', null) || (store.contacts || {})[session.email] || {}).tel) || '')}" placeholder="11 5555 5555">`)}${fld('Cumpleaños', `<input type="date" name="mybday" value="${esc(((lsGet('cuentas-contact', null) || (store.contacts || {})[session.email] || {}).bday) || '')}">`)}</div>${fld('Mi color', `<input type="color" name="mycol" value="${esc(((store.contacts || {})[session.email] || {}).col || myDefCol())}">`)}${fld('Mi saldo inicial (si se cuenta desde una fecha)', numInp('mysb', ((store.contacts || {})[session.email] || {}).sb ?? '', '0'))}<p class="mut sm">Teléfono y cumpleaños los ven las personas de este perfil: sirven para avisarles y saludarte el día de tu cumple.</p>`,
-    actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, { label: 'Guardar', fn: e2 => { lsSet('cuentas-myname', gv(e2, 'myname').trim()); lsSet('cuentas-avatar', pic); const ct = { tel: gv(e2, 'mytel').trim(), bday: gv(e2, 'mybday'), pic, nm: gv(e2, 'myname').trim(), col: gv(e2, 'mycol') === myDefCol() && !((store.contacts || {})[session.email] || {}).col ? '' : gv(e2, 'mycol'), sb: gv(e2, 'mysb') === '' ? '' : num(gv(e2, 'mysb')) }; lsSet('cuentas-contact', ct); lsSet('cuentas-sync-in', 1); if (session.email) backend.setContact(session.email, ct); render(); } }]
+    title: 'Mi perfil', body: `<div class="mepic" data-pv></div><div class="cshot"><label class="btn sec">📷 Subir foto<input type="file" accept="image/*" data-pic></label><button type="button" class="btn sec" data-nopic>Usar la de Google</button></div>` + fld('¿Cómo querés que te diga?', inp('myname', lsGet('cuentas-myname', ''), `placeholder="${esc(userName())}"`), 'Es el nombre que ves en “Hola …”. Se guarda en tu cuenta.') + `<div class="two">${fld('Teléfono', `<input type="tel" inputmode="tel" name="mytel" value="${esc(((lsGet('cuentas-contact', null) || (store.contacts || {})[session.email] || {}).tel) || '')}" placeholder="11 5555 5555">`)}${fld('Cumpleaños', `<input type="date" name="mybday" value="${esc(((lsGet('cuentas-contact', null) || (store.contacts || {})[session.email] || {}).bday) || '')}">`)}</div>${fld('Mi color', `<input type="color" name="mycol" value="${esc(((store.contacts || {})[session.email] || {}).col || myDefCol())}">`)}<p class="mut sm">Teléfono y cumpleaños los ven las personas de este perfil: sirven para avisarles y saludarte el día de tu cumple.</p>`,
+    actions: [{ label: 'Cancelar', cls: 'sec', fn: () => { } }, { label: 'Guardar', fn: e2 => { lsSet('cuentas-myname', gv(e2, 'myname').trim()); lsSet('cuentas-avatar', pic); const ct = { tel: gv(e2, 'mytel').trim(), bday: gv(e2, 'mybday'), pic, nm: gv(e2, 'myname').trim(), col: gv(e2, 'mycol') === myDefCol() && !((store.contacts || {})[session.email] || {}).col ? '' : gv(e2, 'mycol'), sb: ((store.contacts || {})[session.email] || {}).sb ?? '' }; lsSet('cuentas-contact', ct); lsSet('cuentas-sync-in', 1); if (session.email) backend.setContact(session.email, ct); render(); } }]
   });
   const pv = () => { const src = pic || session.photo || ''; el.querySelector('[data-pv]').innerHTML = src ? `<img src="${esc(src)}" alt="" referrerpolicy="no-referrer">` : `<span>${esc(userName().charAt(0).toUpperCase())}</span>`; }; pv();
   el.querySelector('[data-pic]').addEventListener('change', async e => { const f = e.target.files[0]; if (!f) return; try { pic = await shrinkPic(f); pv(); } catch (x) { toast('No pude leer esa foto'); } });
@@ -757,7 +757,7 @@ function saldoCard(m) {
 }
 const accum = m => { const st = S().start; if (!st || !st.m || m < st.m) return null; const o = Object.fromEntries(PIDS().map(i => [i, cOf(i).sb != null && cOf(i).sb !== '' ? +cOf(i).sb || 0 : +st[i] || 0])); let x = st.m, n = 0; while (x <= m && n++ < 60) { const k = compute(x); PIDS().forEach(i => { o[i] += k.left[i]; }); x = addM(x, 1); } return o; };
 function startModal() {
-  const st = S().start || { m: curMonth(), A: '', B: '' };
+  const st0 = S().start || { m: curMonth(), A: '', B: '' }, sd0 = sbDoc(), me0 = myPid(), st = sd0 ? { ...st0, m: sd0.m || st0.m, accts: (sd0.accts || []).map(a => ({ ...a, p: me0 })), [me0]: sd0.tot } : st0;
   const rowH = (p, a) => { a = a || {}; const c = a.cur || 'ARS', known = CUR_MAIN.includes(c); return `<div class="arow" data-p="${p}"><input class="an" placeholder="Cuenta (Banco, efectivo…)" value="${esc(a.name || '')}"><select class="ac">${CUR_MAIN.map(k => `<option value="${k}" ${k === c ? 'selected' : ''}>${k}</option>`).join('')}<option value="OTRA" ${known ? '' : 'selected'}>Otra…</option></select><input class="ax ${known ? 'hid' : ''}" placeholder="Moneda (ej: patacones)" value="${esc(known ? '' : c)}"><input class="aa" inputmode="decimal" placeholder="Saldo" value="${a.amt0 != null && a.amt0 !== '' ? esc(String(a.amt0).replace('.', ',')) : ''}"><input class="ar ${c === 'ARS' ? 'hid' : ''}" inputmode="decimal" placeholder="Cotización en pesos" value="${a.rate && c !== 'ARS' ? esc(String(a.rate).replace('.', ',')) : ''}"><button type="button" class="axb" aria-label="Quitar">✕</button></div>`; };
   const list = p => (st.accts || []).filter(a => a.p === p).length ? st.accts.filter(a => a.p === p) : (+st[p] ? [{ name: 'Saldo inicial', cur: 'ARS', amt0: +st[p], rate: 1 }] : [{}]);
   openModal({ title: 'Mi saldo inicial', body: fld('Empezar a contar desde', `<input type="month" name="m" value="${esc(st.m)}">`, 'No se borra nada: los meses anteriores quedan guardados y se ven en Reportes. Desde este mes se suma lo que sobra de cada mes al saldo inicial de cada uno.') + [myPid()].map(i => `<h3 class="sub">${dot(i)} ${personName(i)}</h3><div data-box="${i}">${list(i).map(a => rowH(i, a)).join('')}</div><button type="button" class="chp addacct" data-p="${i}">＋ Agregar cuenta o moneda</button>`).join('') + '<div class="hnt">Cada persona puede tener varias cuentas y cada una en su moneda (pesos, dólares, reales o la que quieras). Todo se suma en pesos con la cotización.</div>',
@@ -770,9 +770,8 @@ function startModal() {
         const accts = []; let bad = '';
         el.querySelectorAll('.arow').forEach(r => { const a0 = num(r.querySelector('.aa').value); if (!a0) return; let c = r.querySelector('.ac').value; if (c === 'OTRA') c = r.querySelector('.ax').value.trim() || 'OTRA'; const rate = c === 'ARS' ? 1 : (num(r.querySelector('.ar').value) || autoRate(c)); if (!rate) { bad = c; return; } accts.push({ p: r.dataset.p, name: r.querySelector('.an').value.trim() || 'Cuenta', cur: c, amt0: a0, rate, amt: Math.round(a0 * rate * 100) / 100 }); });
         if (bad) { toast('Poné la cotización de ' + bad); return false; }
-        const me = myPid(), old0 = S().start || {}, keep = (old0.accts || []).filter(a => a.p !== me), all = [...keep, ...accts];
-        const tot = Object.fromEntries(PIDS().map(i => [i, Math.round(all.filter(a => a.p === i).reduce((q, a) => q + a.amt, 0) * 100) / 100 || (i === me ? 0 : +old0[i] || 0)]));
-        S().start = { m: gv(el, 'm') || curMonth(), ...tot, accts: all }; backend.saveSettings(); render();
+        const me = myPid(), mm = gv(el, 'm') || curMonth(), tot = Math.round(accts.reduce((q, a) => q + a.amt, 0) * 100) / 100;
+        backend.mineSet({ id: sbId(), k: 'cajasb', own: myMail(), pv: true, m: mm, tot, accts: accts.map(a => ({ ...a, p: me })) }); window.__sbm = 1; sbScrub(); render();
       }
     }].filter(Boolean) });
 }
@@ -2445,16 +2444,26 @@ function lockModal() {
 }
 /* ===== Cajas: una por persona y una común. Saldo inicial + lo que sobra de cada mes (ingresos − fijos propios − aporte a lo común − gastos personales); la común suma los aportes y resta lo común gastado ===== */
 const myPid = () => (backend && backend.demo) ? 'A' : (PIDS().find(i => emailOf(i) && String(emailOf(i)).toLowerCase() === String(session.email).toLowerCase()) || (isOwner() ? 'A' : 'B'));
+const sbDoc = () => (store.mine || []).find(x => x.k === 'cajasb' && x.own === myMail());
+const sbId = () => 'cajasb_' + myMail().replace(/[^a-z0-9]/g, '_');
+function sbMigrate() {
+  if (window.__sbm || !backend || backend.demo || !store.mine || sbDoc()) return; const me = myPid(), st = S().start || {}, mc = (store.contacts || {})[session.email] || {};
+  const la = (st.accts || []).filter(a => a.p === me), lt = +st[me] || 0, cs = mc.sb != null && mc.sb !== '' ? +mc.sb || 0 : 0; if (!la.length && !lt && !cs) return; window.__sbm = 1;
+  const accts = la.length ? la.map(a => ({ ...a })) : [{ name: 'Saldo inicial', cur: 'ARS', amt0: lt || cs, rate: 1, amt: lt || cs, p: me }];
+  Promise.resolve(backend.mineSet({ id: sbId(), k: 'cajasb', own: myMail(), pv: true, m: st.m || '', tot: Math.round(accts.reduce((q, a) => q + (a.amt || 0), 0) * 100) / 100, accts })).then(sbScrub).catch(e => { console.error(e); window.__sbm = 0; });
+}
+function sbScrub() { const me = myPid(), s0 = S().start; try { if (s0) { s0.accts = (s0.accts || []).filter(a => a.p !== me); s0[me] = 0; backend.saveSettings(); } const mc = (store.contacts || {})[session.email]; if (mc && mc.sb != null && mc.sb !== '') backend.setContact(session.email, { ...mc, sb: '' }); } catch (e) { console.error(e); } }
 function cajaCalc(upTo) {
-  const st = S().start, ids = PIDS(); let m0 = st && st.m;
+  const st = S().start, ids = PIDS(), sd = sbDoc(); let m0 = (sd && sd.m) || (st && st.m);
   if (!m0) { if (!S().cajaFrom && isAdmin()) { S().cajaFrom = curMonth(); try { backend.saveSettings(); } catch (e) { } } m0 = S().cajaFrom || curMonth(); }
-  if (!m0 || m0 > upTo) return { m0: m0 || upTo, rows: [], bal: Object.fromEntries([...ids, 'C'].map(i => [i, 0])), init: Object.fromEntries([...ids, 'C'].map(i => [i, 0])), mov: Object.fromEntries([...ids, 'C'].map(i => [i, 0])), set: !!(st && st.m) };
-  const init = Object.fromEntries(ids.map(i => [i, cOf(i).sb != null && cOf(i).sb !== '' ? +cOf(i).sb || 0 : (st && +st[i]) || 0])); init.C = +S().cajaC || 0;
+  if (!m0 || m0 > upTo) return { m0: m0 || upTo, rows: [], bal: Object.fromEntries([...ids, 'C'].map(i => [i, 0])), init: Object.fromEntries([...ids, 'C'].map(i => [i, 0])), mov: Object.fromEntries([...ids, 'C'].map(i => [i, 0])), set: !!(sd || (st && st.m)) };
+  const init = Object.fromEntries(ids.map(i => [i, cOf(i).sb != null && cOf(i).sb !== '' ? +cOf(i).sb || 0 : (st && +st[i]) || 0])); init.C = +S().cajaC || 0; if (sd) init[myPid()] = +sd.tot || 0;
   const bal = { ...init }, rows = []; let x = m0, n = 0, mov = null;
   while (x <= upTo && n++ < 120) { const k = compute(x); mov = Object.fromEntries(ids.map(i => [i, k.left[i]])); mov.C = ids.reduce((q, i) => q + k.ap[i], 0) + k.jointIn - k.Cfixed - k.spentCommonTot; [...ids, 'C'].forEach(i => { bal[i] += mov[i]; }); rows.push({ m: x, mov, bal: { ...bal } }); x = addM(x, 1); }
-  return { m0, rows, bal, init, mov: mov || {}, set: !!(st && st.m) };
+  return { m0, rows, bal, init, mov: mov || {}, set: !!(sd || (st && st.m)) };
 }
 function vCajas() {
+  sbMigrate();
   const ids = PIDS(), K = cajaCalc(ui.month), ro = myRole() === 'viewer', me = myPid(), all = [me, 'C'], tot = all.reduce((q, i) => q + (K.bal[i] || 0), 0);
   const card = p => `<div class="cj"><div class="cjh">${p === 'C' ? '🤝' : dot(p)}<b>${p === 'C' ? 'Caja común' : esc(personName(p))}</b><span class="sp"></span>${p === 'C' && !ro ? '<button type="button" class="lnk" data-act="caja-c0" aria-label="Saldo inicial de la caja común">✏️</button>' : ''}</div><div class="cjb">${amt2(K.bal[p] || 0)}</div><div class="cjs mut"><span>Saldo inicial ${amt2(K.init[p] || 0)}</span><span>${(K.mov[p] || 0) >= 0 ? '＋' : '−'} ${amt2(Math.abs(K.mov[p] || 0))} en ${esc(mesLargo(ui.month))}</span></div></div>`;
   const hist = K.rows.slice(-12).reverse().map(r => `<div class="ih"><span>${esc(mesTxt(r.m))}</span>${all.map(i => `<b class="cjn ${r.mov[i] < 0 ? 'neg' : ''}">${(r.mov[i] >= 0 ? '+' : '−') + amt2(Math.abs(r.mov[i]))}</b>`).join('')}</div>`).join('');
